@@ -15,6 +15,7 @@ import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import yeobaek.backend.book.domain.vo.CharacterOffset;
 import yeobaek.backend.book.domain.vo.ContentSequence;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 
@@ -61,5 +62,13 @@ public class Sentence {
 
     public boolean belongsTo(Book book) {
         return passage.belongsTo(book);
+    }
+
+    public boolean belongsToPassage(Long passageId) {
+        return passage.isSamePassage(passageId);
+    }
+
+    public CharacterOffset createCharacterOffset(int offset) {
+        return CharacterOffset.of(offset, content);
     }
 }

@@ -70,4 +70,8 @@ public class Passage {
     public boolean belongsTo(Book book) {
         return chapter.belongsTo(book);
     }
+
+    public boolean isSamePassage(Long passageId) {
+        return passageId != null && passageId.equals(getId());
+    }
 }
