@@ -1,7 +1,4 @@
-package yeobaek.backend.club.domain.vo;
-
-import yeobaek.backend.book.domain.vo.ContentSequence;
-import yeobaek.backend.book.domain.vo.PassageCount;
+package yeobaek.backend.book.domain.vo;
 
 public record ProgressRate(double value) {
 
