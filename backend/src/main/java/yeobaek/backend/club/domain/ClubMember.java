@@ -100,10 +100,6 @@ public class ClubMember {
         return lastRead == null ? null : lastRead.getLastReadAt();
     }
 
-    public void ensureBookAvailable() {
-        club.ensureBookAvailable();
-    }
-
     public void ensureCanRead(Passage passage) {
         if (!isJoined()) {
             throw new ForbiddenException(
