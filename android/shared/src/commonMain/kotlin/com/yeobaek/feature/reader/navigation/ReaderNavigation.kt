@@ -1,9 +1,11 @@
 package com.yeobaek.feature.reader.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -27,6 +29,7 @@ data class Reader(
     val groupId: Long,
     val passageSequence: Int? = null,
     val sentenceId: Long? = null,
+    val notificationOpenId: String? = null,
 )
 
 @Serializable
@@ -34,6 +37,7 @@ data class PublicRoomReader(
     val publicRoomId: Long,
     val passageSequence: Int? = null,
     val sentenceId: Long? = null,
+    val notificationOpenId: String? = null,
 )
 
 fun NavController.navigateToReader(
@@ -68,6 +72,7 @@ fun NavGraphBuilder.readerNavGraph(
         val route = backStackEntry.toRoute<Reader>()
         ReaderRoute(
             readerTarget = ReaderTarget.Group(route.groupId),
+            notificationOpenId = route.notificationOpenId,
             commentTarget = ReaderCommentTarget.from(route.passageSequence, route.sentenceId),
             trackedScreen = TrackedScreen.READER,
             appContainer = appContainer,
@@ -84,6 +89,7 @@ fun NavGraphBuilder.publicRoomReaderNavGraph(
         val route = backStackEntry.toRoute<PublicRoomReader>()
         ReaderRoute(
             readerTarget = ReaderTarget.PublicRoom(route.publicRoomId),
+            notificationOpenId = route.notificationOpenId,
             commentTarget = ReaderCommentTarget.from(route.passageSequence, route.sentenceId),
             trackedScreen = TrackedScreen.PUBLIC_ROOM_READER,
             appContainer = appContainer,
@@ -95,6 +101,7 @@ fun NavGraphBuilder.publicRoomReaderNavGraph(
 @Composable
 private fun ReaderRoute(
     readerTarget: ReaderTarget,
+    notificationOpenId: String?,
     commentTarget: ReaderCommentTarget?,
     trackedScreen: TrackedScreen,
     appContainer: AppContainer,
@@ -103,6 +110,7 @@ private fun ReaderRoute(
     val readerViewModel = viewModel<ReaderViewModel>(
         factory = ReaderViewModel.readerViewModelFactory(
             readerTarget = readerTarget,
+            notificationOpenId = notificationOpenId,
             commentTarget = commentTarget,
             bookRepository = appContainer.bookRepository,
             groupRepository = appContainer.groupRepository,
@@ -112,9 +120,13 @@ private fun ReaderRoute(
             commentRepository = appContainer.commentRepository,
             crashReporter = appContainer.crashReporter,
             analyticsTracker = appContainer.analyticsTracker,
-            commentNotifications = appContainer.commentNotifications,
+            notifications = appContainer.notifications,
+            isCommentLikeEnabled = {
+                appContainer.appConfigRepository.state.value.featureFlags.commentLikeEnabled
+            },
         ),
     )
+    val appConfig by appContainer.appConfigRepository.state.collectAsStateWithLifecycle()
     TrackScreen(
         crashReporter = appContainer.crashReporter,
         analyticsTracker = appContainer.analyticsTracker,
@@ -184,5 +196,6 @@ private fun ReaderRoute(
         commentSheet = commentSheet.uiState,
         actions = actions,
         commentSheetActions = commentSheetActions,
+        isCommentLikeEnabled = appConfig.featureFlags.commentLikeEnabled,
     )
 }

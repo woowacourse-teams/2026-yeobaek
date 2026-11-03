@@ -10,8 +10,8 @@ android-targetSdk = "36"
 # android app version
 android-versionCode = "2026"
 android-majorVersion = "1"
-android-minorVersion = "3"
-android-patchVersion = "1"
+android-minorVersion = "4"
+android-patchVersion = "0"
 
 # kotlin & ksp
 kotlin = "2.4.10"
@@ -33,6 +33,7 @@ navigationCompose = "2.9.2"
 
 # coroutines
 kotlinx-coroutines = "1.11.0"
+play-app-update = "2.1.0"
 
 # network (ktor & ktorfit)
 ktor = "3.5.2"
@@ -94,10 +95,13 @@ navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-co
 
 # coroutines
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
+kotlinx-coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "kotlinx-coroutines" }
 
 # network (ktor & ktorfit)
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
@@ -117,9 +121,12 @@ coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.r
 multiplatform-settings = { module = "com.russhwolf:multiplatform-settings-no-arg", version.ref = "multiplatform-settings" }
 
 # firebase-kotlin-sdk
+firebase-config = { module = "dev.gitlive:firebase-config", version.ref = "firebaseKotlinSdk" }
+firebase-android-config = { module = "com.google.firebase:firebase-config" }
 firebase-crashlytics = { module = "dev.gitlive:firebase-crashlytics", version.ref = "firebaseKotlinSdk" }
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+play-app-update = { module = "com.google.android.play:app-update", version.ref = "play-app-update" }
 
 # PostHog
 posthog-android = { module = "com.posthog:posthog-android", version.ref = "posthogAndroid" }

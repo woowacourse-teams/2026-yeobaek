@@ -8,6 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.yeobaek.core.app.AppContainer
+import com.yeobaek.update.AndroidRequiredUpdateGate
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
 
@@ -17,16 +19,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        val appContainer = (application as YeobaekApplication).appContainer
+        val app = application as YeobaekApplication
+        val appContainer = app.appContainer
         intent.deliverNotificationOpen(appContainer)
 
         setContent {
             DoubleBackToExit(this) {
                 finish()
             }
-            App(
-                appContainer = appContainer,
-            )
+            AndroidRequiredUpdateGate(appContainer, app.recommendedUpdateSession) {
+                App(appContainer = appContainer)
+            }
         }
 
         notificationPermissionRequester.requestOnce()
@@ -45,7 +48,9 @@ fun AppAndroidPreview() {
     App(
         appContainer = AppContainer(
             isDebug = false,
-            appVersion = "1.0.0",
+            appVersion = BuildConfig.VERSION_NAME,
+            appVersionCode = BuildConfig.VERSION_CODE,
+            installationId = UUID.randomUUID().toString(),
         ),
     )
 }

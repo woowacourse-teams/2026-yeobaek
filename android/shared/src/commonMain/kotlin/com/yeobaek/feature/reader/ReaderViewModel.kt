@@ -15,6 +15,7 @@ import com.yeobaek.core.analytics.AnalyticsTracker
 import com.yeobaek.core.analytics.ChapterSelected
 import com.yeobaek.core.analytics.CommentCollectionEnd
 import com.yeobaek.core.analytics.CommentPassageJumped
+import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.FontSizeChanged
 import com.yeobaek.core.analytics.ProgressSeeked
 import com.yeobaek.core.analytics.ReaderPositionCleared
@@ -28,8 +29,8 @@ import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.notification.CommentNotification
-import com.yeobaek.core.notification.CommentNotifications
 import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.MyProgressModel
@@ -64,8 +65,10 @@ class ReaderViewModel(
     private val commentRepository: CommentRepository,
     private val crashReporter: CrashReporter,
     private val analyticsTracker: AnalyticsTracker,
-    private val commentNotifications: CommentNotifications,
+    private val notifications: AppNotifications,
+    private val isCommentLikeEnabled: () -> Boolean,
     private val commentTarget: ReaderCommentTarget? = null,
+    private val notificationOpenId: String? = null,
 ) : ViewModel() {
     var uiState by mutableStateOf(
         ReaderUiState(
@@ -84,6 +87,7 @@ class ReaderViewModel(
     private val readingProperties: Map<String, Any> = buildMap {
         put("reading_space", readingSpace)
         publicRoomId?.let { put("public_room_id", it) }
+        notificationOpenId?.let { put("notification_open_id", it) }
     }
     private val trackReaderEvent: (AnalyticsEvent) -> Unit = { event ->
         analyticsTracker.track(event, readingProperties)
@@ -146,8 +150,10 @@ class ReaderViewModel(
             bookId = { currentBookId },
             passageSequenceOf = { sentenceId -> uiState.passages.findPassageSequenceBySentenceId(sentenceId) },
             isAfterJump = { uiState.returnPassageSequence != null },
+            isCommentLikeEnabled = isCommentLikeEnabled,
         ),
         onCommentsViewed = ::handleCommentsViewed,
+        isCommentLikeEnabled = isCommentLikeEnabled,
     )
 
     private var pagingJob: Job? = null
@@ -241,6 +247,7 @@ class ReaderViewModel(
                         sentence = notificationSentence,
                         passageSequence = initialCommentTarget.passageSequence,
                         scrollToLatest = true,
+                        source = CommentSheetSource.NOTIFICATION,
                     )
                 } else {
                     restoreCommentSheetIfNeeded()
@@ -819,7 +826,7 @@ class ReaderViewModel(
         commentCollectionSession.resume()
         if (commentNotificationJob?.isActive != true) {
             commentNotificationJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                commentNotifications.events.collect { notification ->
+                notifications.events.collect { notification ->
                     if (notification.space == commentSpace && uiState.loadState == ReaderLoadState.Success) {
                         refreshComments(notification)
                     }
@@ -1039,8 +1046,10 @@ class ReaderViewModel(
             commentRepository: CommentRepository,
             crashReporter: CrashReporter,
             analyticsTracker: AnalyticsTracker,
-            commentNotifications: CommentNotifications,
+            notifications: AppNotifications,
+            isCommentLikeEnabled: () -> Boolean,
             commentTarget: ReaderCommentTarget? = null,
+            notificationOpenId: String? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReaderViewModel(
@@ -1054,8 +1063,10 @@ class ReaderViewModel(
                     commentRepository = commentRepository,
                     crashReporter = crashReporter,
                     analyticsTracker = analyticsTracker,
-                    commentNotifications = commentNotifications,
+                    notifications = notifications,
+                    isCommentLikeEnabled = isCommentLikeEnabled,
                     commentTarget = commentTarget,
+                    notificationOpenId = notificationOpenId,
                 )
             }
         }

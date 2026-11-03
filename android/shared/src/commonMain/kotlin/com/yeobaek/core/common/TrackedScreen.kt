@@ -8,6 +8,7 @@ enum class TrackedScreen(
     ONBOARDING("onboarding"),
     ONBOARDING_CREATE("onboarding_create"),
     HOME("home"),
+    BOOK_DETAIL("book_detail"),
     GROUP_DETAIL("group_detail"),
     GROUP_JOIN("group_join"),
     GROUP_CREATE("group_create"),
@@ -15,4 +16,5 @@ enum class TrackedScreen(
     PUBLIC_ROOM_READER("public_room_reader"),
     COMMENT_COLLECTION("comment_collection"),
     MY_PAGE("my_page"),
+    NOTIFICATION_SETTINGS("notification_settings"),
 }
