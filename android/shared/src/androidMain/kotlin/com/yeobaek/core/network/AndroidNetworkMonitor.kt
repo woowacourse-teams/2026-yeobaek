@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.flow.StateFlow
 
 class AndroidNetworkMonitor(context: Context) : NetworkMonitor {
@@ -21,16 +24,13 @@ class AndroidNetworkMonitor(context: Context) : NetworkMonitor {
                 currentNetwork = network
                 state.updateConnected(false)
             }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                refreshLegacyConnection(network)
+            }
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            synchronized(lock) {
-                if (closed || network != currentNetwork) return
-                state.updateConnected(
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-                )
-            }
+            updateConnection(network, capabilities)
         }
 
         override fun onLost(network: Network) {
@@ -39,6 +39,29 @@ class AndroidNetworkMonitor(context: Context) : NetworkMonitor {
                 currentNetwork = null
                 state.updateConnected(false)
             }
+        }
+    }
+
+    private fun refreshLegacyConnection(network: Network) {
+        Handler(Looper.myLooper() ?: Looper.getMainLooper()).post {
+            synchronized(lock) {
+                if (closed || network != currentNetwork) return@post
+            }
+            val defaultNetwork = manager.activeNetwork
+            if (defaultNetwork != network) return@post
+            val capabilities = manager.getNetworkCapabilities(defaultNetwork)
+            updateConnection(defaultNetwork, capabilities)
+        }
+    }
+
+    private fun updateConnection(network: Network, capabilities: NetworkCapabilities?) {
+        synchronized(lock) {
+            if (closed || network != currentNetwork) return
+            state.updateConnected(
+                capabilities != null &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            )
         }
     }
 
