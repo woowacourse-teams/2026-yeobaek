@@ -1,5 +1,6 @@
 package com.yeobaek.data.repositoryImpl.remote
 
+import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.data.api.UserApi
 import com.yeobaek.data.dto.UserRequest
 import com.yeobaek.data.dto.toModel
@@ -12,6 +13,9 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.OK
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,7 +23,11 @@ import kotlinx.serialization.json.JsonPrimitive
 class UserRepositoryImpl(
     private val userApi: UserApi,
     private val userPreferences: UserPreferences,
+    private val readingProgressSync: ReadingProgressSyncCoordinator,
+    private val onCleanupFailure: (Exception) -> Unit = {},
 ) : UserRepository {
+    private val cleanupMutex = Mutex()
+
     override suspend fun setUserData(nickname: String): UserModel {
         val response = userApi.createUser(UserRequest(nickname = nickname))
 
@@ -81,12 +89,34 @@ class UserRepositoryImpl(
     )
 
     override suspend fun deleteAccount() {
+        val deletedMemberId = getUserId()
         val response = userApi.deleteAccount()
 
         if (response.isSuccessful) {
-            userPreferences.clearUser()
+            userPreferences.markReadingProgressForDeletion(deletedMemberId)
+            if (userPreferences.getUserId() == deletedMemberId) userPreferences.clearUser()
+            retryPendingReadingProgressCleanup()
         } else {
             throw IllegalArgumentException("회원 탈퇴 실패 ${response.status}")
+        }
+    }
+
+    suspend fun retryPendingReadingProgressCleanup() {
+        cleanupMutex.withLock {
+            for (memberId in userPreferences.pendingReadingProgressDeletions()) {
+                try {
+                    readingProgressSync.removeMember(memberId).await()
+                    userPreferences.completeReadingProgressDeletion(memberId)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    try {
+                        onCleanupFailure(exception)
+                    } catch (_: Exception) {
+                        // The persisted deletion remains available even if diagnostics fails.
+                    }
+                }
+            }
         }
     }
 

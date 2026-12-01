@@ -7,8 +7,11 @@ import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.AnalyticsTracker
 import com.yeobaek.core.analytics.InviteLinkOpened
 import com.yeobaek.core.analytics.NoOpAnalyticsClient
+import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.config.AppConfigStartup
 import com.yeobaek.core.config.FirebaseRemoteConfigDataSource
+import com.yeobaek.core.crashlytics.CrashContext
+import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.crashlytics.FirebaseCrashSink
 import com.yeobaek.core.invitation.AppInvitations
 import com.yeobaek.core.network.ApiProvider
@@ -170,10 +173,18 @@ class AppContainer(
         scope = appConfigScope,
     )
 
-    val userRepository: UserRepository = UserRepositoryImpl(
+    private val userRepositoryImpl = UserRepositoryImpl(
         userApi = apiProvider.userApi,
         userPreferences = userPreferences,
+        readingProgressSync = readingProgressSync,
+        onCleanupFailure = { exception ->
+            crashReporter.recordException(
+                exception,
+                CrashContext(TrackedScreen.MY_PAGE, CrashOperation.ACCOUNT_DELETE_CLEANUP_FAILED),
+            )
+        },
     )
+    val userRepository: UserRepository = userRepositoryImpl
     val bookRepository: BookRepository = BookRepositoryImpl(
         bookApi = apiProvider.bookApi,
     )
@@ -215,6 +226,7 @@ class AppContainer(
     fun onForeground() {
         appConfigStartup.onForeground()
         readingProgressSync.requestSync(ReadingProgressSyncReason.FOREGROUND)
+        applicationScope.launch { userRepositoryImpl.retryPendingReadingProgressCleanup() }
     }
 
     fun updateFirebaseInstallationId(installationId: String) {
