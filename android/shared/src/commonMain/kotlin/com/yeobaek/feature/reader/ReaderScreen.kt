@@ -218,7 +218,7 @@ fun ReaderScreen(
                                 readerListState = readerListState,
                                 contentPadding = PaddingValues(
                                     horizontal = uiState.layout.horizontalMargin.dp,
-                                    vertical = maxOf(uiState.layout.verticalMargin, if (showReopenButton) 32 else 0).dp,
+                                    vertical = if (showReopenButton) 32.dp else 0.dp,
                                 ),
                                 onSentenceClick = { sentence ->
                                     if (showReopenButton) isCommentPanelCollapsed = false

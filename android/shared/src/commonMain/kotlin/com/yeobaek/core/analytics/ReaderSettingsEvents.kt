@@ -15,7 +15,6 @@ fun ReaderSettings.analyticsProperties(): Map<String, Any> = mapOf(
     "font_size" to fontSize,
     "line_spacing_percent" to lineSpacingPercent,
     "paragraph_spacing" to paragraphSpacing,
-    "vertical_margin" to verticalMargin,
     "horizontal_margin" to horizontalMargin,
 )
 

@@ -144,7 +144,11 @@ private fun ReaderThemeChoices(selected: ReaderTheme, onSelect: (ReaderTheme) ->
                 Box(
                     Modifier.size(38.dp).background(color, CircleShape).border(
                         width = if (active) 2.dp else 1.dp,
-                        color = if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant,
+                        color = if (active) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        },
                         shape = CircleShape,
                     ),
                 )

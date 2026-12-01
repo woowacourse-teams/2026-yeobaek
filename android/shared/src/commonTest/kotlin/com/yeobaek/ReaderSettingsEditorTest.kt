@@ -42,7 +42,7 @@ class ReaderSettingsEditorTest {
         val preferences = ReaderPreferences(ReaderTestSettings())
         var displayed = ReaderSettings()
         val editor = ReaderSettingsEditor(preferences, { displayed }, { displayed = it })
-        editor.update(ReaderSetting.VERTICAL_MARGIN, 16)
+        editor.update(ReaderSetting.HORIZONTAL_MARGIN, 16)
 
         editor.reset()
         editor.update(ReaderSetting.FONT_SIZE, 999)

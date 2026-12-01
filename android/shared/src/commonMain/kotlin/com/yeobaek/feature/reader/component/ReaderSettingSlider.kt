@@ -5,7 +5,6 @@ import android.shared.generated.resources.reader_setting_font_size
 import android.shared.generated.resources.reader_setting_horizontal_margin
 import android.shared.generated.resources.reader_setting_line_spacing
 import android.shared.generated.resources.reader_setting_paragraph_spacing
-import android.shared.generated.resources.reader_setting_vertical_margin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +40,6 @@ internal fun ReaderSettingSlider(
             ReaderSetting.FONT_SIZE -> Res.string.reader_setting_font_size
             ReaderSetting.LINE_SPACING -> Res.string.reader_setting_line_spacing
             ReaderSetting.PARAGRAPH_SPACING -> Res.string.reader_setting_paragraph_spacing
-            ReaderSetting.VERTICAL_MARGIN -> Res.string.reader_setting_vertical_margin
             ReaderSetting.HORIZONTAL_MARGIN -> Res.string.reader_setting_horizontal_margin
         },
     )

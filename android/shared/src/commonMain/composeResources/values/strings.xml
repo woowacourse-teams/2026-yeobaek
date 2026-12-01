@@ -26,7 +26,6 @@
     <string name="reader_setting_font_size">글자 크기</string>
     <string name="reader_setting_line_spacing">줄간격</string>
     <string name="reader_setting_paragraph_spacing">문단 간격</string>
-    <string name="reader_setting_vertical_margin">상하 여백</string>
     <string name="reader_setting_horizontal_margin">좌우 여백</string>
     <string name="reader_theme_white">화이트 테마</string>
     <string name="reader_theme_default">기본 테마</string>

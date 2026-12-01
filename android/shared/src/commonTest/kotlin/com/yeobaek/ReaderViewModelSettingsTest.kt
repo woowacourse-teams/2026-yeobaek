@@ -45,7 +45,6 @@ class ReaderViewModelSettingsTest {
         fontSize = 22,
         lineSpacingPercent = 180,
         paragraphSpacing = 24,
-        verticalMargin = 8,
         horizontalMargin = 16,
         theme = ReaderTheme.DARK,
     )
@@ -87,7 +86,6 @@ class ReaderViewModelSettingsTest {
                 "font_size" to 22,
                 "line_spacing_percent" to 180,
                 "paragraph_spacing" to 24,
-                "vertical_margin" to 8,
                 "horizontal_margin" to 16,
                 "reader_theme" to "dark",
             )

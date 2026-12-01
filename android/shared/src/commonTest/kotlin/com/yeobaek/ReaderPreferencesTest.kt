@@ -35,7 +35,7 @@ class ReaderPreferencesTest {
     fun settingsSurviveRecreationAndResetPersistsDefaults() {
         val store = ReaderTestSettings()
         val preferences = ReaderPreferences(store)
-        val selection = ReaderSettings(24, 160, 48, 16, 48, ReaderTheme.DARK)
+        val selection = ReaderSettings(24, 160, 48, 48, ReaderTheme.DARK)
         preferences.saveSettings(selection)
         assertEquals(selection, ReaderPreferences(store).getSettings())
 

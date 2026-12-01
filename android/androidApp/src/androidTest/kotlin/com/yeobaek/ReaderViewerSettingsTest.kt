@@ -41,12 +41,11 @@ class ReaderViewerSettingsTest {
         ReaderSetting.FONT_SIZE to "글자 크기",
         ReaderSetting.LINE_SPACING to "줄간격",
         ReaderSetting.PARAGRAPH_SPACING to "문단 간격",
-        ReaderSetting.VERTICAL_MARGIN to "상하 여백",
         ReaderSetting.HORIZONTAL_MARGIN to "좌우 여백",
     )
 
     @Test
-    fun themesAndAllFiveSteppedSlidersCanBeChangedThenReset() {
+    fun themesAndAllFourSteppedSlidersCanBeChangedThenReset() {
         val first = PassageUiModel(1, 1, 1, listOf(SentenceUiModel(1, 1, "앞 문단.", 0)))
         val second = PassageUiModel(2, 2, 1, listOf(SentenceUiModel(2, 1, "다음 문단.", 0)))
         reader.showReader(listOf(first, second), windowSize = null)
@@ -69,7 +68,7 @@ class ReaderViewerSettingsTest {
         val secondBounds = rule.onNodeWithText(ReaderPassageText(second.sentences).text).getUnclippedBoundsInRoot()
         val viewport = rule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
         assertEquals(64f, (firstBounds.left - viewport.left).value, 1f)
-        assertEquals(64f, (firstBounds.top - viewport.top).value, 1f)
+        assertEquals(0f, (firstBounds.top - viewport.top).value, 1f)
         assertEquals(64f, (secondBounds.top - firstBounds.bottom).value, 1f)
         openSettings()
         rule.onNodeWithText("초기화").performScrollTo().assertIsDisplayed().performClick()
@@ -128,7 +127,6 @@ class ReaderViewerSettingsTest {
 
         openSettings()
         setSlider(ReaderSetting.PARAGRAPH_SPACING, 64)
-        setSlider(ReaderSetting.VERTICAL_MARGIN, 28)
         rule.onNodeWithContentDescription("글자 크기").performScrollTo().performTouchInput {
             swipe(center.copy(x = width / 3f), center.copy(x = width - 1f), durationMillis = 300L)
         }
@@ -153,7 +151,6 @@ class ReaderViewerSettingsTest {
         val reportsAfterDrag = rule.runOnIdle { reader.reportedPassages }
         assertTrue("An actual reader drag must resume reporting", reportsAfterDrag > reportsBeforeChange)
         openSettings()
-        setSlider(ReaderSetting.VERTICAL_MARGIN, 4)
         setSlider(ReaderSetting.PARAGRAPH_SPACING, 0)
         closeSettings()
         reader.visibleText().assertAnchorAtTop(secondAnchor)
