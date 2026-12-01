@@ -10,6 +10,7 @@ import android.shared.generated.resources.reader_theme_default
 import android.shared.generated.resources.reader_theme_white
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -137,7 +139,13 @@ private fun ReaderThemeChoices(selected: ReaderTheme, onSelect: (ReaderTheme) ->
             val active = theme == selected
             Box(
                 Modifier.size(48.dp)
-                    .selectable(active, role = Role.RadioButton, onClick = { onSelect(theme) })
+                    .selectable(
+                        selected = active,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(theme) },
+                    )
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
