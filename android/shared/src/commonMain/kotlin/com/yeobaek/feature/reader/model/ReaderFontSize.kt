@@ -1,7 +1,9 @@
 package com.yeobaek.feature.reader.model
 
+import com.yeobaek.core.readersettings.ReaderSetting
+
 object ReaderFontSize {
-    val options = listOf(14, 16, 18, 20, 22, 24, 26)
+    val options = ReaderSetting.FONT_SIZE.options
 
     const val DEFAULT = 18
 }
