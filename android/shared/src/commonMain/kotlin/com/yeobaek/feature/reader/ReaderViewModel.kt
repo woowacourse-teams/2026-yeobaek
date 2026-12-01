@@ -34,12 +34,14 @@ import com.yeobaek.core.analytics.ReaderResumeSource
 import com.yeobaek.core.analytics.ReaderReturnAction
 import com.yeobaek.core.analytics.ReaderReturnEvent
 import com.yeobaek.core.analytics.ReaderSessionEnd
+import com.yeobaek.core.analytics.ReaderSettingsChangeTrigger
 import com.yeobaek.core.analytics.ReadingPositionClearedBy
 import com.yeobaek.core.analytics.ReadingReturnAnchor
 import com.yeobaek.core.analytics.TableOfContentsClosed
 import com.yeobaek.core.analytics.TableOfContentsOpened
 import com.yeobaek.core.analytics.TextSettingClosed
 import com.yeobaek.core.analytics.TextSettingOpened
+import com.yeobaek.core.analytics.analyticsProperties
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
@@ -47,6 +49,9 @@ import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.notification.CommentNotification
+import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.core.readingprogress.ReadingProgress
 import com.yeobaek.core.readingprogress.ReadingProgressSyncReason
 import com.yeobaek.data.local.ReaderPreferences
@@ -68,7 +73,6 @@ import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
 import com.yeobaek.feature.reader.model.CommentedSentencesUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
-import com.yeobaek.feature.reader.model.ReaderFontSize
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import com.yeobaek.feature.reader.model.toUiModel
 import kotlin.time.TimeSource
@@ -100,12 +104,16 @@ class ReaderViewModel(
 ) : ViewModel() {
     var uiState by mutableStateOf(
         ReaderUiState(
-            fontSize = readerPreferences.getFontSize()
-                ?.takeIf { fontSize -> fontSize in ReaderFontSize.options }
-                ?: ReaderFontSize.DEFAULT,
+            readerSettings = readerPreferences.getSettings(),
         ),
     )
         private set
+
+    private val viewerSettings = ReaderSettingsEditor(
+        preferences = readerPreferences,
+        current = { uiState.readerSettings },
+        onChange = { uiState = uiState.copy(readerSettings = it) },
+    )
 
     private val readingSpace = when (readerTarget) {
         is ReaderTarget.Group -> "group"
@@ -119,9 +127,10 @@ class ReaderViewModel(
         notificationOpenId?.let { put("notification_open_id", it) }
     }
     private val trackReaderEvent: (AnalyticsEvent) -> Unit = { event ->
-        analyticsTracker.track(event, readingProperties)
+        analyticsTracker.track(event, readingProperties + uiState.readerSettings.analyticsProperties())
     }
     private val readingSession = ReadingSessionTracker(trackEvent = trackReaderEvent)
+    private val settingsTracker = ReaderSettingsTracker(uiState.readerSettings, trackReaderEvent)
     private val commentCollectionSession = CommentCollectionSessionTracker(trackEvent = trackReaderEvent)
 
     // 글자 설정 메뉴를 열었을 때의 크기. 메뉴가 닫힐 때 최종 크기와 비교해 한 번만 기록한다.
@@ -943,14 +952,27 @@ class ReaderViewModel(
         )
     }
 
-    fun updateFontSize(fontSize: Int) {
-        if (fontSize !in ReaderFontSize.options || fontSize == uiState.fontSize) return
+    fun updateReaderSetting(
+        setting: ReaderSetting,
+        value: Int,
+        beforeChange: (ReaderSettings) -> Unit = {},
+    ) = viewerSettings.update(setting, value, beforeChange)
 
-        readerPreferences.saveFontSize(fontSize)
+    fun selectReaderTheme(theme: ReaderTheme) {
+        viewerSettings.selectTheme(theme)
+        commitReaderSettings(ReaderSettingsChangeTrigger.THEME)
+    }
 
-        uiState = uiState.copy(
-            fontSize = fontSize,
-        )
+    fun resetReaderSettings() {
+        viewerSettings.reset()
+        commitReaderSettings(ReaderSettingsChangeTrigger.RESET)
+    }
+
+    fun persistReaderSettings() = commitReaderSettings(ReaderSettingsChangeTrigger.ADJUSTMENT)
+
+    private fun commitReaderSettings(trigger: ReaderSettingsChangeTrigger) {
+        viewerSettings.persist()
+        settingsTracker.commit(uiState.readerSettings, trigger, currentBookId, readingSession.sessionId)
     }
 
     fun openSentenceComments(sentence: SentenceUiModel) {
@@ -1133,6 +1155,9 @@ class ReaderViewModel(
     }
 
     private fun commitFontSizeChange(closeSettings: Boolean = true) {
+        commitReaderSettings(
+            if (closeSettings) ReaderSettingsChangeTrigger.DISMISS else ReaderSettingsChangeTrigger.BACKGROUND,
+        )
         if (closeSettings) {
             textSettingsInitialFontSize?.let {
                 trackReaderEvent(TextSettingClosed(currentBookId, fontSizeChanged = it != uiState.fontSize))

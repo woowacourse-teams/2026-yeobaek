@@ -279,7 +279,6 @@ class ReaderProgressRecoveryTest {
         onChapterClick = {},
         onTextSettingClick = {},
         onTextSettingDismiss = {},
-        onFontSizeChange = {},
         onProgressChange = {},
         onProgressChangeFinished = {},
         onLoadPrevious = {},

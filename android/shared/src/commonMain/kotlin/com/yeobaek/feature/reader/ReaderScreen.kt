@@ -44,6 +44,11 @@ import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.common.isLandscape
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
+import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.core.readersettings.ReaderTheme
+import com.yeobaek.core.readersettings.layout
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.component.CommentBottomSheet
 import com.yeobaek.feature.reader.component.CommentCollectionContents
@@ -53,6 +58,8 @@ import com.yeobaek.feature.reader.component.ReaderCommentPanel
 import com.yeobaek.feature.reader.component.ReaderCommentPanelReopenButton
 import com.yeobaek.feature.reader.component.ReaderProgressBar
 import com.yeobaek.feature.reader.component.ReaderReturnButton
+import com.yeobaek.feature.reader.component.ReaderSettingsDialog
+import com.yeobaek.feature.reader.component.ReaderSettingsDialogActions
 import com.yeobaek.feature.reader.component.ReaderTableOfContents
 import com.yeobaek.feature.reader.component.ReaderTopBar
 import com.yeobaek.feature.reader.model.ChapterUiModel
@@ -60,6 +67,7 @@ import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
+import com.yeobaek.core.designsystem.theme.ReaderTheme as ReaderAppearanceTheme
 
 private val ReaderHorizontalPadding = 36.dp
 
@@ -76,250 +84,270 @@ fun ReaderScreen(
     progressSaveError: String? = null,
     readingSessionId: String? = null,
 ) {
-    if (progressSaveError != null) {
-        AlertDialog(
-            onDismissRequest = actions.onProgressSaveErrorDismiss,
-            text = { Text(progressSaveError) },
-            confirmButton = {
-                TextButton(onClick = actions.onProgressSaveErrorDismiss) { Text("확인") }
+    ReaderAppearanceTheme(uiState.readerSettings.theme) {
+        if (progressSaveError != null) {
+            AlertDialog(
+                onDismissRequest = actions.onProgressSaveErrorDismiss,
+                text = { Text(progressSaveError) },
+                confirmButton = {
+                    TextButton(onClick = actions.onProgressSaveErrorDismiss) { Text("확인") }
+                },
+            )
+        }
+        var isCommentPanelCollapsed by rememberSaveable { mutableStateOf(false) }
+        val canShowCommentPanel = isLandscape() && uiState.loadState == ReaderLoadState.Success
+        val showCommentPanel = canShowCommentPanel && !isCommentPanelCollapsed
+        val visibleThread = commentSheet?.takeUnless { it.isPanelDeleteOnly }
+        val panelThread = visibleThread?.takeIf {
+            canShowCommentPanel && it.source != CommentSheetSource.COMMENT_COLLECTION
+        }
+        val modalThread = visibleThread?.takeIf { panelThread == null && !it.openedInPanel }
+        val isReaderOverlayVisible = uiState.isTableOfContentsVisible || uiState.isCommentCollectionsVisible
+        val panelThreadToRecord = panelThread?.takeUnless { it.openedInPanel }?.sentenceId
+        val notificationSentenceToReveal = panelThread?.takeIf {
+            it.source == CommentSheetSource.NOTIFICATION && it.scrollToLatestPending
+        }?.sentenceId
+        LaunchedEffect(panelThreadToRecord) {
+            panelThreadToRecord?.let(actions.onPanelThreadShown)
+        }
+        LaunchedEffect(notificationSentenceToReveal) {
+            if (notificationSentenceToReveal != null) isCommentPanelCollapsed = false
+        }
+
+        PlatformBackHandler(
+            onBack = {
+                when {
+                    uiState.isTextSettingMenuExpanded -> actions.onTextSettingDismiss()
+                    commentSheet?.deletingCommentId != null -> commentSheetActions.onDeleteCancel()
+                    modalThread != null -> commentSheetActions.onDismiss()
+                    uiState.isCommentCollectionsVisible -> actions.onCommentCollectionsDismiss()
+                    uiState.isTableOfContentsVisible -> actions.onTableOfContentsDismiss()
+                    showCommentPanel && panelThread != null -> commentSheetActions.onDismiss()
+                    else -> actions.onBackClick()
+                }
             },
         )
-    }
-    var isCommentPanelCollapsed by rememberSaveable { mutableStateOf(false) }
-    val canShowCommentPanel = isLandscape() && uiState.loadState == ReaderLoadState.Success
-    val showCommentPanel = canShowCommentPanel && !isCommentPanelCollapsed
-    val visibleThread = commentSheet?.takeUnless { it.isPanelDeleteOnly }
-    val panelThread = visibleThread?.takeIf {
-        canShowCommentPanel && it.source != CommentSheetSource.COMMENT_COLLECTION
-    }
-    val modalThread = visibleThread?.takeIf { panelThread == null && !it.openedInPanel }
-    val isReaderOverlayVisible = uiState.isTableOfContentsVisible || uiState.isCommentCollectionsVisible
-    val panelThreadToRecord = panelThread?.takeUnless { it.openedInPanel }?.sentenceId
-    val notificationSentenceToReveal = panelThread?.takeIf {
-        it.source == CommentSheetSource.NOTIFICATION && it.scrollToLatestPending
-    }?.sentenceId
-    LaunchedEffect(panelThreadToRecord) {
-        panelThreadToRecord?.let(actions.onPanelThreadShown)
-    }
-    LaunchedEffect(notificationSentenceToReveal) {
-        if (notificationSentenceToReveal != null) isCommentPanelCollapsed = false
-    }
 
-    PlatformBackHandler(
-        onBack = {
-            when {
-                commentSheet?.deletingCommentId != null -> commentSheetActions.onDeleteCancel()
-                modalThread != null -> commentSheetActions.onDismiss()
-                uiState.isCommentCollectionsVisible -> actions.onCommentCollectionsDismiss()
-                uiState.isTableOfContentsVisible -> actions.onTableOfContentsDismiss()
-                showCommentPanel && panelThread != null -> commentSheetActions.onDismiss()
-                else -> actions.onBackClick()
+        val readerListState = rememberReaderListState(
+            uiState = uiState,
+            actions = actions,
+        )
+        val commentPanelListState = rememberLazyListState()
+        val visibleCommentedSentences = if (showCommentPanel) {
+            rememberVisibleCommentedSentences(readerListState, uiState)
+        } else {
+            emptyList()
+        }
+        val sentencesToLoad = if (modalThread == null && !isReaderOverlayVisible) {
+            visibleCommentedSentences
+        } else {
+            emptyList()
+        }
+        LaunchedEffect(sentencesToLoad) {
+            actions.onVisibleCommentSentencesChange(sentencesToLoad)
+        }
+
+        if (uiState.isTextSettingMenuExpanded) {
+            DisposableEffect(readerListState) {
+                onDispose { readerListState.finishSettingsSession() }
             }
-        },
-    )
-
-    val readerListState = rememberReaderListState(
-        uiState = uiState,
-        actions = actions,
-    )
-    val commentPanelListState = rememberLazyListState()
-    val visibleCommentedSentences = if (showCommentPanel) {
-        rememberVisibleCommentedSentences(readerListState, uiState)
-    } else {
-        emptyList()
-    }
-    val sentencesToLoad = if (modalThread == null && !isReaderOverlayVisible) {
-        visibleCommentedSentences
-    } else {
-        emptyList()
-    }
-    LaunchedEffect(sentencesToLoad) {
-        actions.onVisibleCommentSentencesChange(sentencesToLoad)
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                ReaderTopBar(
-                    title = uiState.title,
-                    author = uiState.author,
-                    fontSize = uiState.fontSize,
-                    isNewComment = uiState.isNewComment,
-                    isTextSettingMenuExpanded = uiState.isTextSettingMenuExpanded,
-                    onBackClick = actions.onBackClick,
-                    onTableOfContentsClick = actions.onTableOfContentsClick,
-                    onTextSettingClick = actions.onTextSettingClick,
-                    onTextSettingDismiss = actions.onTextSettingDismiss,
-                    onCommentCollectionsClick = actions.onCommentCollectionsClick,
-                    onFontSizeChange = { fontSize ->
-                        if (fontSize != uiState.fontSize || readerListState.fontSizeRestoreRequest != null) {
-                            readerListState.savePositionBeforeFontSizeChange(
-                                passages = uiState.passages,
-                                currentFontSize = uiState.fontSize,
-                                targetFontSize = fontSize,
-                            )
-                            actions.onFontSizeChange(fontSize)
-                        }
+            fun prepareLayoutChange(target: ReaderSettings) {
+                if (target.layout != uiState.layout || readerListState.layoutRestoreRequest != null) {
+                    readerListState.savePositionBeforeLayoutChange(uiState.passages, uiState.layout, target.layout)
+                }
+            }
+            ReaderSettingsDialog(
+                settings = uiState.readerSettings,
+                actions = ReaderSettingsDialogActions(
+                    onSettingChange = { setting, value ->
+                        actions.onReaderSettingChange(setting, value, ::prepareLayoutChange)
                     },
-                    modifier = Modifier.zIndex(1f),
-                )
-            },
-            bottomBar = {
-                if (uiState.loadState == ReaderLoadState.Success) {
-                    ReaderProgressBar(
-                        progress = uiState.displayProgress,
-                        onProgressChange = actions.onProgressChange,
-                        onProgressChangeFinished = actions.onProgressChangeFinished,
-                        modifier = Modifier.navigationBarsPadding(),
+                    onThemeChange = actions.onReaderThemeChange,
+                    onReset = {
+                        prepareLayoutChange(ReaderSettings())
+                        actions.onReaderSettingsReset()
+                    },
+                    onDismiss = actions.onTextSettingDismiss,
+                    onAdjustmentFinished = actions.onReaderSettingFinished,
+                ),
+            )
+        }
+
+        Box(modifier = modifier.fillMaxSize()) {
+            Scaffold(
+                topBar = {
+                    ReaderTopBar(
+                        title = uiState.title,
+                        author = uiState.author,
+                        isNewComment = uiState.isNewComment,
+                        onBackClick = actions.onBackClick,
+                        onTableOfContentsClick = actions.onTableOfContentsClick,
+                        onTextSettingClick = actions.onTextSettingClick,
+                        onCommentCollectionsClick = actions.onCommentCollectionsClick,
+                        modifier = Modifier.zIndex(1f),
                     )
-                }
-            },
-        ) { innerPadding ->
-            when (val loadState = uiState.loadState) {
-                ReaderLoadState.Loading -> ReaderLoading(
-                    modifier = Modifier.padding(innerPadding),
-                )
-
-                is ReaderLoadState.Failed -> ReaderLoadError(
-                    message = loadState.message,
-                    modifier = Modifier.padding(innerPadding),
-                )
-
-                ReaderLoadState.Success -> BoxWithConstraints(
-                    modifier = Modifier.fillMaxSize().padding(innerPadding),
-                ) {
-                    val panelWidth = minOf(maxWidth / 3, 352.dp)
-                    val showReopenButton = canShowCommentPanel && isCommentPanelCollapsed
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        ReaderContent(
-                            passages = uiState.passages.items,
-                            fontSize = uiState.fontSize,
-                            readerListState = readerListState,
-                            contentPadding = PaddingValues(
-                                horizontal = ReaderHorizontalPadding,
-                                vertical = if (showReopenButton) 32.dp else 0.dp,
-                            ),
-                            onSentenceClick = { sentence ->
-                                if (showReopenButton) isCommentPanelCollapsed = false
-                                if (panelThread.canOpenSentence(sentence.sentenceId)) {
-                                    if (canShowCommentPanel) {
-                                        actions.onPanelThreadOpen(sentence)
-                                    } else {
-                                        actions.onSentenceClick(sentence)
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
+                },
+                bottomBar = {
+                    if (uiState.loadState == ReaderLoadState.Success) {
+                        ReaderProgressBar(
+                            progress = uiState.displayProgress,
+                            onProgressChange = actions.onProgressChange,
+                            onProgressChangeFinished = actions.onProgressChangeFinished,
+                            modifier = Modifier.navigationBarsPadding(),
                         )
-                        if (showCommentPanel) {
-                            ReaderCommentPanel(
-                                sentences = panelSentences(visibleCommentedSentences, panelThread, uiState.passages),
-                                previews = panelThreads,
-                                thread = panelThread,
-                                listState = commentPanelListState,
-                                actions = commentSheetActions,
-                                onClose = {
-                                    isCommentPanelCollapsed = true
-                                    actions.onPanelToggled(CommentPanelAction.CLOSE)
-                                },
-                                onWriteComment = { sentence ->
+                    }
+                },
+            ) { innerPadding ->
+                when (val loadState = uiState.loadState) {
+                    ReaderLoadState.Loading -> ReaderLoading(
+                        modifier = Modifier.padding(innerPadding),
+                    )
+
+                    is ReaderLoadState.Failed -> ReaderLoadError(
+                        message = loadState.message,
+                        modifier = Modifier.padding(innerPadding),
+                    )
+
+                    ReaderLoadState.Success -> BoxWithConstraints(
+                        modifier = Modifier.fillMaxSize().padding(innerPadding),
+                    ) {
+                        val panelWidth = minOf(maxWidth / 3, 352.dp)
+                        val showReopenButton = canShowCommentPanel && isCommentPanelCollapsed
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            ReaderContent(
+                                passages = uiState.passages.items,
+                                layout = uiState.layout,
+                                readerListState = readerListState,
+                                contentPadding = PaddingValues(
+                                    horizontal = uiState.layout.horizontalMargin.dp,
+                                    vertical = if (showReopenButton) 32.dp else 0.dp,
+                                ),
+                                onSentenceClick = { sentence ->
+                                    if (showReopenButton) isCommentPanelCollapsed = false
                                     if (panelThread.canOpenSentence(sentence.sentenceId)) {
-                                        actions.onPanelThreadOpen(sentence)
-                                        commentSheetActions.onComposeStarted(
-                                            sentence.sentenceId,
-                                            CommentPresentation.SIDE_PANEL,
-                                        )
+                                        if (canShowCommentPanel) {
+                                            actions.onPanelThreadOpen(sentence)
+                                        } else {
+                                            actions.onSentenceClick(sentence)
+                                        }
                                     }
                                 },
-                                onPreviewRetry = actions.onPanelThreadRetry,
-                                onCommentAction = { sentence, commentId, action ->
-                                    if (panelThread.canOpenSentence(sentence.sentenceId)) {
-                                        actions.onPanelCommentAction(sentence, commentId, action)
-                                    }
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (showCommentPanel) {
+                                ReaderCommentPanel(
+                                    sentences = panelSentences(
+                                        visibleCommentedSentences,
+                                        panelThread,
+                                        uiState.passages,
+                                    ),
+                                    previews = panelThreads,
+                                    thread = panelThread,
+                                    listState = commentPanelListState,
+                                    actions = commentSheetActions,
+                                    onClose = {
+                                        isCommentPanelCollapsed = true
+                                        actions.onPanelToggled(CommentPanelAction.CLOSE)
+                                    },
+                                    onWriteComment = { sentence ->
+                                        if (panelThread.canOpenSentence(sentence.sentenceId)) {
+                                            actions.onPanelThreadOpen(sentence)
+                                            commentSheetActions.onComposeStarted(
+                                                sentence.sentenceId,
+                                                CommentPresentation.SIDE_PANEL,
+                                            )
+                                        }
+                                    },
+                                    onPreviewRetry = actions.onPanelThreadRetry,
+                                    onCommentAction = { sentence, commentId, action ->
+                                        if (panelThread.canOpenSentence(sentence.sentenceId)) {
+                                            actions.onPanelCommentAction(sentence, commentId, action)
+                                        }
+                                    },
+                                    onPanelLike = actions.onPanelLike,
+                                    panelLikeError = panelLikeError,
+                                    onPanelLikeErrorConsumed = actions.onPanelLikeErrorConsumed,
+                                    isLikeEnabled = isCommentLikeEnabled,
+                                    isThreadVisible = !isReaderOverlayVisible,
+                                    readingSessionId = readingSessionId.takeUnless {
+                                        modalThread != null || commentSheet?.deletingCommentId != null
+                                    },
+                                    onContentsShown = actions.onPanelContentsShown,
+                                    modifier = Modifier.width(panelWidth).fillMaxHeight(),
+                                )
+                            }
+                        }
+                        if (showReopenButton) {
+                            ReaderCommentPanelReopenButton(
+                                onClick = {
+                                    isCommentPanelCollapsed = false
+                                    actions.onPanelToggled(CommentPanelAction.REOPEN)
                                 },
-                                onPanelLike = actions.onPanelLike,
-                                panelLikeError = panelLikeError,
-                                onPanelLikeErrorConsumed = actions.onPanelLikeErrorConsumed,
-                                isLikeEnabled = isCommentLikeEnabled,
-                                isThreadVisible = !isReaderOverlayVisible,
-                                readingSessionId = readingSessionId.takeUnless {
-                                    modalThread != null || commentSheet?.deletingCommentId != null
-                                },
-                                onContentsShown = actions.onPanelContentsShown,
-                                modifier = Modifier.width(panelWidth).fillMaxHeight(),
+                                modifier = Modifier.align(Alignment.TopEnd)
+                                    .padding(top = 24.dp)
+                                    .width(ReaderHorizontalPadding),
                             )
                         }
                     }
-                    if (showReopenButton) {
-                        ReaderCommentPanelReopenButton(
-                            onClick = {
-                                isCommentPanelCollapsed = false
-                                actions.onPanelToggled(CommentPanelAction.REOPEN)
-                            },
-                            modifier = Modifier.align(Alignment.TopEnd)
-                                .padding(top = 24.dp)
-                                .width(ReaderHorizontalPadding),
-                        )
-                    }
                 }
             }
-        }
 
-        if (uiState.returnPassageSequence != null && uiState.mode == ReaderMode.Idle) {
-            if (modalThread == null && !isReaderOverlayVisible) {
-                LaunchedEffect(uiState.returnPassageSequence) { actions.onReturnButtonShown() }
+            if (uiState.returnPassageSequence != null && uiState.mode == ReaderMode.Idle) {
+                if (modalThread == null && !isReaderOverlayVisible) {
+                    LaunchedEffect(uiState.returnPassageSequence) { actions.onReturnButtonShown() }
+                }
+                ReaderReturnButton(
+                    onClick = actions.onReturnToPreviousReadingPosition,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .navigationBarsPadding()
+                        .padding(start = 20.dp, bottom = 72.dp)
+                        .zIndex(1f),
+                )
             }
-            ReaderReturnButton(
-                onClick = actions.onReturnToPreviousReadingPosition,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(start = 20.dp, bottom = 72.dp)
-                    .zIndex(1f),
+
+            if (uiState.isTableOfContentsVisible) {
+                ReaderTableOfContents(
+                    chapters = uiState.chapters,
+                    readingPassageSequence = uiState.readingSequence,
+                    onDismissRequest = actions.onTableOfContentsDismiss,
+                    onChapterClick = actions.onChapterClick,
+                )
+            }
+
+            if (uiState.isCommentCollectionsVisible) {
+                CommentCollectionContents(
+                    commentedSentences = uiState.commentedSentences,
+                    mode = uiState.commentedSentenceMode,
+                    selectedFilter = uiState.commentCollectionFilter,
+                    onFilterSelected = actions.onCommentCollectionFilterSelected,
+                    onShowAll = actions.onShowAllComments,
+                    onSpoilerExposure = actions.onSpoilerExposure,
+                    onCommentCardClick = actions.onCommentCardClick,
+                    onSentenceReveal = actions.onCommentSentenceReveal,
+                    onRetry = actions.onCommentCollectionsRetry,
+                    onDismissRequest = actions.onCommentCollectionsDismiss,
+                    modifier = Modifier.zIndex(2f),
+                )
+            }
+        }
+
+        if (modalThread != null) {
+            CommentBottomSheet(
+                uiState = modalThread,
+                actions = commentSheetActions,
+                isLikeEnabled = isCommentLikeEnabled,
+                onGoToText = actions.onMoveToComment,
             )
         }
 
-        if (uiState.isTableOfContentsVisible) {
-            ReaderTableOfContents(
-                chapters = uiState.chapters,
-                readingPassageSequence = uiState.readingSequence,
-                onDismissRequest = actions.onTableOfContentsDismiss,
-                onChapterClick = actions.onChapterClick,
+        if (commentSheet?.deletingCommentId != null) {
+            DeleteCommentDialog(
+                onDismissRequest = commentSheetActions.onDeleteCancel,
+                onConfirm = commentSheetActions.onDeleteConfirm,
+                errorMessage = commentSheet.deleteErrorMessage,
             )
         }
-
-        if (uiState.isCommentCollectionsVisible) {
-            CommentCollectionContents(
-                commentedSentences = uiState.commentedSentences,
-                mode = uiState.commentedSentenceMode,
-                selectedFilter = uiState.commentCollectionFilter,
-                onFilterSelected = actions.onCommentCollectionFilterSelected,
-                onShowAll = actions.onShowAllComments,
-                onSpoilerExposure = actions.onSpoilerExposure,
-                onCommentCardClick = actions.onCommentCardClick,
-                onSentenceReveal = actions.onCommentSentenceReveal,
-                onRetry = actions.onCommentCollectionsRetry,
-                onDismissRequest = actions.onCommentCollectionsDismiss,
-                modifier = Modifier.zIndex(2f),
-            )
-        }
-    }
-
-    if (modalThread != null) {
-        CommentBottomSheet(
-            uiState = modalThread,
-            actions = commentSheetActions,
-            isLikeEnabled = isCommentLikeEnabled,
-            onGoToText = actions.onMoveToComment,
-        )
-    }
-
-    if (commentSheet?.deletingCommentId != null) {
-        DeleteCommentDialog(
-            onDismissRequest = commentSheetActions.onDeleteCancel,
-            onConfirm = commentSheetActions.onDeleteConfirm,
-            errorMessage = commentSheet.deleteErrorMessage,
-        )
     }
 }
 
@@ -334,12 +362,12 @@ private fun rememberVisibleCommentedSentences(
         derivedStateOf {
             val state = currentUiState
             if (!readerListState.hasPositionedInitialPassage ||
-                readerListState.fontSizeRestoreRequest != null ||
+                readerListState.layoutRestoreRequest != null ||
                 state.mode is ReaderMode.MovingTo
             ) {
                 null
             } else {
-                readerListState.visibleCommentedSentences(state.passages, state.fontSize)
+                readerListState.visibleCommentedSentences(state.passages, state.layout)
             }
         }
     }
@@ -376,7 +404,6 @@ class ReaderActions(
     val onChapterClick: (ChapterUiModel) -> Unit,
     val onTextSettingClick: () -> Unit,
     val onTextSettingDismiss: () -> Unit,
-    val onFontSizeChange: (Int) -> Unit,
     val onProgressChange: (Float) -> Unit,
     val onProgressChangeFinished: () -> Unit,
     val onLoadPrevious: () -> Unit,
@@ -406,6 +433,10 @@ class ReaderActions(
     val onProgressSaveErrorDismiss: () -> Unit = {},
     val onPanelContentsShown: () -> Unit = {},
     val onPanelToggled: (CommentPanelAction) -> Unit = {},
+    val onReaderSettingChange: (ReaderSetting, Int, (ReaderSettings) -> Unit) -> Unit = { _, _, _ -> },
+    val onReaderThemeChange: (ReaderTheme) -> Unit = {},
+    val onReaderSettingsReset: () -> Unit = {},
+    val onReaderSettingFinished: () -> Unit = {},
 )
 
 @Composable
@@ -443,7 +474,7 @@ private fun ReaderLoadError(
 @Composable
 private fun ReaderContent(
     passages: List<PassageUiModel>,
-    fontSize: Int,
+    layout: ReaderLayout,
     readerListState: ReaderListState,
     contentPadding: PaddingValues,
     onSentenceClick: (SentenceUiModel) -> Unit,
@@ -453,7 +484,7 @@ private fun ReaderContent(
         state = readerListState.listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(32.dp),
+        verticalArrangement = Arrangement.spacedBy(layout.paragraphSpacing.dp),
     ) {
         items(
             items = passages,
@@ -464,10 +495,10 @@ private fun ReaderContent(
             }
             PassageItem(
                 passage = passage,
-                fontSize = fontSize,
+                layout = layout,
                 onSentenceClick = onSentenceClick,
                 onTextLayout = { text, result ->
-                    readerListState.updateTextLayout(passage.passageId, fontSize, text, result)
+                    readerListState.updateTextLayout(passage.passageId, layout, text, result)
                 },
             )
         }
@@ -579,7 +610,6 @@ private fun ReaderScreenPreview() {
                 onChapterClick = {},
                 onTextSettingClick = {},
                 onTextSettingDismiss = {},
-                onFontSizeChange = {},
                 onProgressChange = {},
                 onProgressChangeFinished = {},
                 onLoadPrevious = {},

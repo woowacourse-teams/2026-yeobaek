@@ -584,7 +584,6 @@ class ReaderCommentPresentationTest {
         onChapterClick = {},
         onTextSettingClick = {},
         onTextSettingDismiss = {},
-        onFontSizeChange = {},
         onProgressChange = {},
         onProgressChangeFinished = {},
         onLoadPrevious = {},
