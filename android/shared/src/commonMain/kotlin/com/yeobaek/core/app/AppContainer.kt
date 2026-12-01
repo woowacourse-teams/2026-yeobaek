@@ -76,7 +76,7 @@ class AppContainer(
 ) {
     private val settings = Settings()
     internal val patchNotePreferences = PatchNotePreferences(settings)
-    val patchNote = patchNotePreferences.readFor(updatePolicyPlatform, appVersion)
+    val patchNote = patchNotePreferences.observeFor(updatePolicyPlatform, appVersion)
 
     val userPreferences = UserPreferences(settings)
     val readerPreferences = ReaderPreferences(settings)
