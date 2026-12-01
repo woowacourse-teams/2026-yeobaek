@@ -1,6 +1,5 @@
 package com.yeobaek
 
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
@@ -31,10 +30,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 
 class ReaderViewerSettingsTest {
-    @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(LandscapeDisplayRule()).around(rule)
 
     private val reader = ReaderViewerSettingsFixture(rule)
     private val sliders = mapOf(
@@ -82,26 +84,19 @@ class ReaderViewerSettingsTest {
     }
 
     @Test
+    @LandscapeDisplay
     fun lastSliderIsReachableAndSettingsCanCloseInLandscape() {
-        val originalOrientation = rule.activity.requestedOrientation
-        try {
-            rule.runOnUiThread {
-                rule.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            }
-            rule.waitUntil(10_000) {
-                rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            }
-            reader.showReader(windowSize = null)
-            openSettings()
-            captureScreen("landscape")
-            setSlider(ReaderSetting.HORIZONTAL_MARGIN, 52)
-            captureScreen("landscape-scrolled")
-            closeSettings()
-            rule.onNodeWithText("뷰어 설정").assertDoesNotExist()
-            rule.onNodeWithText(reader.body).assertIsDisplayed()
-        } finally {
-            rule.runOnUiThread { rule.activity.requestedOrientation = originalOrientation }
+        rule.waitUntil(10_000) {
+            rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         }
+        reader.showReader(windowSize = null)
+        openSettings()
+        captureScreen("landscape")
+        setSlider(ReaderSetting.HORIZONTAL_MARGIN, 52)
+        captureScreen("landscape-scrolled")
+        closeSettings()
+        rule.onNodeWithText("뷰어 설정").assertDoesNotExist()
+        rule.onNodeWithText(reader.body).assertIsDisplayed()
     }
 
     private fun captureScreen(name: String) {
