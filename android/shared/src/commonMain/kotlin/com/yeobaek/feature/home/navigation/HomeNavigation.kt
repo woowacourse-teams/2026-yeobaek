@@ -73,8 +73,9 @@ fun NavGraphBuilder.homeNavGraph(
         val invitation by appContainer.invitations.pendingOpen.collectAsState()
         val joiningOwners by appContainer.invitations.joiningOwners.collectAsState()
         val notification by appContainer.notifications.pendingOpen.collectAsState()
+        val patchNote by appContainer.patchNote.collectAsState(initial = null)
         val acknowledgedPatchNotes by appContainer.patchNotePreferences.acknowledgedIds.collectAsState()
-        val pendingPatchNote = appContainer.patchNote?.takeIf {
+        val pendingPatchNote = patchNote?.takeIf {
             it.id !in acknowledgedPatchNotes && appContainer.guideOnboardingPreferences.getOnboardingState()
         }
         val otherPromptPending = invitation != null || joiningOwners.isNotEmpty() || notification != null
