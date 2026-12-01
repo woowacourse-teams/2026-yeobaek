@@ -12,8 +12,8 @@ class ReaderSettingsEditor(
 ) {
     private var hasChanges = false
 
-    fun update(setting: ReaderSetting, value: Int) {
-        change(current().with(setting, value))
+    fun update(setting: ReaderSetting, value: Int, beforeChange: (ReaderSettings) -> Unit = {}) {
+        change(current().with(setting, value), beforeChange)
     }
 
     fun selectTheme(theme: ReaderTheme) {
@@ -32,8 +32,9 @@ class ReaderSettingsEditor(
         hasChanges = false
     }
 
-    private fun change(settings: ReaderSettings) {
+    private fun change(settings: ReaderSettings, beforeChange: (ReaderSettings) -> Unit = {}) {
         if (settings == current()) return
+        beforeChange(settings)
         hasChanges = true
         onChange(settings)
     }

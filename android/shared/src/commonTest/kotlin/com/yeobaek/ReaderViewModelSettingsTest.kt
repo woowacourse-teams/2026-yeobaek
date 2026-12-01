@@ -111,6 +111,23 @@ class ReaderViewModelSettingsTest {
         }
     }
 
+    @Test
+    fun overlappingChangesPrepareTheSameLiveSettingsThatAreApplied() = runTest {
+        withReader { vm, _, _ ->
+            val prepared = mutableListOf<Pair<ReaderSettings, ReaderSettings>>()
+            val beforeChange: (ReaderSettings) -> Unit = { target ->
+                prepared.add(vm.uiState.readerSettings to target)
+            }
+            vm.updateReaderSetting(ReaderSetting.FONT_SIZE, 26, beforeChange)
+            vm.updateReaderSetting(ReaderSetting.LINE_SPACING, 240, beforeChange)
+
+            val largerFont = stored.copy(fontSize = 26)
+            val finalSettings = largerFont.copy(lineSpacingPercent = 240)
+            assertEquals(listOf(stored to largerFont, largerFont to finalSettings), prepared)
+            assertEquals(finalSettings, vm.uiState.readerSettings)
+        }
+    }
+
     private fun TestScope.withReader(block: (ReaderViewModel, ReaderPreferences, Events) -> Unit) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModels = ViewModelStore()

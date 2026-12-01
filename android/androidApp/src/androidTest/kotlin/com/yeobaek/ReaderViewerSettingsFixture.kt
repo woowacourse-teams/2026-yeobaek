@@ -112,8 +112,10 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
             onCommentSentenceReveal = { _, _ -> },
             onMoveToComment = {},
             onReturnToPreviousReadingPosition = {},
-            onReaderSettingChange = { setting, value ->
-                ui = ui.copy(readerSettings = ui.readerSettings.with(setting, value))
+            onReaderSettingChange = { setting, value, beforeChange ->
+                val target = ui.readerSettings.with(setting, value)
+                beforeChange(target)
+                ui = ui.copy(readerSettings = target)
             },
             onReaderThemeChange = { ui = ui.copy(readerSettings = ui.readerSettings.copy(theme = it)) },
             onReaderSettingsReset = { ui = ui.copy(readerSettings = ReaderSettings()) },

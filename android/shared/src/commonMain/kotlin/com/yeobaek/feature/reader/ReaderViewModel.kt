@@ -50,6 +50,7 @@ import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.notification.CommentNotification
 import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.core.readingprogress.ReadingProgress
 import com.yeobaek.core.readingprogress.ReadingProgressSyncReason
@@ -951,7 +952,11 @@ class ReaderViewModel(
         )
     }
 
-    fun updateReaderSetting(setting: ReaderSetting, value: Int) = viewerSettings.update(setting, value)
+    fun updateReaderSetting(
+        setting: ReaderSetting,
+        value: Int,
+        beforeChange: (ReaderSettings) -> Unit = {},
+    ) = viewerSettings.update(setting, value, beforeChange)
 
     fun selectReaderTheme(theme: ReaderTheme) {
         viewerSettings.selectTheme(theme)

@@ -160,8 +160,7 @@ fun ReaderScreen(
                 settings = uiState.readerSettings,
                 actions = ReaderSettingsDialogActions(
                     onSettingChange = { setting, value ->
-                        prepareLayoutChange(uiState.readerSettings.with(setting, value))
-                        actions.onReaderSettingChange(setting, value)
+                        actions.onReaderSettingChange(setting, value, ::prepareLayoutChange)
                     },
                     onThemeChange = actions.onReaderThemeChange,
                     onReset = {
@@ -434,7 +433,7 @@ class ReaderActions(
     val onProgressSaveErrorDismiss: () -> Unit = {},
     val onPanelContentsShown: () -> Unit = {},
     val onPanelToggled: (CommentPanelAction) -> Unit = {},
-    val onReaderSettingChange: (ReaderSetting, Int) -> Unit = { _, _ -> },
+    val onReaderSettingChange: (ReaderSetting, Int, (ReaderSettings) -> Unit) -> Unit = { _, _, _ -> },
     val onReaderThemeChange: (ReaderTheme) -> Unit = {},
     val onReaderSettingsReset: () -> Unit = {},
     val onReaderSettingFinished: () -> Unit = {},

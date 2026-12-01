@@ -195,6 +195,36 @@ class ReaderViewerSettingsTest {
         reader.visibleText().assertAnchorAtTop(secondAnchor)
     }
 
+    @Test
+    fun overlappingSliderChangesPreservePositionAndResumeProgressReporting() {
+        reader.showReader()
+        reader.dragReader()
+        val anchor = reader.visibleText().firstVisibleCharacter(reader.body)
+        openSettings()
+        val font = requireNotNull(
+            rule.onNodeWithContentDescription("글자 크기").performScrollTo().fetchSemanticsNode()
+                .config[SemanticsActions.SetProgress].action,
+        )
+        val spacing = requireNotNull(
+            rule.onNodeWithContentDescription("줄간격").performScrollTo().fetchSemanticsNode()
+                .config[SemanticsActions.SetProgress].action,
+        )
+        rule.runOnIdle {
+            assertTrue(font(26f))
+            assertTrue(spacing(240f))
+        }
+        closeSettings()
+        val after = reader.visibleText()
+        assertEquals(26f, after.layout.layoutInput.style.fontSize.value, 0.01f)
+        assertEquals(62.4f, after.layout.layoutInput.style.lineHeight.value, 0.01f)
+        after.assertAnchorAtTop(anchor)
+        val positionBeforeScroll = after.firstVisibleCharacter(reader.body)
+        val reportsBeforeScroll = rule.runOnIdle { reader.reportedPassages }
+        reader.scrollReaderWithAccessibility()
+        assertTrue(reader.visibleText().firstVisibleCharacter(reader.body) > positionBeforeScroll)
+        rule.runOnIdle { assertTrue(reader.reportedPassages > reportsBeforeScroll) }
+    }
+
     private fun openSettings() {
         rule.onNodeWithContentDescription("뷰어 설정 열기").performClick()
         rule.onNodeWithText("뷰어 설정").assertIsDisplayed()

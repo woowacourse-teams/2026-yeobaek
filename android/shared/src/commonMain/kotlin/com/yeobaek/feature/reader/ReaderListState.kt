@@ -272,8 +272,9 @@ private fun RestorePositionAfterLayoutChangeEffect(
     }
 
     LaunchedEffect(request, uiState.layout, uiState.mode, targetPassageId) {
-        if (request == null || request.layout != uiState.layout) return@LaunchedEffect
+        if (request == null) return@LaunchedEffect
         try {
+            if (request.layout != uiState.layout) return@LaunchedEffect
             if (uiState.mode != ReaderMode.Idle || targetPassageId == null) return@LaunchedEffect
             val passageIndex = currentUiState.passages.indexOfPassageId(targetPassageId)
             if (passageIndex < 0) return@LaunchedEffect
