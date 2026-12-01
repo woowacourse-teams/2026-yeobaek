@@ -33,21 +33,9 @@ class ReaderListState(
     var hasPositionedInitialPassage by mutableStateOf(false)
     internal var layoutRestoreRequest by mutableStateOf<LayoutRestoreRequest?>(null)
         private set
-    internal val fontSizeRestoreRequest
-        get() = layoutRestoreRequest
     private val textLayouts = mutableStateMapOf<Long, PassageTextLayout>()
     private var nextRestoreId = 0L
     private var layoutAnchor: ReaderTextPosition? = null
-
-    fun savePositionBeforeFontSizeChange(
-        passages: LoadedPassages,
-        currentFontSize: Int,
-        targetFontSize: Int,
-    ) = savePositionBeforeLayoutChange(
-        passages,
-        ReaderLayout(fontSize = currentFontSize),
-        ReaderLayout(fontSize = targetFontSize),
-    )
 
     fun savePositionBeforeLayoutChange(
         passages: LoadedPassages,
@@ -63,13 +51,6 @@ class ReaderListState(
 
     fun updateTextLayout(
         passageId: Long,
-        fontSize: Int,
-        text: ReaderPassageText,
-        result: TextLayoutResult,
-    ) = updateTextLayout(passageId, ReaderLayout(fontSize = fontSize), text, result)
-
-    fun updateTextLayout(
-        passageId: Long,
         layout: ReaderLayout,
         text: ReaderPassageText,
         result: TextLayoutResult,
@@ -81,8 +62,6 @@ class ReaderListState(
         textLayouts.remove(passageId)
     }
 
-    fun cancelFontSizeRestore() = cancelLayoutRestore()
-
     fun cancelLayoutRestore() {
         layoutAnchor = null
         layoutRestoreRequest = null
@@ -90,7 +69,8 @@ class ReaderListState(
 
     private fun textLayoutFor(passage: PassageUiModel, layout: ReaderLayout): PassageTextLayout? =
         textLayouts[passage.passageId]?.takeIf {
-            it.layout.hasSameTextMetrics(layout) && it.text.matches(passage.sentences) &&
+            it.layout.hasSameTextMetrics(layout) &&
+                it.text.matches(passage.sentences) &&
                 it.result.layoutInput.text.text == it.text.text
         }
 
@@ -108,11 +88,6 @@ class ReaderListState(
         visiblePassageText(passages, layout).firstNotNullOfOrNull { (_, text, range) ->
             text.firstCharacterIn(range.start, range.end)
         }
-
-    fun visibleCommentedSentences(
-        passages: LoadedPassages,
-        fontSize: Int,
-    ): List<SentenceUiModel> = visibleCommentedSentences(passages, ReaderLayout(fontSize = fontSize))
 
     fun visibleCommentedSentences(
         passages: LoadedPassages,

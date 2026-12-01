@@ -1,11 +1,12 @@
 package com.yeobaek.feature.reader
 
 import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.core.readersettings.layout
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.feature.reader.model.CommentedSentencesUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
-import com.yeobaek.feature.reader.model.ReaderFontSize
 
 data class ReaderUiState(
     val title: String = "",
@@ -14,7 +15,7 @@ data class ReaderUiState(
     val passages: LoadedPassages = LoadedPassages(),
     val readingSequence: Int = 0,
     val totalPassageCount: Int = 0,
-    val fontSize: Int = ReaderFontSize.DEFAULT,
+    val readerSettings: ReaderSettings = ReaderSettings(),
     val loadState: ReaderLoadState = ReaderLoadState.Loading,
     val isLoadingMorePassages: Boolean = false,
     val mode: ReaderMode = ReaderMode.Idle,
@@ -27,7 +28,8 @@ data class ReaderUiState(
     val commentedSentenceMode: CommentedSentenceMode = CommentedSentenceMode.None,
     val returnPassageSequence: Int? = null,
 ) {
-    val layout: ReaderLayout get() = ReaderLayout(fontSize = fontSize)
+    val fontSize: Int get() = readerSettings.fontSize
+    val layout: ReaderLayout get() = readerSettings.layout
 
     val readingProgress: Float
         get() = sequenceToProgress(

@@ -47,6 +47,8 @@ import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.notification.CommentNotification
+import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.core.readingprogress.ReadingProgress
 import com.yeobaek.core.readingprogress.ReadingProgressSyncReason
 import com.yeobaek.data.local.ReaderPreferences
@@ -68,7 +70,6 @@ import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
 import com.yeobaek.feature.reader.model.CommentedSentencesUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
-import com.yeobaek.feature.reader.model.ReaderFontSize
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import com.yeobaek.feature.reader.model.toUiModel
 import kotlin.time.TimeSource
@@ -100,12 +101,16 @@ class ReaderViewModel(
 ) : ViewModel() {
     var uiState by mutableStateOf(
         ReaderUiState(
-            fontSize = readerPreferences.getFontSize()
-                ?.takeIf { fontSize -> fontSize in ReaderFontSize.options }
-                ?: ReaderFontSize.DEFAULT,
+            readerSettings = readerPreferences.getSettings(),
         ),
     )
         private set
+
+    private val viewerSettings = ReaderSettingsEditor(
+        preferences = readerPreferences,
+        current = { uiState.readerSettings },
+        onChange = { uiState = uiState.copy(readerSettings = it) },
+    )
 
     private val readingSpace = when (readerTarget) {
         is ReaderTarget.Group -> "group"
@@ -944,14 +949,17 @@ class ReaderViewModel(
     }
 
     fun updateFontSize(fontSize: Int) {
-        if (fontSize !in ReaderFontSize.options || fontSize == uiState.fontSize) return
-
-        readerPreferences.saveFontSize(fontSize)
-
-        uiState = uiState.copy(
-            fontSize = fontSize,
-        )
+        updateReaderSetting(ReaderSetting.FONT_SIZE, fontSize)
+        persistReaderSettings()
     }
+
+    fun updateReaderSetting(setting: ReaderSetting, value: Int) = viewerSettings.update(setting, value)
+
+    fun selectReaderTheme(theme: ReaderTheme) = viewerSettings.selectTheme(theme)
+
+    fun resetReaderSettings() = viewerSettings.reset()
+
+    fun persistReaderSettings() = viewerSettings.persist()
 
     fun openSentenceComments(sentence: SentenceUiModel) {
         val panelThread = commentSheet.uiState?.takeIf { it.openedInPanel }
@@ -1133,6 +1141,7 @@ class ReaderViewModel(
     }
 
     private fun commitFontSizeChange(closeSettings: Boolean = true) {
+        persistReaderSettings()
         if (closeSettings) {
             textSettingsInitialFontSize?.let {
                 trackReaderEvent(TextSettingClosed(currentBookId, fontSizeChanged = it != uiState.fontSize))

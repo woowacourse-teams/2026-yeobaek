@@ -28,6 +28,7 @@ import com.yeobaek.core.designsystem.theme.YeobaekHighlight
 import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.designsystem.theme.YeobaekUnderline
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
@@ -35,7 +36,7 @@ import com.yeobaek.feature.reader.model.SentenceUiModel
 @Composable
 fun PassageItem(
     passage: PassageUiModel,
-    fontSize: Int,
+    layout: ReaderLayout,
     onSentenceClick: (SentenceUiModel) -> Unit,
     modifier: Modifier = Modifier,
     onTextLayout: (ReaderPassageText, TextLayoutResult) -> Unit = { _, _ -> },
@@ -45,8 +46,8 @@ fun PassageItem(
     val underlineOffset = 6.dp
     val passageTextStyle = MaterialTheme.typography.bodyLarge.copy(
         fontFamily = YeobaekMaruBuri,
-        fontSize = fontSize.sp,
-        lineHeight = (fontSize * 2f).sp,
+        fontSize = layout.fontSize.sp,
+        lineHeight = (layout.fontSize * layout.lineSpacingPercent / 100f).sp,
         letterSpacing = 1.sp,
     )
     val readerText = remember(passage.sentences) { ReaderPassageText(passage.sentences) }
@@ -199,7 +200,7 @@ private fun PassageItemPreview() {
                     ),
                 ),
             ),
-            fontSize = 18,
+            layout = ReaderLayout(),
             onSentenceClick = {},
         )
     }

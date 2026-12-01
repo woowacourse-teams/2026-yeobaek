@@ -44,6 +44,10 @@ import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.common.isLandscape
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
+import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderTheme
+import com.yeobaek.core.readersettings.layout
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.component.CommentBottomSheet
 import com.yeobaek.feature.reader.component.CommentCollectionContents
@@ -152,11 +156,11 @@ fun ReaderScreen(
                     onTextSettingDismiss = actions.onTextSettingDismiss,
                     onCommentCollectionsClick = actions.onCommentCollectionsClick,
                     onFontSizeChange = { fontSize ->
-                        if (fontSize != uiState.fontSize || readerListState.fontSizeRestoreRequest != null) {
-                            readerListState.savePositionBeforeFontSizeChange(
+                        if (fontSize != uiState.fontSize || readerListState.layoutRestoreRequest != null) {
+                            readerListState.savePositionBeforeLayoutChange(
                                 passages = uiState.passages,
-                                currentFontSize = uiState.fontSize,
-                                targetFontSize = fontSize,
+                                currentLayout = uiState.layout,
+                                targetLayout = uiState.readerSettings.with(ReaderSetting.FONT_SIZE, fontSize).layout,
                             )
                             actions.onFontSizeChange(fontSize)
                         }
@@ -193,11 +197,11 @@ fun ReaderScreen(
                     Row(modifier = Modifier.fillMaxSize()) {
                         ReaderContent(
                             passages = uiState.passages.items,
-                            fontSize = uiState.fontSize,
+                            layout = uiState.layout,
                             readerListState = readerListState,
                             contentPadding = PaddingValues(
-                                horizontal = ReaderHorizontalPadding,
-                                vertical = if (showReopenButton) 32.dp else 0.dp,
+                                horizontal = uiState.layout.horizontalMargin.dp,
+                                vertical = maxOf(uiState.layout.verticalMargin, if (showReopenButton) 32 else 0).dp,
                             ),
                             onSentenceClick = { sentence ->
                                 if (showReopenButton) isCommentPanelCollapsed = false
@@ -334,12 +338,12 @@ private fun rememberVisibleCommentedSentences(
         derivedStateOf {
             val state = currentUiState
             if (!readerListState.hasPositionedInitialPassage ||
-                readerListState.fontSizeRestoreRequest != null ||
+                readerListState.layoutRestoreRequest != null ||
                 state.mode is ReaderMode.MovingTo
             ) {
                 null
             } else {
-                readerListState.visibleCommentedSentences(state.passages, state.fontSize)
+                readerListState.visibleCommentedSentences(state.passages, state.layout)
             }
         }
     }
@@ -406,6 +410,10 @@ class ReaderActions(
     val onProgressSaveErrorDismiss: () -> Unit = {},
     val onPanelContentsShown: () -> Unit = {},
     val onPanelToggled: (CommentPanelAction) -> Unit = {},
+    val onReaderSettingChange: (ReaderSetting, Int) -> Unit = { _, _ -> },
+    val onReaderThemeChange: (ReaderTheme) -> Unit = {},
+    val onReaderSettingsReset: () -> Unit = {},
+    val onReaderSettingFinished: () -> Unit = {},
 )
 
 @Composable
@@ -443,7 +451,7 @@ private fun ReaderLoadError(
 @Composable
 private fun ReaderContent(
     passages: List<PassageUiModel>,
-    fontSize: Int,
+    layout: ReaderLayout,
     readerListState: ReaderListState,
     contentPadding: PaddingValues,
     onSentenceClick: (SentenceUiModel) -> Unit,
@@ -453,7 +461,7 @@ private fun ReaderContent(
         state = readerListState.listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(32.dp),
+        verticalArrangement = Arrangement.spacedBy(layout.paragraphSpacing.dp),
     ) {
         items(
             items = passages,
@@ -464,10 +472,10 @@ private fun ReaderContent(
             }
             PassageItem(
                 passage = passage,
-                fontSize = fontSize,
+                layout = layout,
                 onSentenceClick = onSentenceClick,
                 onTextLayout = { text, result ->
-                    readerListState.updateTextLayout(passage.passageId, fontSize, text, result)
+                    readerListState.updateTextLayout(passage.passageId, layout, text, result)
                 },
             )
         }
