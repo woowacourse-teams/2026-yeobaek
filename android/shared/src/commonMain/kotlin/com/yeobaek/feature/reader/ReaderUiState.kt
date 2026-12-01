@@ -1,5 +1,6 @@
 package com.yeobaek.feature.reader
 
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.feature.reader.model.CommentedSentencesUiModel
@@ -26,6 +27,8 @@ data class ReaderUiState(
     val commentedSentenceMode: CommentedSentenceMode = CommentedSentenceMode.None,
     val returnPassageSequence: Int? = null,
 ) {
+    val layout: ReaderLayout get() = ReaderLayout(fontSize = fontSize)
+
     val readingProgress: Float
         get() = sequenceToProgress(
             sequence = readingSequence,
