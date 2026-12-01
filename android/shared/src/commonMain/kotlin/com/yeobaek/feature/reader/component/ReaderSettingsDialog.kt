@@ -37,15 +37,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.yeobaek.core.designsystem.theme.YeobaekPaper
+import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
+import com.yeobaek.core.designsystem.theme.colorScheme
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
@@ -131,11 +132,7 @@ private fun ReaderThemeChoices(selected: ReaderTheme, onSelect: (ReaderTheme) ->
                     ReaderTheme.DARK -> Res.string.reader_theme_dark
                 },
             )
-            val color = when (theme) {
-                ReaderTheme.WHITE -> Color.White
-                ReaderTheme.DEFAULT -> YeobaekPaper
-                ReaderTheme.DARK -> Color(0xFF201E1B)
-            }
+            val scheme = theme.colorScheme()
             val active = theme == selected
             Box(
                 Modifier.size(48.dp)
@@ -150,7 +147,7 @@ private fun ReaderThemeChoices(selected: ReaderTheme, onSelect: (ReaderTheme) ->
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
-                    Modifier.size(38.dp).background(color, CircleShape).border(
+                    Modifier.size(38.dp).background(scheme.background, CircleShape).border(
                         width = if (active) 2.dp else 1.dp,
                         color = if (active) {
                             MaterialTheme.colorScheme.secondary
@@ -159,7 +156,19 @@ private fun ReaderThemeChoices(selected: ReaderTheme, onSelect: (ReaderTheme) ->
                         },
                         shape = CircleShape,
                     ),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "가",
+                        color = scheme.onBackground,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = YeobaekMaruBuri,
+                            fontSize = 18.sp,
+                            lineHeight = 24.sp,
+                        ),
+                        modifier = Modifier.clearAndSetSemantics { },
+                    )
+                }
             }
         }
     }

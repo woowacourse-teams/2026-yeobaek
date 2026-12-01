@@ -1,5 +1,6 @@
 package com.yeobaek.core.designsystem.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -95,17 +96,20 @@ private val darkScheme = darkColorScheme(
     onError = Color(0xFF4C1F16),
 )
 
+internal fun ReaderThemeOption.colorScheme(): ColorScheme =
+    when (this) {
+        ReaderThemeOption.WHITE -> whiteScheme
+        ReaderThemeOption.DEFAULT -> YeobaekLightColorScheme
+        ReaderThemeOption.DARK -> darkScheme
+    }
+
 @Composable
 fun ReaderTheme(
     theme: ReaderThemeOption,
     content: @Composable () -> Unit,
 ) {
     val dark = theme == ReaderThemeOption.DARK
-    val scheme = when (theme) {
-        ReaderThemeOption.WHITE -> whiteScheme
-        ReaderThemeOption.DEFAULT -> YeobaekLightColorScheme
-        ReaderThemeOption.DARK -> darkScheme
-    }
+    val scheme = theme.colorScheme()
     ReaderSystemBars(dark)
     CompositionLocalProvider(LocalReaderColors provides if (dark) darkReaderColors else lightReaderColors) {
         MaterialTheme(colorScheme = scheme, content = content)
