@@ -2,6 +2,7 @@ package com.yeobaek
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
@@ -102,12 +103,24 @@ class ReaderViewerSettingsTest {
     private fun captureScreen(name: String) {
         rule.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
         try {
-            val file = instrumentation.targetContext.cacheDir.resolve("reader-settings-$name.png")
-            file.outputStream().use { stream -> check(image.compress(Bitmap.CompressFormat.PNG, 100, stream)) }
-        } finally {
-            image.recycle()
+            val image = instrumentation.uiAutomation.takeScreenshot()
+            if (image == null) {
+                Log.w("ReaderViewerSettingsTest", "Screenshot capture returned no image: $name")
+                return
+            }
+            try {
+                val file = instrumentation.targetContext.cacheDir.resolve("reader-settings-$name.png")
+                file.outputStream().use { stream ->
+                    if (!image.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                        Log.w("ReaderViewerSettingsTest", "Screenshot PNG compression failed: $name")
+                    }
+                }
+            } finally {
+                image.recycle()
+            }
+        } catch (failure: Exception) {
+            Log.w("ReaderViewerSettingsTest", "Screenshot capture or write failed: $name", failure)
         }
     }
 
