@@ -10,32 +10,32 @@ class ReaderSettingsEditor(
     private val current: () -> ReaderSettings,
     private val onChange: (ReaderSettings) -> Unit,
 ) {
-    private var hasChanges = false
+    private val pendingSettings = mutableSetOf<ReaderSetting>()
 
     fun update(setting: ReaderSetting, value: Int, beforeChange: (ReaderSettings) -> Unit = {}) {
-        change(current().with(setting, value), beforeChange)
+        val previous = current()
+        val target = previous.with(setting, value)
+        if (target == previous) return
+        beforeChange(target)
+        pendingSettings.add(setting)
+        onChange(target)
     }
 
     fun selectTheme(theme: ReaderTheme) {
-        change(current().copy(theme = theme))
+        onChange(current().copy(theme = theme))
+        preferences.saveTheme(theme)
         persist()
     }
 
     fun reset() {
         onChange(preferences.resetSettings())
-        hasChanges = false
+        pendingSettings.clear()
     }
 
     fun persist() {
-        if (!hasChanges) return
-        preferences.saveSettings(current())
-        hasChanges = false
-    }
-
-    private fun change(settings: ReaderSettings, beforeChange: (ReaderSettings) -> Unit = {}) {
-        if (settings == current()) return
-        beforeChange(settings)
-        hasChanges = true
-        onChange(settings)
+        if (pendingSettings.isEmpty()) return
+        val selection = current()
+        pendingSettings.forEach { setting -> preferences.saveSetting(setting, selection[setting]) }
+        pendingSettings.clear()
     }
 }

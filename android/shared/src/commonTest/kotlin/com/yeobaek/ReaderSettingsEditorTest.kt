@@ -11,6 +11,73 @@ import kotlin.test.assertEquals
 
 class ReaderSettingsEditorTest {
     @Test
+    fun staleReaderSavesOnlyItsEditedFieldsAndDoesNotRewriteThemOnLaterFlushes() {
+        val store = ReaderTestSettings()
+        val preferences = ReaderPreferences(store)
+        var first = ReaderSettings()
+        var second = ReaderSettings()
+        val firstEditor = ReaderSettingsEditor(ReaderPreferences(store), { first }, { first = it })
+        val secondEditor = ReaderSettingsEditor(ReaderPreferences(store), { second }, { second = it })
+        firstEditor.update(ReaderSetting.FONT_SIZE, 26)
+        secondEditor.update(ReaderSetting.LINE_SPACING, 160)
+        secondEditor.update(ReaderSetting.PARAGRAPH_SPACING, 48)
+        secondEditor.update(ReaderSetting.HORIZONTAL_MARGIN, 48)
+        secondEditor.selectTheme(ReaderTheme.DARK)
+
+        firstEditor.persist()
+
+        val expected = ReaderSettings(26, 160, 48, 48, ReaderTheme.DARK)
+        assertEquals(expected, preferences.getSettings())
+        secondEditor.update(ReaderSetting.FONT_SIZE, 22)
+        secondEditor.persist()
+        firstEditor.persist()
+        assertEquals(expected.copy(fontSize = 22), preferences.getSettings())
+    }
+
+    @Test
+    fun staleThemeSelectionPreservesOtherReadersFieldsAndAlwaysSavesTheExplicitChoice() {
+        val store = ReaderTestSettings()
+        val preferences = ReaderPreferences(store)
+        var first = ReaderSettings()
+        var second = ReaderSettings()
+        val firstEditor = ReaderSettingsEditor(ReaderPreferences(store), { first }, { first = it })
+        val secondEditor = ReaderSettingsEditor(ReaderPreferences(store), { second }, { second = it })
+        secondEditor.update(ReaderSetting.FONT_SIZE, 24)
+        secondEditor.update(ReaderSetting.LINE_SPACING, 160)
+        secondEditor.selectTheme(ReaderTheme.DARK)
+
+        firstEditor.selectTheme(ReaderTheme.WHITE)
+
+        val expected = ReaderSettings(fontSize = 24, lineSpacingPercent = 160, theme = ReaderTheme.WHITE)
+        assertEquals(expected, preferences.getSettings())
+        secondEditor.selectTheme(ReaderTheme.DARK)
+        assertEquals(expected.copy(theme = ReaderTheme.DARK), preferences.getSettings())
+        firstEditor.selectTheme(ReaderTheme.WHITE)
+        assertEquals(expected, preferences.getSettings())
+    }
+
+    @Test
+    fun explicitResetReplacesAllSavedSettingsAndClearsPendingEdits() {
+        val store = ReaderTestSettings()
+        val preferences = ReaderPreferences(store)
+        var first = ReaderSettings()
+        var second = ReaderSettings()
+        val firstEditor = ReaderSettingsEditor(ReaderPreferences(store), { first }, { first = it })
+        val secondEditor = ReaderSettingsEditor(ReaderPreferences(store), { second }, { second = it })
+        firstEditor.update(ReaderSetting.FONT_SIZE, 26)
+        secondEditor.update(ReaderSetting.LINE_SPACING, 160)
+        secondEditor.selectTheme(ReaderTheme.DARK)
+
+        firstEditor.reset()
+
+        assertEquals(ReaderSettings(), preferences.getSettings())
+        secondEditor.update(ReaderSetting.FONT_SIZE, 24)
+        secondEditor.selectTheme(ReaderTheme.DARK)
+        firstEditor.persist()
+        assertEquals(ReaderSettings(fontSize = 24, theme = ReaderTheme.DARK), preferences.getSettings())
+    }
+
+    @Test
     fun sliderChangesUpdateTheScreenBeforePersistingTheFinalValue() {
         val preferences = ReaderPreferences(ReaderTestSettings())
         var displayed = ReaderSettings()

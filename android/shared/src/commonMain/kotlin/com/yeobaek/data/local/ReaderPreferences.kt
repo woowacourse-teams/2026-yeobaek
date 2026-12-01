@@ -20,8 +20,16 @@ class ReaderPreferences(
     }
 
     fun saveSettings(value: ReaderSettings) {
-        ReaderSetting.entries.forEach { setting -> settings.putInt(setting.key, value[setting]) }
-        settings.putString(THEME, value.theme.value)
+        ReaderSetting.entries.forEach { setting -> saveSetting(setting, value[setting]) }
+        saveTheme(value.theme)
+    }
+
+    fun saveSetting(setting: ReaderSetting, value: Int) {
+        settings.putInt(setting.key, value)
+    }
+
+    fun saveTheme(theme: ReaderTheme) {
+        settings.putString(THEME, theme.value)
     }
 
     fun resetSettings(): ReaderSettings = ReaderSettings().also(::saveSettings)
