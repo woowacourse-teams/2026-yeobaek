@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
-import com.yeobaek.feature.reader.model.ReaderFontSize
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -39,15 +38,11 @@ import org.jetbrains.compose.resources.stringResource
 fun ReaderTopBar(
     title: String,
     author: String,
-    fontSize: Int,
     isNewComment: Boolean,
-    isTextSettingMenuExpanded: Boolean,
     onBackClick: () -> Unit,
     onTableOfContentsClick: () -> Unit,
     onTextSettingClick: () -> Unit,
-    onTextSettingDismiss: () -> Unit,
     onCommentCollectionsClick: () -> Unit,
-    onFontSizeChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CenterAlignedTopAppBar(
@@ -127,23 +122,14 @@ fun ReaderTopBar(
                     }
                 }
 
-                Box {
-                    IconButton(
-                        onClick = onTextSettingClick,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_settings),
-                            contentDescription = stringResource(Res.string.reader_text_settings_open),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-
-                    ReaderTextSettingMenu(
-                        expanded = isTextSettingMenuExpanded,
-                        fontSize = fontSize,
-                        onDismissRequest = onTextSettingDismiss,
-                        onFontSizeChange = onFontSizeChange,
+                IconButton(
+                    onClick = onTextSettingClick,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_settings),
+                        contentDescription = stringResource(Res.string.reader_text_settings_open),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -161,15 +147,11 @@ private fun ReaderTopBarPreview() {
         ReaderTopBar(
             title = "데미안",
             author = "헤르만 헤세",
-            fontSize = ReaderFontSize.DEFAULT,
             isNewComment = true,
-            isTextSettingMenuExpanded = true,
             onBackClick = {},
             onTableOfContentsClick = {},
             onTextSettingClick = {},
-            onTextSettingDismiss = {},
             onCommentCollectionsClick = {},
-            onFontSizeChange = {},
         )
     }
 }

@@ -948,11 +948,6 @@ class ReaderViewModel(
         )
     }
 
-    fun updateFontSize(fontSize: Int) {
-        updateReaderSetting(ReaderSetting.FONT_SIZE, fontSize)
-        persistReaderSettings()
-    }
-
     fun updateReaderSetting(setting: ReaderSetting, value: Int) = viewerSettings.update(setting, value)
 
     fun selectReaderTheme(theme: ReaderTheme) = viewerSettings.selectTheme(theme)

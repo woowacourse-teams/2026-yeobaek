@@ -164,7 +164,6 @@ private fun ReaderRoute(
             onChapterClick = readerViewModel::selectChapter,
             onTextSettingClick = readerViewModel::toggleTextSettingMenu,
             onTextSettingDismiss = readerViewModel::dismissTextSettingMenu,
-            onFontSizeChange = readerViewModel::updateFontSize,
             onReaderSettingChange = readerViewModel::updateReaderSetting,
             onReaderThemeChange = readerViewModel::selectReaderTheme,
             onReaderSettingsReset = readerViewModel::resetReaderSettings,

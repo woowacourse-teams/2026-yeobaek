@@ -46,6 +46,7 @@ import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.core.readersettings.layout
 import com.yeobaek.data.model.CommentedSentenceFilter
@@ -57,6 +58,8 @@ import com.yeobaek.feature.reader.component.ReaderCommentPanel
 import com.yeobaek.feature.reader.component.ReaderCommentPanelReopenButton
 import com.yeobaek.feature.reader.component.ReaderProgressBar
 import com.yeobaek.feature.reader.component.ReaderReturnButton
+import com.yeobaek.feature.reader.component.ReaderSettingsDialog
+import com.yeobaek.feature.reader.component.ReaderSettingsDialogActions
 import com.yeobaek.feature.reader.component.ReaderTableOfContents
 import com.yeobaek.feature.reader.component.ReaderTopBar
 import com.yeobaek.feature.reader.model.ChapterUiModel
@@ -114,6 +117,7 @@ fun ReaderScreen(
         PlatformBackHandler(
             onBack = {
                 when {
+                    uiState.isTextSettingMenuExpanded -> actions.onTextSettingDismiss()
                     commentSheet?.deletingCommentId != null -> commentSheetActions.onDeleteCancel()
                     modalThread != null -> commentSheetActions.onDismiss()
                     uiState.isCommentCollectionsVisible -> actions.onCommentCollectionsDismiss()
@@ -143,33 +147,41 @@ fun ReaderScreen(
             actions.onVisibleCommentSentencesChange(sentencesToLoad)
         }
 
+        if (uiState.isTextSettingMenuExpanded) {
+            fun prepareLayoutChange(target: ReaderSettings) {
+                if (target.layout != uiState.layout || readerListState.layoutRestoreRequest != null) {
+                    readerListState.savePositionBeforeLayoutChange(uiState.passages, uiState.layout, target.layout)
+                }
+            }
+            ReaderSettingsDialog(
+                settings = uiState.readerSettings,
+                actions = ReaderSettingsDialogActions(
+                    onSettingChange = { setting, value ->
+                        prepareLayoutChange(uiState.readerSettings.with(setting, value))
+                        actions.onReaderSettingChange(setting, value)
+                    },
+                    onThemeChange = actions.onReaderThemeChange,
+                    onReset = {
+                        prepareLayoutChange(ReaderSettings())
+                        actions.onReaderSettingsReset()
+                    },
+                    onDismiss = actions.onTextSettingDismiss,
+                    onAdjustmentFinished = actions.onReaderSettingFinished,
+                ),
+            )
+        }
+
         Box(modifier = modifier.fillMaxSize()) {
             Scaffold(
                 topBar = {
                     ReaderTopBar(
                         title = uiState.title,
                         author = uiState.author,
-                        fontSize = uiState.fontSize,
                         isNewComment = uiState.isNewComment,
-                        isTextSettingMenuExpanded = uiState.isTextSettingMenuExpanded,
                         onBackClick = actions.onBackClick,
                         onTableOfContentsClick = actions.onTableOfContentsClick,
                         onTextSettingClick = actions.onTextSettingClick,
-                        onTextSettingDismiss = actions.onTextSettingDismiss,
                         onCommentCollectionsClick = actions.onCommentCollectionsClick,
-                        onFontSizeChange = { fontSize ->
-                            if (fontSize != uiState.fontSize || readerListState.layoutRestoreRequest != null) {
-                                readerListState.savePositionBeforeLayoutChange(
-                                    passages = uiState.passages,
-                                    currentLayout = uiState.layout,
-                                    targetLayout = uiState.readerSettings.with(
-                                        ReaderSetting.FONT_SIZE,
-                                        fontSize,
-                                    ).layout,
-                                )
-                                actions.onFontSizeChange(fontSize)
-                            }
-                        },
                         modifier = Modifier.zIndex(1f),
                     )
                 },
@@ -390,7 +402,6 @@ class ReaderActions(
     val onChapterClick: (ChapterUiModel) -> Unit,
     val onTextSettingClick: () -> Unit,
     val onTextSettingDismiss: () -> Unit,
-    val onFontSizeChange: (Int) -> Unit,
     val onProgressChange: (Float) -> Unit,
     val onProgressChangeFinished: () -> Unit,
     val onLoadPrevious: () -> Unit,
@@ -597,7 +608,6 @@ private fun ReaderScreenPreview() {
                 onChapterClick = {},
                 onTextSettingClick = {},
                 onTextSettingDismiss = {},
-                onFontSizeChange = {},
                 onProgressChange = {},
                 onProgressChangeFinished = {},
                 onLoadPrevious = {},
