@@ -248,11 +248,29 @@ class ReaderViewModel(
             expectedResumeSequence = initialCommentTarget?.passageSequence
 
             try {
-                progressPersistence.captureProgressAtEntry()
+                val localSnapshotCaptured = try {
+                    progressPersistence.captureProgressAtEntry()
+                    true
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    recordFailure(exception, CrashOperation.READER_PROGRESS_RESTORE_FAILED)
+                    false
+                }
                 val readerDetail = getReaderDetail()
                 currentBookId = readerDetail.bookId
-                restoredLocalProgress =
-                    progressPersistence.resumeProgress(readerDetail.bookId, readerDetail.passageCount)
+                restoredLocalProgress = if (localSnapshotCaptured) {
+                    try {
+                        progressPersistence.resumeProgress(readerDetail.bookId, readerDetail.passageCount)
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        recordFailure(exception, CrashOperation.READER_PROGRESS_RESTORE_FAILED)
+                        null
+                    }
+                } else {
+                    null
+                }
                 if (initialCommentTarget == null) {
                     expectedResumeSequence = restoredLocalProgress?.passageSequence
                         ?: readerDetail.myProgress?.lastReadPassageSequence

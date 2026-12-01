@@ -50,6 +50,7 @@ enum class CrashOperation(
     READER_PROGRESS_CHECKPOINT_SUCCEEDED("reader_progress_checkpoint_succeeded"),
     READER_PROGRESS_CHECKPOINT_FAILED("reader_progress_checkpoint_failed"),
     READER_PROGRESS_SYNC_READ_FAILED("reader_progress_sync_read_failed"),
+    READER_PROGRESS_RESTORE_FAILED("reader_progress_restore_failed"),
     READER_PROGRESS_RESTORED("reader_progress_restored"),
     READER_CHAPTER_SELECTED("reader_chapter_selected"),
     READER_SEEK_TARGET_MISSING("reader_seek_target_missing"),

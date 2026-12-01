@@ -28,10 +28,14 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -42,6 +46,83 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelProgressTest {
+    @Test
+    fun snapshotReadFailureIsReportedAndReaderOpensAtServerPosition() = runTest {
+        val failure = IllegalStateException("entry snapshot unavailable")
+        withReader(
+            pendingSequence = 17,
+            configureStore = { beforeSnapshot = { throw failure } },
+            verifyInitialization = false,
+        ) { vm, store, sink ->
+            assertIs<ReaderLoadState.Success>(vm.uiState.loadState)
+            assertEquals(1, vm.uiState.readingSequence)
+            assertTrue(vm.uiState.passages.items.isNotEmpty())
+            assertEquals(17, store.get(KEY)?.passageSequence)
+            assertSame(failure, sink.errors.single())
+            assertTrue(sink.logs.any { it.contains("operation=reader_progress_restore_failed") })
+            assertFalse(sink.logs.any { it.contains("operation=reader_load_failed") })
+
+            vm.onInitialPositionApplied(1)
+            assertTrue(sink.logs.any { it.contains("resume_source=saved_progress") })
+        }
+    }
+
+    @Test
+    fun resumeReadFailureIsReportedAndReaderOpensAtServerPosition() = runTest {
+        val failure = IllegalStateException("local progress unavailable")
+        withReader(
+            pendingSequence = 17,
+            configureStore = { beforeGet = { throw failure } },
+            verifyInitialization = false,
+        ) { vm, _, sink ->
+            assertIs<ReaderLoadState.Success>(vm.uiState.loadState)
+            assertEquals(1, vm.uiState.readingSequence)
+            assertTrue(vm.uiState.passages.items.isNotEmpty())
+            assertSame(failure, sink.errors.single())
+            assertTrue(sink.logs.any { it.contains("operation=reader_progress_restore_failed") })
+            assertFalse(sink.logs.any { it.contains("operation=reader_load_failed") })
+
+            vm.onInitialPositionApplied(1)
+            assertTrue(sink.logs.any { it.contains("resume_source=saved_progress") })
+        }
+    }
+
+    @Test
+    fun cancellationDuringSnapshotReadCancelsReaderLoadWithoutReportingFailure() = runTest {
+        var loadJob: Job? = null
+        withReader(
+            configureStore = {
+                beforeSnapshot = {
+                    loadJob = currentCoroutineContext()[Job]
+                    throw CancellationException("reader cancelled during snapshot")
+                }
+            },
+            verifyInitialization = false,
+        ) { vm, _, sink ->
+            assertTrue(assertNotNull(loadJob).isCancelled)
+            assertIs<ReaderLoadState.Loading>(vm.uiState.loadState)
+            assertTrue(sink.errors.isEmpty())
+            assertFalse(sink.logs.any { it.contains("operation=reader_loaded ") })
+        }
+    }
+
+    @Test
+    fun cancellationDuringResumeReadCancelsReaderLoadWithoutReportingFailure() = runTest {
+        var loadJob: Job? = null
+        withReader(
+            configureStore = {
+                beforeSnapshot = { loadJob = currentCoroutineContext()[Job] }
+                beforeGet = { throw CancellationException("reader cancelled during restore") }
+            },
+            verifyInitialization = false,
+        ) { vm, _, sink ->
+            assertTrue(assertNotNull(loadJob).isCancelled)
+            assertIs<ReaderLoadState.Loading>(vm.uiState.loadState)
+            assertTrue(sink.errors.isEmpty())
+            assertFalse(sink.logs.any { it.contains("operation=reader_loaded ") })
+        }
+    }
+
     @Test
     fun backWhileBackgroundCheckpointIsPendingStillNavigatesAfterLocalCommit() = runTest {
         withReader { vm, store, _ ->
@@ -139,6 +220,8 @@ class ReaderViewModelProgressTest {
     private suspend fun TestScope.withReader(
         pendingSequence: Int? = null,
         notification: ReaderCommentTarget? = null,
+        configureStore: TestProgressStore.() -> Unit = {},
+        verifyInitialization: Boolean = true,
         block: suspend (ReaderViewModel, TestProgressStore, RecordingCrashSink) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -147,6 +230,7 @@ class ReaderViewModelProgressTest {
             val store = TestProgressStore()
             if (pendingSequence != null) store.checkpoint(KEY, pendingSequence.toLong(), pendingSequence)
             store.checkpointCalls = 0
+            store.configureStore()
             val coordinator = ReadingProgressSyncCoordinator(
                 memberId = MutableStateFlow(7),
                 store = store,
@@ -173,8 +257,10 @@ class ReaderViewModelProgressTest {
             )
             viewModels.put("reader", vm)
             runCurrent()
-            assertIs<ReaderLoadState.Success>(vm.uiState.loadState)
-            assertTrue(sink.errors.isEmpty(), "Reader initialization must succeed")
+            if (verifyInitialization) {
+                assertIs<ReaderLoadState.Success>(vm.uiState.loadState)
+                assertTrue(sink.errors.isEmpty(), "Reader initialization must succeed")
+            }
             block(vm, store, sink)
         } finally {
             viewModels.clear()
@@ -197,6 +283,8 @@ class ReaderViewModelProgressTest {
     private class TestProgressStore : ReadingProgressStore {
         private val values = mutableMapOf<ReadingProgressKey, ReadingProgress>()
         var beforeCheckpoint: suspend () -> Unit = {}
+        var beforeSnapshot: suspend () -> Unit = {}
+        var beforeGet: suspend () -> Unit = {}
         var checkpointCalls = 0
         override suspend fun checkpoint(
             key: ReadingProgressKey,
@@ -211,10 +299,17 @@ class ReaderViewModelProgressTest {
                 .also { values[key] = it }
         }
 
-        override suspend fun get(key: ReadingProgressKey): ReadingProgress? = values[key]
+        override suspend fun get(key: ReadingProgressKey): ReadingProgress? {
+            beforeGet()
+            return values[key]
+        }
 
-        override suspend fun snapshot(memberId: Int, space: ReadingSpace, spaceId: Long): List<ReadingProgress> =
-            values.values.filter { it.key.memberId == memberId && it.key.space == space && it.key.spaceId == spaceId }
+        override suspend fun snapshot(memberId: Int, space: ReadingSpace, spaceId: Long): List<ReadingProgress> {
+            beforeSnapshot()
+            return values.values.filter {
+                it.key.memberId == memberId && it.key.space == space && it.key.spaceId == spaceId
+            }
+        }
 
         override suspend fun pending(memberId: Int): List<ReadingProgress> =
             values.values.filter { it.key.memberId == memberId && it.pending }
