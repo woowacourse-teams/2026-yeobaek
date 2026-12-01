@@ -132,6 +132,37 @@ class ReadingProgressSyncCoordinatorTest {
     }
 
     @Test
+    fun syncedDuplicatesWakeOtherPendingBooksOnlyOnBackOrBackground() = runTest {
+        val otherBook = key.copy(bookId = 12)
+        for (reason in listOf(ReadingProgressSyncReason.BACK, ReadingProgressSyncReason.BACKGROUND)) {
+            val sent = mutableListOf<ReadingProgressKey>()
+            val fixture = fixture(sender = {
+                sent.add(it.key)
+                it.passageSequence
+            })
+            runCurrent()
+            val saved = fixture.store.checkpoint(key, 170, 17)
+            fixture.store.acknowledge(key, saved.revision)
+            fixture.store.checkpoint(otherBook, 340, 34)
+
+            val scroll = fixture.coordinator.queueCheckpoint(key, 170, 17)
+            runCurrent()
+            assertFalse(scroll.await().pending)
+            advanceTimeBy(1_001)
+            runCurrent()
+            assertTrue(sent.isEmpty())
+
+            val exit = fixture.coordinator.queueCheckpoint(key, 170, 17, reason)
+            runCurrent()
+            assertFalse(exit.await().pending)
+            assertEquals(listOf(otherBook), sent)
+            assertFalse(fixture.store.get(otherBook)!!.pending)
+            val sync = fixture.events.filterIsInstance<ReadingProgressSyncEvent.SyncFinished>().single()
+            assertEquals(reason, sync.reason)
+        }
+    }
+
+    @Test
     fun scrollCheckpointsDoNotReplaceExplicitWakeupsWhileSending() = runTest {
         val otherBook = key.copy(bookId = 12)
         for (reason in ReadingProgressSyncReason.entries.filter { it != ReadingProgressSyncReason.CHECKPOINT }) {

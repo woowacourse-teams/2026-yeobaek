@@ -149,6 +149,37 @@ class ReaderViewModelProgressTest {
     }
 
     @Test
+    fun backWaitsForPassageChangesWhileLocalCheckpointIsPending() = runTest {
+        withReader { vm, store, _ ->
+            vm.onInitialPositionApplied(1)
+            vm.updateReadingPassage(requireNotNull(vm.uiState.passages.findBySequence(17)))
+            runCurrent()
+
+            val backGate = CompletableDeferred<Unit>()
+            store.beforeCheckpoint = { backGate.await() }
+            var navigated = false
+            vm.saveReadingProgress(ReaderSessionEnd.BACK) { navigated = true }
+            runCurrent()
+
+            val scrollGate = CompletableDeferred<Unit>()
+            store.beforeCheckpoint = { scrollGate.await() }
+            vm.updateReadingPassage(requireNotNull(vm.uiState.passages.findBySequence(18)))
+            backGate.complete(Unit)
+            runCurrent()
+
+            assertEquals(18, vm.uiState.readingSequence)
+            assertEquals(17, store.get(KEY)?.passageSequence)
+            assertFalse(navigated)
+
+            scrollGate.complete(Unit)
+            runCurrent()
+
+            assertTrue(navigated)
+            assertEquals(18, store.get(KEY)?.passageSequence)
+        }
+    }
+
+    @Test
     fun localWriteFailureBlocksBackAndAllowsRetryWithFeedback() = runTest {
         withReader { vm, store, _ ->
             vm.onInitialPositionApplied(1)

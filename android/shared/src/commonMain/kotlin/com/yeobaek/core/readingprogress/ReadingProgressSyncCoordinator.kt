@@ -111,7 +111,13 @@ class ReadingProgressSyncCoordinator(
             requireCurrentMember(checkpoint.key.memberId)
             checkpoint.result.complete(progress)
             report(ReadingProgressSyncEvent.CheckpointSaved(progress, checkpoint.reason))
-            if (progress.pending) requestSync(checkpoint.reason)
+            if (
+                progress.pending ||
+                checkpoint.reason == ReadingProgressSyncReason.BACK ||
+                checkpoint.reason == ReadingProgressSyncReason.BACKGROUND
+            ) {
+                requestSync(checkpoint.reason)
+            }
         } catch (exception: CancellationException) {
             checkpoint.result.cancel(exception)
             throw exception

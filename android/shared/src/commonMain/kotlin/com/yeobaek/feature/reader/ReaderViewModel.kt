@@ -75,6 +75,7 @@ import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -222,6 +223,7 @@ class ReaderViewModel(
 
     private var currentBookId: Long? = null
     private var positionHasChanged = false
+    private var latestPositionCheckpoint: Deferred<ReadingProgress>? = null
     private var restoredLocalProgress: ReadingProgress? = null
     var progressSaveError by mutableStateOf<String?>(null)
         private set
@@ -540,11 +542,20 @@ class ReaderViewModel(
             onComplete()
             return
         }
+        val checkpointAtSave = latestPositionCheckpoint
         val receipt = currentBookId?.let { progressPersistence.checkpoint(it, passage, reason) }
         if (trigger == ReaderSessionEnd.BACK) isSavingForBack = true
         viewModelScope.launch {
             try {
                 receipt?.await()
+                if (trigger == ReaderSessionEnd.BACK && latestPositionCheckpoint !== checkpointAtSave) {
+                    var newerCheckpoint: Deferred<ReadingProgress>?
+                    do {
+                        newerCheckpoint = latestPositionCheckpoint
+                        newerCheckpoint?.await()
+                    } while (newerCheckpoint !== latestPositionCheckpoint)
+                    progressPersistence.requestSync(reason)
+                }
                 progressSaveError = null
                 onComplete()
             } catch (exception: CancellationException) {
@@ -564,6 +575,7 @@ class ReaderViewModel(
     private fun checkpointPosition(passage: PassageUiModel, reason: ReadingProgressSyncReason) {
         val bookId = currentBookId ?: return
         val receipt = progressPersistence.checkpoint(bookId, passage, reason) ?: return
+        latestPositionCheckpoint = receipt
         viewModelScope.launch {
             try {
                 receipt.await()
