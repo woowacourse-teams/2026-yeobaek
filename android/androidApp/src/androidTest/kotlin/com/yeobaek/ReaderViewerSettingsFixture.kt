@@ -46,6 +46,13 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         rule.waitForIdle()
     }
 
+    fun scrollReaderWithAccessibility() {
+        val list = rule.onNode(hasScrollAction())
+        val distance = list.fetchSemanticsNode().size.height * 0.6f
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(0f, distance)) }
+        rule.waitForIdle()
+    }
+
     data class VisibleText(val layout: TextLayoutResult, val viewportTopInText: Float) {
         fun firstVisibleCharacter(body: String): Int {
             val line = layout.getLineForVerticalPosition(viewportTopInText)

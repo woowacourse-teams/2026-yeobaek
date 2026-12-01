@@ -67,6 +67,10 @@ class ReaderListState(
         layoutRestoreRequest = null
     }
 
+    internal fun finishSettingsSession() {
+        layoutAnchor = null
+    }
+
     private fun textLayoutFor(passage: PassageUiModel, layout: ReaderLayout): PassageTextLayout? =
         textLayouts[passage.passageId]?.takeIf {
             it.layout.hasSameTextMetrics(layout) &&

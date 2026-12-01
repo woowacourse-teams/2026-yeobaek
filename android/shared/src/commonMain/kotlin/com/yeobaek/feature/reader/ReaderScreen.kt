@@ -148,6 +148,9 @@ fun ReaderScreen(
         }
 
         if (uiState.isTextSettingMenuExpanded) {
+            DisposableEffect(readerListState) {
+                onDispose { readerListState.finishSettingsSession() }
+            }
             fun prepareLayoutChange(target: ReaderSettings) {
                 if (target.layout != uiState.layout || readerListState.layoutRestoreRequest != null) {
                     readerListState.savePositionBeforeLayoutChange(uiState.passages, uiState.layout, target.layout)

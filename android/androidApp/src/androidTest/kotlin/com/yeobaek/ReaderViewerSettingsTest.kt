@@ -165,6 +165,36 @@ class ReaderViewerSettingsTest {
         rule.runOnIdle { assertEquals(reportsAfterDrag, reader.reportedPassages) }
     }
 
+    @Test
+    fun eachSettingsSessionKeepsItsOwnAnchorAfterAccessibilityScrolling() {
+        reader.showReader()
+        reader.dragReader()
+        val firstAnchor = reader.visibleText().firstVisibleCharacter(reader.body)
+        assertTrue(firstAnchor > 0)
+        openSettings()
+        val slider = rule.onNodeWithContentDescription("좌우 여백").performScrollTo().fetchSemanticsNode()
+        val change = requireNotNull(slider.config[SemanticsActions.SetProgress].action)
+        val close = requireNotNull(
+            rule.onNodeWithContentDescription("뷰어 설정 닫기").fetchSemanticsNode()
+                .config[SemanticsActions.OnClick].action,
+        )
+        rule.runOnIdle {
+            assertTrue(change(48f))
+            assertTrue(close())
+        }
+        reader.visibleText().assertAnchorAtTop(firstAnchor)
+
+        reader.scrollReaderWithAccessibility()
+        val secondAnchor = reader.visibleText().firstVisibleCharacter(reader.body)
+        assertTrue("Accessibility scroll must reach a later position", secondAnchor > firstAnchor)
+        openSettings()
+        setSlider(ReaderSetting.LINE_SPACING, 160)
+        setSlider(ReaderSetting.HORIZONTAL_MARGIN, 20)
+        setSlider(ReaderSetting.PARAGRAPH_SPACING, 0)
+        closeSettings()
+        reader.visibleText().assertAnchorAtTop(secondAnchor)
+    }
+
     private fun openSettings() {
         rule.onNodeWithContentDescription("뷰어 설정 열기").performClick()
         rule.onNodeWithText("뷰어 설정").assertIsDisplayed()
