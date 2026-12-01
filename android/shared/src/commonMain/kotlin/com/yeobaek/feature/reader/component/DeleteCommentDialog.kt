@@ -24,13 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.yeobaek.core.designsystem.component.noRippleClickable
-import com.yeobaek.core.designsystem.theme.YeobaekError
-import com.yeobaek.core.designsystem.theme.YeobaekNeutralContainer
-import com.yeobaek.core.designsystem.theme.YeobaekOnError
-import com.yeobaek.core.designsystem.theme.YeobaekOnNeutralContainer
-import com.yeobaek.core.designsystem.theme.YeobaekSurfaceElevated
-import com.yeobaek.core.designsystem.theme.YeobaekTextStrong
-import com.yeobaek.core.designsystem.theme.YeobaekTextSubtle
+import com.yeobaek.core.designsystem.theme.LocalReaderColors
 
 @Composable
 fun DeleteCommentDialog(
@@ -42,10 +36,11 @@ fun DeleteCommentDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        val colors = LocalReaderColors.current
         Surface(
             modifier = Modifier.width(244.dp),
             shape = RoundedCornerShape(15.dp),
-            color = YeobaekSurfaceElevated,
+            color = colors.surfaceElevated,
         ) {
             Column(
                 modifier = Modifier.padding(
@@ -58,7 +53,7 @@ fun DeleteCommentDialog(
             ) {
                 Text(
                     text = "댓글을 삭제할까요?",
-                    color = YeobaekTextStrong,
+                    color = colors.textStrong,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 13.sp,
                         lineHeight = 22.sp,
@@ -68,7 +63,7 @@ fun DeleteCommentDialog(
                 Spacer(modifier = Modifier.height(8.5.dp))
                 Text(
                     text = "삭제한 댓글은 다시 복구할 수 없어요.",
-                    color = YeobaekTextSubtle,
+                    color = colors.textSubtle,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = 11.sp,
                         lineHeight = 20.sp,
@@ -76,7 +71,11 @@ fun DeleteCommentDialog(
                 )
                 if (errorMessage != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(text = errorMessage, color = YeobaekError, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 Spacer(modifier = Modifier.height(17.dp))
                 Row(
@@ -85,15 +84,15 @@ fun DeleteCommentDialog(
                 ) {
                     DeleteDialogButton(
                         text = "취소",
-                        containerColor = YeobaekNeutralContainer,
-                        contentColor = YeobaekOnNeutralContainer,
+                        containerColor = colors.neutralContainer,
+                        contentColor = colors.onNeutralContainer,
                         onClick = onDismissRequest,
                         modifier = Modifier.weight(1f),
                     )
                     DeleteDialogButton(
                         text = "삭제",
-                        containerColor = YeobaekError,
-                        contentColor = YeobaekOnError,
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
                         onClick = onConfirm,
                         modifier = Modifier.weight(1f),
                     )

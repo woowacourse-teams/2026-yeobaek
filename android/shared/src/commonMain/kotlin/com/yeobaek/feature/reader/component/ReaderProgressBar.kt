@@ -26,7 +26,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekTextSecondary
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import kotlin.math.roundToInt
 
@@ -103,7 +102,7 @@ fun ReaderProgressBar(
                     fontWeight = FontWeight.Normal,
                     letterSpacing = 0.4.sp,
                 ),
-                color = YeobaekTextSecondary,
+                color = MaterialTheme.colorScheme.tertiary,
                 textAlign = TextAlign.End,
             )
         }

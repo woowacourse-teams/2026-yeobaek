@@ -41,7 +41,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.component.noRippleClickable
-import com.yeobaek.core.designsystem.theme.YeobaekAccent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -148,7 +147,7 @@ fun CommentInput(
                         onClick = onSubmit,
                         enabled = enabled && value.isNotBlank(),
                         colors = ButtonDefaults.textButtonColors(
-                            contentColor = YeobaekAccent,
+                            contentColor = MaterialTheme.colorScheme.secondary,
                         ),
                     ) {
                         Text(
