@@ -14,6 +14,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 class ReadingProgressSyncCoordinator(
@@ -27,7 +28,8 @@ class ReadingProgressSyncCoordinator(
     private val checkpointSyncDelayMillis: Long = 1_000L,
 ) {
     private val checkpoints = Channel<StorageCommand>(Channel.UNLIMITED)
-    private val wakeups = Channel<ReadingProgressSyncReason>(Channel.CONFLATED)
+    private val checkpointWakeups = Channel<ReadingProgressSyncReason>(Channel.CONFLATED)
+    private val explicitWakeups = Channel<ReadingProgressSyncReason>(Channel.CONFLATED)
 
     init {
         require(maxAttempts in 1..10)
@@ -97,6 +99,7 @@ class ReadingProgressSyncCoordinator(
     }
 
     fun requestSync(reason: ReadingProgressSyncReason = ReadingProgressSyncReason.CHECKPOINT) {
+        val wakeups = if (reason == ReadingProgressSyncReason.CHECKPOINT) checkpointWakeups else explicitWakeups
         wakeups.trySend(reason)
     }
 
@@ -119,11 +122,16 @@ class ReadingProgressSyncCoordinator(
     }
 
     private suspend fun nextSyncReason(): ReadingProgressSyncReason {
-        var reason = wakeups.receive()
+        var reason = receiveSyncReason()
         while (reason == ReadingProgressSyncReason.CHECKPOINT && checkpointSyncDelayMillis > 0) {
-            reason = withTimeoutOrNull(checkpointSyncDelayMillis) { wakeups.receive() } ?: return reason
+            reason = withTimeoutOrNull(checkpointSyncDelayMillis) { receiveSyncReason() } ?: return reason
         }
         return reason
+    }
+
+    private suspend fun receiveSyncReason(): ReadingProgressSyncReason = select {
+        explicitWakeups.onReceive { it }
+        checkpointWakeups.onReceive { it }
     }
 
     private suspend fun syncPending(member: Int, reason: ReadingProgressSyncReason) {

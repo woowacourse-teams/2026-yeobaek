@@ -132,6 +132,98 @@ class ReadingProgressSyncCoordinatorTest {
     }
 
     @Test
+    fun scrollCheckpointsDoNotReplaceExplicitWakeupsWhileSending() = runTest {
+        val otherBook = key.copy(bookId = 12)
+        for (reason in ReadingProgressSyncReason.entries.filter { it != ReadingProgressSyncReason.CHECKPOINT }) {
+            val gate = CompletableDeferred<Unit>()
+            val requests = mutableListOf<Int>()
+            val fixture = fixture(sender = {
+                requests.add(it.passageSequence)
+                if (it.key == key) gate.await()
+                it.passageSequence
+            })
+            runCurrent()
+            fixture.coordinator.queueCheckpoint(key, 170, 17, ReadingProgressSyncReason.BACK)
+            runCurrent()
+            assertEquals(listOf(17), requests)
+
+            fixture.coordinator.requestSync(reason)
+            fixture.coordinator.queueCheckpoint(otherBook, 340, 34)
+            runCurrent()
+            fixture.coordinator.queueCheckpoint(otherBook, 480, 48)
+            runCurrent()
+            gate.complete(Unit)
+            runCurrent()
+
+            assertEquals(listOf(17, 48), requests, "Explicit wakeup $reason must bypass the scroll debounce")
+            assertFalse(fixture.store.get(otherBook)!!.pending)
+            val result = fixture.events.filterIsInstance<ReadingProgressSyncEvent.SyncFinished>()
+                .single { it.progress.key == otherBook }
+            assertEquals(reason, result.reason)
+            assertEquals(0L, testScheduler.currentTime)
+        }
+    }
+
+    @Test
+    fun scrollWakeupsQueuedWhileSendingRemainConflatedAndDebounced() = runTest {
+        val otherBook = key.copy(bookId = 12)
+        val gate = CompletableDeferred<Unit>()
+        val requests = mutableListOf<Int>()
+        val fixture = fixture(sender = {
+            requests.add(it.passageSequence)
+            if (it.key == key) gate.await()
+            it.passageSequence
+        })
+        runCurrent()
+        fixture.coordinator.queueCheckpoint(key, 170, 17, ReadingProgressSyncReason.BACK)
+        runCurrent()
+        fixture.coordinator.queueCheckpoint(otherBook, 340, 34)
+        runCurrent()
+        fixture.coordinator.queueCheckpoint(otherBook, 480, 48)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(17), requests)
+        advanceTimeBy(999)
+        runCurrent()
+        assertEquals(listOf(17), requests)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(17, 48), requests)
+        val result = fixture.events.filterIsInstance<ReadingProgressSyncEvent.SyncFinished>()
+            .single { it.progress.key == otherBook }
+        assertEquals(ReadingProgressSyncReason.CHECKPOINT, result.reason)
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(listOf(17, 48), requests)
+    }
+
+    @Test
+    fun explicitWakeupStillInterruptsDebounceWhenFollowedByMoreScroll() = runTest {
+        val requests = mutableListOf<Int>()
+        val fixture = fixture(sender = {
+            requests.add(it.passageSequence)
+            it.passageSequence
+        })
+        runCurrent()
+        fixture.coordinator.queueCheckpoint(key, 170, 17)
+        runCurrent()
+        advanceTimeBy(500)
+        fixture.coordinator.queueCheckpoint(key, 340, 34)
+        runCurrent()
+        fixture.coordinator.requestSync(ReadingProgressSyncReason.BACKGROUND)
+        fixture.coordinator.requestSync(ReadingProgressSyncReason.CHECKPOINT)
+        runCurrent()
+
+        assertEquals(listOf(34), requests)
+        assertFalse(fixture.store.get(key)!!.pending)
+        assertEquals(500L, testScheduler.currentTime)
+        val result = fixture.events.filterIsInstance<ReadingProgressSyncEvent.SyncFinished>().single()
+        assertEquals(ReadingProgressSyncReason.BACKGROUND, result.reason)
+    }
+
+    @Test
     fun retryUsesLatestCheckpointAndStopsAfterBoundedAttempts() = runTest {
         val requests = mutableListOf<Int>()
         val fixture = fixture(sender = {
