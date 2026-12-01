@@ -1,0 +1,150 @@
+package com.yeobaek
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowSize
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.feature.reader.CommentSheetActions
+import com.yeobaek.feature.reader.ReaderActions
+import com.yeobaek.feature.reader.ReaderLoadState
+import com.yeobaek.feature.reader.ReaderPassageText
+import com.yeobaek.feature.reader.ReaderScreen
+import com.yeobaek.feature.reader.ReaderUiState
+import com.yeobaek.feature.reader.model.LoadedPassages
+import com.yeobaek.feature.reader.model.PassageUiModel
+import com.yeobaek.feature.reader.model.SentenceUiModel
+import kotlin.math.abs
+import org.junit.Assert.assertTrue
+
+internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestRule) {
+    private val sentences = (1..40).map { index ->
+        SentenceUiModel(index.toLong(), index, "${index}번째 문장을 읽으며 책장을 천천히 넘겼다. ", 0)
+    }
+    val body = ReaderPassageText(sentences).text
+    var reportedPassages = 0
+        private set
+
+    fun dragReader() {
+        rule.onNode(hasScrollAction()).performTouchInput {
+            swipe(center.copy(y = height * 0.75f), center.copy(y = height * 0.35f), durationMillis = 650L)
+        }
+        rule.waitForIdle()
+    }
+
+    data class VisibleText(val layout: TextLayoutResult, val viewportTopInText: Float) {
+        fun firstVisibleCharacter(body: String): Int {
+            val line = layout.getLineForVerticalPosition(viewportTopInText)
+            return (layout.getLineStart(line) until layout.getLineEnd(line)).first {
+                !body[it].isWhitespace() && body[it] != '\u200B'
+            }
+        }
+
+        fun assertAnchorAtTop(offset: Int) {
+            val top = layout.getLineTop(layout.getLineForOffset(offset))
+            assertTrue("Anchor line top $top, viewport top $viewportTopInText", abs(top - viewportTopInText) <= 1f)
+        }
+    }
+
+    fun visibleText(): VisibleText {
+        val node = rule.onNodeWithText(body)
+        val results = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(results)) }
+        val textOrigin = node.fetchSemanticsNode().positionInRoot.y
+        val viewportOrigin = rule.onNode(hasScrollAction()).fetchSemanticsNode().positionInRoot.y
+        return VisibleText(results.single(), viewportOrigin - textOrigin)
+    }
+
+    fun showReader(
+        passages: List<PassageUiModel> = listOf(PassageUiModel(1, 1, 1, sentences)),
+        windowSize: DpSize? = DpSize(360.dp, 620.dp),
+    ) {
+        var ui by mutableStateOf(
+            ReaderUiState(
+                title = "뷰어 테스트 책",
+                loadState = ReaderLoadState.Success,
+                readingSequence = 1,
+                totalPassageCount = passages.size,
+                passages = LoadedPassages(passages),
+            ),
+        )
+        val actions = ReaderActions(
+            onBackClick = {},
+            onSentenceClick = {},
+            onTableOfContentsClick = {},
+            onTableOfContentsDismiss = {},
+            onChapterClick = {},
+            onTextSettingClick = { ui = ui.copy(isTextSettingMenuExpanded = true) },
+            onTextSettingDismiss = { ui = ui.copy(isTextSettingMenuExpanded = false) },
+            onProgressChange = {},
+            onProgressChangeFinished = {},
+            onLoadPrevious = {},
+            onLoadNext = {},
+            onVisiblePassageChange = { reportedPassages++ },
+            onTargetPassageReached = {},
+            onTargetPassageNotFound = {},
+            onCommentCollectionsClick = {},
+            onCommentCollectionsDismiss = {},
+            onCommentCollectionsRetry = {},
+            onCommentCollectionFilterSelected = {},
+            onCommentCardClick = {},
+            onCommentSentenceReveal = { _, _ -> },
+            onMoveToComment = {},
+            onReturnToPreviousReadingPosition = {},
+            onReaderSettingChange = { setting, value ->
+                ui = ui.copy(readerSettings = ui.readerSettings.with(setting, value))
+            },
+            onReaderThemeChange = { ui = ui.copy(readerSettings = ui.readerSettings.copy(theme = it)) },
+            onReaderSettingsReset = { ui = ui.copy(readerSettings = ReaderSettings()) },
+        )
+        val comments = CommentSheetActions(
+            onDismiss = {},
+            onRetry = {},
+            onInputChange = {},
+            onSubmit = {},
+            onEdit = {},
+            onEditCancel = {},
+            onDelete = {},
+            onDeleteCancel = {},
+            onDeleteConfirm = {},
+            onReport = {},
+            onReportResultConsumed = {},
+            onScrollToLatestConsumed = {},
+            onLike = {},
+            onLikeErrorConsumed = {},
+        )
+        val reader: @Composable () -> Unit = {
+            YeobaekTheme {
+                ReaderScreen(
+                    uiState = ui,
+                    actions = actions,
+                    commentSheet = null,
+                    commentSheetActions = comments,
+                    isCommentLikeEnabled = false,
+                )
+            }
+        }
+        rule.setContent {
+            if (windowSize == null) {
+                reader()
+            } else {
+                DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(windowSize), reader)
+            }
+        }
+        rule.onNodeWithText(ReaderPassageText(passages.first().sentences).text).assertIsDisplayed()
+    }
+}

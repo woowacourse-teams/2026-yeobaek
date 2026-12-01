@@ -1,0 +1,188 @@
+package com.yeobaek
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
+import com.yeobaek.core.analytics.AnalyticsClient
+import com.yeobaek.core.analytics.AnalyticsTracker
+import com.yeobaek.core.analytics.NoOpAnalyticsClient
+import com.yeobaek.core.crashlytics.CrashSink
+import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.core.notification.AppNotifications
+import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.core.readersettings.ReaderTheme
+import com.yeobaek.core.readingprogress.ReadingProgress
+import com.yeobaek.core.readingprogress.ReadingProgressKey
+import com.yeobaek.core.readingprogress.ReadingProgressStore
+import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
+import com.yeobaek.core.readingprogress.ReadingSpace
+import com.yeobaek.data.local.ReaderPreferences
+import com.yeobaek.feature.reader.ReaderLoadState
+import com.yeobaek.feature.reader.ReaderProgressPersistence
+import com.yeobaek.feature.reader.ReaderTarget
+import com.yeobaek.feature.reader.ReaderViewModel
+import com.yeobaek.reader.ReaderTestRepositories
+import com.yeobaek.reader.ReaderTestSettings
+import com.yeobaek.reader.UnusedPublicRoomRepository
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReaderViewModelSettingsTest {
+    private val stored = ReaderSettings(
+        fontSize = 22,
+        lineSpacingPercent = 180,
+        paragraphSpacing = 24,
+        verticalMargin = 8,
+        horizontalMargin = 16,
+        theme = ReaderTheme.DARK,
+    )
+
+    @Test
+    fun openingReaderRestoresAllStoredSettings() = runTest {
+        withReader { vm, _, _ ->
+            assertEquals(stored, vm.uiState.readerSettings)
+        }
+    }
+
+    @Test
+    fun dismissingSettingsFlushesTheFinalSliderPosition() = runTest {
+        withReader { vm, preferences, analytics ->
+            vm.toggleTextSettingMenu()
+            vm.updateReaderSetting(ReaderSetting.HORIZONTAL_MARGIN, 40)
+            vm.updateReaderSetting(ReaderSetting.HORIZONTAL_MARGIN, 48)
+            assertEquals(stored.copy(horizontalMargin = 48), vm.uiState.readerSettings)
+            assertEquals(stored, preferences.getSettings())
+
+            vm.dismissTextSettingMenu()
+
+            assertFalse(vm.uiState.isTextSettingMenuExpanded)
+            assertEquals(stored.copy(horizontalMargin = 48), preferences.getSettings())
+            val changed = analytics.single("reader_settings_changed")
+            assertEquals("dismiss", changed["trigger"])
+            assertEquals(16, changed["from_horizontal_margin"])
+            assertEquals(48, changed["horizontal_margin"])
+        }
+    }
+
+    @Test
+    fun stoppingDuringAnAdjustmentPersistsItAndClosesTheSameReadingSessionWithCurrentSettings() = runTest {
+        withReader { vm, preferences, analytics ->
+            val loaded = analytics.single("reader_loaded")
+            val sessionId = assertIs<String>(loaded["reading_session_id"])
+            assertTrue(sessionId.isNotBlank())
+            val initial = mapOf<String, Any>(
+                "font_size" to 22,
+                "line_spacing_percent" to 180,
+                "paragraph_spacing" to 24,
+                "vertical_margin" to 8,
+                "horizontal_margin" to 16,
+                "reader_theme" to "dark",
+            )
+            assertEquals(initial, loaded.filterKeys { it in initial })
+
+            vm.toggleTextSettingMenu()
+            vm.updateReaderSetting(ReaderSetting.LINE_SPACING, 220)
+            assertEquals(stored, preferences.getSettings())
+            vm.onScreenStopped()
+
+            assertEquals(stored.copy(lineSpacingPercent = 220), preferences.getSettings())
+            val changed = analytics.single("reader_settings_changed")
+            val closed = analytics.single("reader_closed")
+            val latest = initial + ("line_spacing_percent" to 220)
+            for (event in listOf(changed, closed)) {
+                assertEquals(sessionId, event["reading_session_id"])
+                assertEquals(latest, event.filterKeys { it in initial })
+            }
+            assertEquals("background", changed["trigger"])
+            assertEquals(listOf("line_spacing_percent"), changed["changed_fields"])
+            assertEquals(180, changed["from_line_spacing_percent"])
+            assertEquals("background", closed["ended_by"])
+        }
+    }
+
+    private fun TestScope.withReader(block: (ReaderViewModel, ReaderPreferences, Events) -> Unit) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModels = ViewModelStore()
+        try {
+            val settings = ReaderTestSettings()
+            val preferences = ReaderPreferences(settings).also { it.saveSettings(stored) }
+            val analytics = Events()
+            val target = ReaderTarget.Group(2)
+            val sync = ReadingProgressSyncCoordinator(
+                memberId = MutableStateFlow(null),
+                store = UnusedProgressStore,
+                sender = { error("Signed-out reader attempted progress sync") },
+                scope = backgroundScope,
+            )
+            val repositories = ReaderTestRepositories()
+            val vm = ReaderViewModel(
+                savedStateHandle = SavedStateHandle(),
+                readerTarget = target,
+                bookRepository = repositories,
+                groupRepository = repositories,
+                publicRoomRepository = UnusedPublicRoomRepository,
+                readerRepository = repositories,
+                readerPreferences = ReaderPreferences(settings),
+                commentRepository = repositories,
+                crashReporter = CrashReporter(isDebug = false, sink = TestCrashSink),
+                analyticsTracker = AnalyticsTracker(analytics),
+                notifications = AppNotifications(),
+                isCommentLikeEnabled = { false },
+                progressPersistence = ReaderProgressPersistence(null, target, UnusedProgressStore, sync),
+            )
+            viewModels.put("reader", vm)
+            vm.onScreenStarted()
+            runCurrent()
+            assertIs<ReaderLoadState.Success>(vm.uiState.loadState)
+            block(vm, preferences, analytics)
+        } finally {
+            viewModels.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class Events : AnalyticsClient by NoOpAnalyticsClient {
+        private val events = mutableListOf<Pair<String, Map<String, Any>>>()
+
+        override fun capture(eventName: String, properties: Map<String, Any>) {
+            events.add(eventName to properties)
+        }
+
+        fun single(name: String): Map<String, Any> = events.single { it.first == name }.second
+    }
+
+    private object TestCrashSink : CrashSink {
+        override fun log(message: String) = Unit
+        override fun setCustomKeys(values: Map<String, Any>) = Unit
+        override fun recordException(throwable: Throwable): Unit = throw throwable
+    }
+
+    private object UnusedProgressStore : ReadingProgressStore {
+        private fun unexpected(): Nothing = error("Signed-out reader accessed member progress")
+
+        override suspend fun checkpoint(
+            key: ReadingProgressKey,
+            passageId: Long,
+            passageSequence: Int,
+        ): ReadingProgress = unexpected()
+        override suspend fun get(key: ReadingProgressKey): ReadingProgress? = unexpected()
+        override suspend fun snapshot(memberId: Int, space: ReadingSpace, spaceId: Long): List<ReadingProgress> =
+            unexpected()
+        override suspend fun pending(memberId: Int): List<ReadingProgress> = unexpected()
+        override suspend fun acknowledge(key: ReadingProgressKey, revision: Long): Unit = unexpected()
+        override suspend fun removeMember(memberId: Int): Unit = unexpected()
+    }
+}
