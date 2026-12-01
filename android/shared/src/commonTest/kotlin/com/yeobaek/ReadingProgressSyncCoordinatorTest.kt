@@ -507,6 +507,9 @@ class ReadingProgressSyncCoordinatorTest {
 
         override suspend fun get(key: ReadingProgressKey): ReadingProgress? = rows[key]
 
+        override suspend fun snapshot(memberId: Int, space: ReadingSpace, spaceId: Long): List<ReadingProgress> =
+            rows.values.filter { it.key.memberId == memberId && it.key.space == space && it.key.spaceId == spaceId }
+
         override suspend fun pending(memberId: Int): List<ReadingProgress> =
             rows.values.filter { it.key.memberId == memberId && it.pending }
 

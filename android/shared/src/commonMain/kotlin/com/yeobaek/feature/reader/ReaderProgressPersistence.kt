@@ -15,19 +15,21 @@ class ReaderProgressPersistence(
     private val store: ReadingProgressStore,
     private val sync: ReadingProgressSyncCoordinator,
 ) {
-    private var pendingAtEntry = emptyList<ReadingProgress>()
+    private var progressAtEntry = emptyMap<ReadingProgressKey, ReadingProgress>()
 
-    suspend fun capturePendingAtEntry() {
-        pendingAtEntry = memberId?.let { member ->
-            store.pending(member).filter { it.key.space == space && it.key.spaceId == target.id }
+    suspend fun captureProgressAtEntry() {
+        progressAtEntry = memberId?.let { member ->
+            store.snapshot(member, space, target.id).associateBy { it.key }
         }.orEmpty()
     }
 
     suspend fun resumeProgress(bookId: Long, passageCount: Int): ReadingProgress? {
         val key = key(bookId) ?: return null
-        val entry = pendingAtEntry.firstOrNull { it.key == key }
-        val latest = store.get(key)?.takeIf { it.pending || entry != null }
-        return listOfNotNull(entry, latest)
+        val entry = progressAtEntry[key]
+        val latest = store.get(key)?.takeIf {
+            it.pending || entry?.pending == true || it.revision > (entry?.revision ?: 0L)
+        }
+        return listOfNotNull(entry?.takeIf { it.pending }, latest)
             .maxByOrNull { it.revision }
             ?.takeIf { it.passageSequence in 1..passageCount }
     }

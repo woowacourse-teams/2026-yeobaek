@@ -24,7 +24,7 @@ class ReaderProgressPersistenceTest {
             throw ReadingProgressSyncException(false, "offline")
         }, backgroundScope)
         val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
-        reader.capturePendingAtEntry()
+        reader.captureProgressAtEntry()
         assertEquals(17, reader.resumeProgress(11, 100)?.passageSequence)
     }
 
@@ -35,7 +35,7 @@ class ReaderProgressPersistenceTest {
         val pending = store.checkpoint(key, 100, 34)
         val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
         val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
-        reader.capturePendingAtEntry()
+        reader.captureProgressAtEntry()
         store.acknowledge(key, pending.revision)
         assertEquals(34, reader.resumeProgress(11, 100)?.passageSequence)
     }
@@ -47,7 +47,7 @@ class ReaderProgressPersistenceTest {
         store.checkpoint(key, 100, 48)
         val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
         val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
-        reader.capturePendingAtEntry()
+        reader.captureProgressAtEntry()
         store.checkpoint(key, 101, 17)
         assertEquals(17, reader.resumeProgress(11, 100)?.passageSequence)
     }
@@ -59,10 +59,58 @@ class ReaderProgressPersistenceTest {
         store.checkpoint(key, 100, 17)
         val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
         val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
-        reader.capturePendingAtEntry()
+        reader.captureProgressAtEntry()
         val newer = store.checkpoint(key, 101, 34)
         store.acknowledge(key, newer.revision)
         assertEquals(34, reader.resumeProgress(11, 100)?.passageSequence)
+    }
+
+    @Test
+    fun checkpointCreatedAfterEntryIsRestoredEvenAfterAcknowledgement() = runTest {
+        val store = Store()
+        val key = ReadingProgressKey(7, ReadingSpace.GROUP, 2, 11)
+        val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
+        val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
+        reader.captureProgressAtEntry()
+
+        val newer = store.checkpoint(key, 100, 34)
+        store.acknowledge(key, newer.revision)
+
+        assertEquals(newer.copy(syncedRevision = newer.revision), reader.resumeProgress(11, 100))
+    }
+
+    @Test
+    fun checkpointNewerThanSynchronizedEntryIsRestoredAfterAcknowledgement() = runTest {
+        val store = Store()
+        val key = ReadingProgressKey(7, ReadingSpace.GROUP, 2, 11)
+        val previous = store.checkpoint(key, 100, 17)
+        store.acknowledge(key, previous.revision)
+        val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
+        val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
+        reader.captureProgressAtEntry()
+
+        val newer = store.checkpoint(key, 101, 34)
+        store.acknowledge(key, newer.revision)
+
+        assertEquals(newer.copy(syncedRevision = newer.revision), reader.resumeProgress(11, 100))
+    }
+
+    @Test
+    fun synchronizedRereadingAfterEntryUsesRevisionAndIsExcludedOnNextEntry() = runTest {
+        val store = Store()
+        val key = ReadingProgressKey(7, ReadingSpace.GROUP, 2, 11)
+        val previous = store.checkpoint(key, 100, 48)
+        store.acknowledge(key, previous.revision)
+        val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
+        val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
+        reader.captureProgressAtEntry()
+
+        val newer = store.checkpoint(key, 101, 17)
+        store.acknowledge(key, newer.revision)
+
+        assertEquals(17, reader.resumeProgress(11, 100)?.passageSequence)
+        reader.captureProgressAtEntry()
+        assertNull(reader.resumeProgress(11, 100))
     }
 
     @Test
@@ -74,7 +122,7 @@ class ReaderProgressPersistenceTest {
         store.checkpoint(ReadingProgressKey(7, ReadingSpace.GROUP, 2, 11), 100, 101)
         val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
         val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
-        reader.capturePendingAtEntry()
+        reader.captureProgressAtEntry()
         assertNull(reader.resumeProgress(11, 100))
         assertNull(reader.resumeProgress(13, 100))
     }
@@ -87,7 +135,7 @@ class ReaderProgressPersistenceTest {
         store.acknowledge(key, position.revision)
         val sync = ReadingProgressSyncCoordinator(MutableStateFlow(7), store, { it.passageSequence }, backgroundScope)
         val reader = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, sync)
-        reader.capturePendingAtEntry()
+        reader.captureProgressAtEntry()
         assertNull(reader.resumeProgress(11, 100))
     }
 
@@ -110,6 +158,8 @@ class ReaderProgressPersistenceTest {
                 .also { values[key] = it }
         }
         override suspend fun get(key: ReadingProgressKey) = values[key]
+        override suspend fun snapshot(memberId: Int, space: ReadingSpace, spaceId: Long): List<ReadingProgress> =
+            values.values.filter { it.key.memberId == memberId && it.key.space == space && it.key.spaceId == spaceId }
         override suspend fun pending(memberId: Int) = values.values.filter { it.key.memberId == memberId && it.pending }
         override suspend fun acknowledge(key: ReadingProgressKey, revision: Long) {
             values[key]?.takeIf { it.revision == revision }?.let { values[key] = it.copy(syncedRevision = revision) }

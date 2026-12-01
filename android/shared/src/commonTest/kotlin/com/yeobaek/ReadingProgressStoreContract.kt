@@ -2,7 +2,10 @@ package com.yeobaek
 
 import com.yeobaek.core.readingprogress.ReadingProgressKey
 import com.yeobaek.core.readingprogress.ReadingProgressStore
+import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.core.readingprogress.ReadingSpace
+import com.yeobaek.feature.reader.ReaderProgressPersistence
+import com.yeobaek.feature.reader.ReaderTarget
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -12,6 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 
 abstract class ReadingProgressStoreContract {
@@ -50,6 +54,57 @@ abstract class ReadingProgressStoreContract {
                 assertTrue(store.pending(7).isEmpty())
                 store.acknowledge(key, first.revision)
                 assertEquals(latest.revision, assertNotNull(store.get(key)).syncedRevision)
+            } finally {
+                store.close()
+            }
+        }
+    }
+
+    @Test
+    fun entrySnapshotIncludesSyncedAndPendingRowsOnlyForTheRequestedAccountAndSpace() = runTest {
+        withDatabase { open ->
+            val store = open()
+            try {
+                val synced = store.checkpoint(key, 170, 17)
+                store.acknowledge(key, synced.revision)
+                val pending = store.checkpoint(key.copy(bookId = 12), 340, 34)
+                store.checkpoint(key.copy(memberId = 8), 480, 48)
+                store.checkpoint(key.copy(space = ReadingSpace.PUBLIC_ROOM), 480, 48)
+                store.checkpoint(key.copy(spaceId = 32), 480, 48)
+
+                val snapshot = store.snapshot(key.memberId, key.space, key.spaceId)
+
+                assertEquals(setOf(synced.copy(syncedRevision = synced.revision), pending), snapshot.toSet())
+                store.checkpoint(key, 480, 48)
+                assertEquals(synced.revision, snapshot.single { it.key == key }.revision)
+                assertFalse(snapshot.single { it.key == key }.pending)
+            } finally {
+                store.close()
+            }
+        }
+    }
+
+    @Test
+    fun acknowledgedCheckpointCommittedAfterEntryIsRestoredFromDatabase() = runTest {
+        withDatabase { open ->
+            val store = open()
+            try {
+                val previous = store.checkpoint(key, 170, 17)
+                store.acknowledge(key, previous.revision)
+                val sync = ReadingProgressSyncCoordinator(
+                    MutableStateFlow<Int?>(null),
+                    store,
+                    { it.passageSequence },
+                    backgroundScope,
+                )
+                val reader = ReaderProgressPersistence(key.memberId, ReaderTarget.Group(key.spaceId), store, sync)
+                reader.captureProgressAtEntry()
+                val newer = store.checkpoint(key, 340, 34)
+                store.acknowledge(key, newer.revision)
+
+                assertEquals(newer.copy(syncedRevision = newer.revision), reader.resumeProgress(key.bookId, 100))
+                reader.captureProgressAtEntry()
+                assertNull(reader.resumeProgress(key.bookId, 100))
             } finally {
                 store.close()
             }

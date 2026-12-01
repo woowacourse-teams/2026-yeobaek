@@ -5,6 +5,8 @@ interface ReadingProgressStore {
 
     suspend fun get(key: ReadingProgressKey): ReadingProgress?
 
+    suspend fun snapshot(memberId: Int, space: ReadingSpace, spaceId: Long): List<ReadingProgress>
+
     suspend fun pending(memberId: Int): List<ReadingProgress>
 
     suspend fun acknowledge(key: ReadingProgressKey, revision: Long)

@@ -248,7 +248,7 @@ class ReaderViewModel(
             expectedResumeSequence = initialCommentTarget?.passageSequence
 
             try {
-                progressPersistence.capturePendingAtEntry()
+                progressPersistence.captureProgressAtEntry()
                 val readerDetail = getReaderDetail()
                 currentBookId = readerDetail.bookId
                 restoredLocalProgress =

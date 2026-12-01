@@ -104,7 +104,7 @@ class ReaderProgressRecoveryTest {
 
         val reopened = runtime(sender = { throw ReadingProgressSyncException(false, "test offline") })
         val restored = runBlocking {
-            reopened.reader.capturePendingAtEntry()
+            reopened.reader.captureProgressAtEntry()
             reopened.reader.resumeProgress(progressKey.bookId, 40)
         }
         assertNotNull(restored)

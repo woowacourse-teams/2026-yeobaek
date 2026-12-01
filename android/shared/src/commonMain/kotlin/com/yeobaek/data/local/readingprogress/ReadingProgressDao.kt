@@ -15,6 +15,12 @@ abstract class ReadingProgressDao {
     abstract suspend fun get(memberId: Int, space: String, spaceId: Long, bookId: Long): ReadingProgressEntity?
 
     @Query(
+        "SELECT * FROM reading_progress WHERE memberId = :memberId AND space = :space " +
+            "AND spaceId = :spaceId ORDER BY bookId",
+    )
+    abstract suspend fun snapshot(memberId: Int, space: String, spaceId: Long): List<ReadingProgressEntity>
+
+    @Query(
         "SELECT * FROM reading_progress WHERE memberId = :memberId AND revision > syncedRevision " +
             "ORDER BY space, spaceId, bookId",
     )

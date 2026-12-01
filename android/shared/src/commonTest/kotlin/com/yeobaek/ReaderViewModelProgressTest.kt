@@ -212,6 +212,10 @@ class ReaderViewModelProgressTest {
         }
 
         override suspend fun get(key: ReadingProgressKey): ReadingProgress? = values[key]
+
+        override suspend fun snapshot(memberId: Int, space: ReadingSpace, spaceId: Long): List<ReadingProgress> =
+            values.values.filter { it.key.memberId == memberId && it.key.space == space && it.key.spaceId == spaceId }
+
         override suspend fun pending(memberId: Int): List<ReadingProgress> =
             values.values.filter { it.key.memberId == memberId && it.pending }
 
