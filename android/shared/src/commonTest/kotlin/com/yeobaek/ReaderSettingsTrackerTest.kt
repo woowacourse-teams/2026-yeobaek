@@ -42,7 +42,7 @@ class ReaderSettingsTrackerTest {
         val event = assertIs<ReaderSettingsChanged>(events.single())
         assertEquals(42L, event.properties["book_id"])
         assertEquals("session-1", event.properties["reading_session_id"])
-        assertEquals(200, event.properties["from_line_spacing_percent"])
+        assertEquals(180, event.properties["from_line_spacing_percent"])
         assertEquals(160, event.properties["line_spacing_percent"])
         assertEquals(listOf("line_spacing_percent"), event.properties["changed_fields"])
     }
