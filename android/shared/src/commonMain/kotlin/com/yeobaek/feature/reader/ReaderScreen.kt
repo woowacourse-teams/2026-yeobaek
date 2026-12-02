@@ -546,8 +546,8 @@ private fun ReaderContent(
                     passage = passage,
                     layout = layout,
                     onSentenceClick = onSentenceClick,
-                    onTextLayout = { text, result ->
-                        readerListState.updateTextLayout(passage.passageId, layout, text, result)
+                    onTextLayout = { text, result, textTop ->
+                        readerListState.updateTextLayout(passage.passageId, layout, text, result, textTop)
                     },
                 )
             }

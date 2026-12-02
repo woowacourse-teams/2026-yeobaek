@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -32,6 +34,7 @@ import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
+import kotlin.math.roundToInt
 
 @Composable
 fun PassageItem(
@@ -39,7 +42,7 @@ fun PassageItem(
     layout: ReaderLayout,
     onSentenceClick: (SentenceUiModel) -> Unit,
     modifier: Modifier = Modifier,
-    onTextLayout: (ReaderPassageText, TextLayoutResult) -> Unit = { _, _ -> },
+    onTextLayout: (ReaderPassageText, TextLayoutResult, Int) -> Unit = { _, _, _ -> },
 ) {
     val readerColors = LocalReaderColors.current
     val currentOnSentenceClick by rememberUpdatedState(onSentenceClick)
@@ -94,10 +97,14 @@ fun PassageItem(
         text = passageText,
         onTextLayout = { result ->
             textLayoutResult = result
-            currentOnTextLayout(readerText, result)
         },
         modifier = modifier
             .fillMaxWidth()
+            .onPlaced { coordinates ->
+                textLayoutResult?.let { result ->
+                    currentOnTextLayout(readerText, result, coordinates.positionInParent().y.roundToInt())
+                }
+            }
             .drawBehind {
                 val layoutResult = textLayoutResult ?: return@drawBehind
                 drawCommentUnderlines(

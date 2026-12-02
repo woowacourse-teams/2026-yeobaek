@@ -35,17 +35,17 @@ class ReaderListState(
         private set
     private val textLayouts = mutableStateMapOf<Long, PassageTextLayout>()
     private var nextRestoreId = 0L
-    private var layoutAnchor: ReaderTextPosition? = null
+    private var layoutAnchor: ReaderLayoutAnchor? = null
 
     fun savePositionBeforeLayoutChange(
         passages: LoadedPassages,
         currentLayout: ReaderLayout,
         targetLayout: ReaderLayout,
     ) {
-        val anchor = layoutAnchor ?: firstVisibleCharacter(passages, currentLayout)
+        val anchor = layoutAnchor ?: firstVisibleAnchor(passages, currentLayout)
         layoutAnchor = anchor
         layoutRestoreRequest = anchor?.let {
-            LayoutRestoreRequest(++nextRestoreId, it, targetLayout)
+            LayoutRestoreRequest(++nextRestoreId, it.position, targetLayout, it.showChapterTitle)
         }
     }
 
@@ -54,8 +54,9 @@ class ReaderListState(
         layout: ReaderLayout,
         text: ReaderPassageText,
         result: TextLayoutResult,
+        textTop: Int,
     ) {
-        textLayouts[passageId] = PassageTextLayout(layout, result, text)
+        textLayouts[passageId] = PassageTextLayout(layout, result, text, textTop)
     }
 
     fun removeTextLayout(passageId: Long) {
@@ -80,17 +81,20 @@ class ReaderListState(
 
     internal fun lineTopFor(passage: PassageUiModel, request: LayoutRestoreRequest): Float? {
         val cached = textLayoutFor(passage, request.layout) ?: return null
+        if (request.showChapterTitle) return 0f
         val offset = cached.text.displayOffsetOf(request.anchor) ?: return null
-        return cached.result.getLineTop(cached.result.getLineForOffset(offset))
+        return cached.textTop + cached.result.getLineTop(cached.result.getLineForOffset(offset))
     }
 
     internal fun finishLayoutRestore(request: LayoutRestoreRequest) {
         if (layoutRestoreRequest == request) layoutRestoreRequest = null
     }
 
-    private fun firstVisibleCharacter(passages: LoadedPassages, layout: ReaderLayout): ReaderTextPosition? =
-        visiblePassageText(passages, layout).firstNotNullOfOrNull { (_, text, range) ->
-            text.firstCharacterIn(range.start, range.end)
+    private fun firstVisibleAnchor(passages: LoadedPassages, layout: ReaderLayout): ReaderLayoutAnchor? =
+        visiblePassageText(passages, layout).firstNotNullOfOrNull { visible ->
+            visible.text.firstCharacterIn(visible.range.start, visible.range.end)?.let { position ->
+                ReaderLayoutAnchor(position, visible.isChapterTitleVisible)
+            }
         }
 
     fun visibleCommentedSentences(
@@ -111,10 +115,12 @@ class ReaderListState(
                 ?: continue
             val cached = textLayoutFor(passage, layout) ?: continue
             val range = cached.result.visibleTextRange(
-                viewportStart = viewport.viewportStartOffset - item.offset,
-                viewportEnd = viewport.viewportEndOffset - item.offset,
+                viewportStart = viewport.viewportStartOffset - item.offset - cached.textTop,
+                viewportEnd = viewport.viewportEndOffset - item.offset - cached.textTop,
             ) ?: continue
-            yield(VisiblePassageText(passage, cached.text, range))
+            val isChapterTitleVisible = cached.textTop > 0 &&
+                item.offset + cached.textTop > viewport.viewportStartOffset
+            yield(VisiblePassageText(passage, cached.text, range, isChapterTitleVisible))
         }
     }
 }
@@ -133,18 +139,26 @@ internal data class LayoutRestoreRequest(
     val id: Long,
     val anchor: ReaderTextPosition,
     val layout: ReaderLayout,
+    val showChapterTitle: Boolean,
+)
+
+private data class ReaderLayoutAnchor(
+    val position: ReaderTextPosition,
+    val showChapterTitle: Boolean,
 )
 
 private data class PassageTextLayout(
     val layout: ReaderLayout,
     val result: TextLayoutResult,
     val text: ReaderPassageText,
+    val textTop: Int,
 )
 
 private data class VisiblePassageText(
     val passage: PassageUiModel,
     val text: ReaderPassageText,
     val range: TextRange,
+    val isChapterTitleVisible: Boolean,
 )
 
 @Composable
