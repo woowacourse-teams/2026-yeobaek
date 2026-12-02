@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -63,6 +64,7 @@ import com.yeobaek.feature.reader.component.CommentBottomSheet
 import com.yeobaek.feature.reader.component.CommentCollectionContents
 import com.yeobaek.feature.reader.component.DeleteCommentDialog
 import com.yeobaek.feature.reader.component.PassageItem
+import com.yeobaek.feature.reader.component.ReaderChapterTitle
 import com.yeobaek.feature.reader.component.ReaderCommentPanel
 import com.yeobaek.feature.reader.component.ReaderCommentPanelReopenButton
 import com.yeobaek.feature.reader.component.ReaderProgressBar
@@ -227,6 +229,7 @@ fun ReaderScreen(
                         Row(modifier = Modifier.fillMaxSize()) {
                             ReaderContent(
                                 passages = uiState.passages.items,
+                                chapters = uiState.chapters,
                                 layout = uiState.layout,
                                 readerListState = readerListState,
                                 contentPadding = PaddingValues(
@@ -497,6 +500,7 @@ private fun Modifier.readerBarVisibility(isVisible: Boolean): Modifier = layout 
 @Composable
 private fun ReaderContent(
     passages: List<PassageUiModel>,
+    chapters: List<ChapterUiModel>,
     layout: ReaderLayout,
     readerListState: ReaderListState,
     contentPadding: PaddingValues,
@@ -506,6 +510,7 @@ private fun ReaderContent(
     modifier: Modifier = Modifier,
 ) {
     val currentOnBlankSpaceClick by rememberUpdatedState(onBlankSpaceClick)
+    val chaptersByStartPassage = remember(chapters) { chapters.associateBy { it.startPassageSequence } }
     LazyColumn(
         state = readerListState.listState,
         modifier = modifier
@@ -531,14 +536,21 @@ private fun ReaderContent(
             DisposableEffect(readerListState, passage.passageId) {
                 onDispose { readerListState.removeTextLayout(passage.passageId) }
             }
-            PassageItem(
-                passage = passage,
-                layout = layout,
-                onSentenceClick = onSentenceClick,
-                onTextLayout = { text, result ->
-                    readerListState.updateTextLayout(passage.passageId, layout, text, result)
-                },
-            )
+            val chapter = chaptersByStartPassage[passage.sequence]
+                ?.takeIf { it.chapterId == passage.chapterId && it.title.isNotBlank() }
+            Column {
+                if (chapter != null) {
+                    ReaderChapterTitle(title = chapter.title, layout = layout)
+                }
+                PassageItem(
+                    passage = passage,
+                    layout = layout,
+                    onSentenceClick = onSentenceClick,
+                    onTextLayout = { text, result ->
+                        readerListState.updateTextLayout(passage.passageId, layout, text, result)
+                    },
+                )
+            }
         }
     }
 }
