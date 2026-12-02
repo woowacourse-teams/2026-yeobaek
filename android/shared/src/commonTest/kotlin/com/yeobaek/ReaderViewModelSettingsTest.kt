@@ -133,19 +133,19 @@ class ReaderViewModelSettingsTest {
     fun fontChoicePersistsImmediatelyAndEmitsOneSessionLinkedChange() = runTest {
         withReader { vm, preferences, analytics ->
             var prepared: ReaderSettings? = null
-            vm.selectReaderFont(ReaderFont.BuiltIn.GOWUN_DODUM) { prepared = it }
-            vm.selectReaderFont(ReaderFont.BuiltIn.GOWUN_DODUM)
-            assertEquals(stored.copy(font = ReaderFont.BuiltIn.GOWUN_DODUM), prepared)
+            vm.selectReaderFont(ReaderFont.BuiltIn.RIDIBATANG) { prepared = it }
+            vm.selectReaderFont(ReaderFont.BuiltIn.RIDIBATANG)
+            assertEquals(stored.copy(font = ReaderFont.BuiltIn.RIDIBATANG), prepared)
             assertEquals(prepared, preferences.getSettings())
             val event = analytics.single("reader_settings_changed")
             assertEquals("font_selected", event["trigger"])
-            assertEquals("gowun_dodum", event["reader_font"])
+            assertEquals("ridibatang", event["reader_font"])
             assertEquals(analytics.single("reader_loaded")["reading_session_id"], event["reading_session_id"])
         }
     }
 
     @Test
-    fun fontFallbackPersistsRidibatangWithoutChangingTheOtherViewerSettings() = runTest {
+    fun fontFallbackPersistsGowunDodumWithoutChangingTheOtherViewerSettings() = runTest {
         withReader { vm, preferences, analytics ->
             vm.selectReaderFont(ReaderFont.Added("a".repeat(64)))
             vm.fallbackReaderFont()

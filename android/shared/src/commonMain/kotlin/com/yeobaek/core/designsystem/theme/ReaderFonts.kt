@@ -19,5 +19,5 @@ fun readerFontFamily(font: ReaderFont): FontFamily = when (font) {
     ReaderFont.BuiltIn.IROPKE_BATANG -> FontFamily(Font(Res.font.iropkebatang_regular))
     ReaderFont.BuiltIn.GOWUN_BATANG -> FontFamily(Font(Res.font.gowunbatang_regular))
     ReaderFont.BuiltIn.GOWUN_DODUM -> FontFamily(Font(Res.font.gowundodum_regular))
-    is ReaderFont.Added -> LocalReaderAddedFonts.current[font.id] ?: YeobaekRidiBatang
+    is ReaderFont.Added -> LocalReaderAddedFonts.current[font.id] ?: readerFontFamily(ReaderFont.Default)
 }

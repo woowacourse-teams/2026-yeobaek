@@ -29,7 +29,7 @@ class ReaderFontChoiceTest {
     private val reader = ReaderViewerSettingsFixture(rule)
 
     @Test
-    fun fontSelectionKeepsTheReadCharacterAndResetRestoresRidibatang() {
+    fun fontSelectionKeepsTheReadCharacterAndResetRestoresGowunDodum() {
         reader.showReader()
         val defaultFamily = reader.visibleText().layout.layoutInput.style.fontFamily
         val toolbarFamily = textLayout("뷰어 테스트 책").layoutInput.style.fontFamily
@@ -39,7 +39,7 @@ class ReaderFontChoiceTest {
         val reports = rule.runOnIdle { reader.reportedPassages }
         rule.onNodeWithContentDescription("뷰어 설정 열기").performClick()
         rule.onNodeWithContentDescription("글꼴 선택 열기").performScrollTo().performClick()
-        for (name in listOf("이롭게 바탕체", "고운바탕체", "고운돋움", "시스템 기본")) {
+        for (name in listOf("리디바탕", "이롭게 바탕체", "고운바탕체", "시스템 기본")) {
             rule.onNodeWithText(name).performScrollTo().performClick().assertIsSelected()
             val text = reader.visibleText()
             text.assertAnchorAtTop(anchor)
@@ -48,7 +48,7 @@ class ReaderFontChoiceTest {
         }
         rule.onNodeWithContentDescription("이전 설정으로").performScrollTo().performClick()
         rule.onNodeWithText("초기화").performScrollTo().performClick()
-        rule.onNodeWithText("리디바탕").assertIsDisplayed()
+        rule.onNodeWithText("고운돋움").assertIsDisplayed()
         rule.onNodeWithContentDescription("뷰어 설정 닫기").performScrollTo().performClick()
         assertEquals(defaultFamily, reader.visibleText().layout.layoutInput.style.fontFamily)
         assertEquals(toolbarFamily, textLayout("뷰어 테스트 책").layoutInput.style.fontFamily)
@@ -66,7 +66,7 @@ class ReaderFontChoiceTest {
         val menuFamily = textLayout("뷰어 설정").layoutInput.style.fontFamily
         rule.onNodeWithContentDescription("다크 테마").performScrollTo().performClick()
         rule.onNodeWithContentDescription("글꼴 선택 열기").performScrollTo().performClick()
-        rule.onNodeWithText("고운돋움").performScrollTo().performClick().assertIsSelected()
+        rule.onNodeWithText("고운바탕체").performScrollTo().performClick().assertIsSelected()
         rule.onNodeWithContentDescription("뷰어 설정 닫기").performScrollTo().performClick()
         assertNotEquals(oldFamily, textLayout(body).layoutInput.style.fontFamily)
         assertEquals(textLayout(body).layoutInput.style.fontFamily, textLayout("첫 장").layoutInput.style.fontFamily)

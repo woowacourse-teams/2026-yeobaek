@@ -20,10 +20,12 @@ sealed interface ReaderFont {
     }
 
     companion object {
+        val Default: BuiltIn = BuiltIn.GOWUN_DODUM
+
         fun fromStored(key: String?): ReaderFont {
             BuiltIn.entries.firstOrNull { it.key == key }?.let { return it }
             val id = key?.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
-            return if (id != null && id.matches(Regex("[0-9a-f]{64}"))) Added(id) else BuiltIn.RIDIBATANG
+            return if (id != null && id.matches(Regex("[0-9a-f]{64}"))) Added(id) else Default
         }
     }
 }

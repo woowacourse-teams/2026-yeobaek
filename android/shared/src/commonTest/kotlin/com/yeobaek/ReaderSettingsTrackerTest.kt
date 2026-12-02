@@ -18,14 +18,14 @@ class ReaderSettingsTrackerTest {
         val events = mutableListOf<AnalyticsEvent>()
         val tracker = ReaderSettingsTracker(ReaderSettings(), events::add)
         tracker.commit(
-            ReaderSettings(font = ReaderFont.BuiltIn.GOWUN_DODUM),
+            ReaderSettings(font = ReaderFont.BuiltIn.RIDIBATANG),
             ReaderSettingsChangeTrigger.FONT,
             42,
             "session",
         )
         val event = assertIs<ReaderSettingsChanged>(events.single())
-        assertEquals("ridibatang", event.properties["from_reader_font"])
-        assertEquals("gowun_dodum", event.properties["reader_font"])
+        assertEquals("gowun_dodum", event.properties["from_reader_font"])
+        assertEquals("ridibatang", event.properties["reader_font"])
         assertEquals("provided", event.properties["reader_font_source"])
         assertEquals(listOf("reader_font"), event.properties["changed_fields"])
     }

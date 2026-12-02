@@ -970,7 +970,7 @@ class ReaderViewModel(
     }
 
     fun fallbackReaderFont(beforeChange: (ReaderSettings) -> Unit = {}) {
-        viewerSettings.selectFont(ReaderFont.BuiltIn.RIDIBATANG, beforeChange)
+        viewerSettings.selectFont(ReaderFont.Default, beforeChange)
         commitReaderSettings(ReaderSettingsChangeTrigger.FONT_FALLBACK)
     }
 

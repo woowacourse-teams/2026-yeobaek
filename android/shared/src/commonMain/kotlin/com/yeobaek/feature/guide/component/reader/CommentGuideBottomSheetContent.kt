@@ -40,8 +40,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.YeobaekAccent
-import com.yeobaek.core.designsystem.theme.YeobaekRidiBatang
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.core.designsystem.theme.readerFontFamily
+import com.yeobaek.core.readersettings.ReaderFont
 
 @Composable
 fun CommentGuideBottomSheetContent(
@@ -223,7 +224,7 @@ private fun PassageItem(
             text = passage,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = YeobaekRidiBatang,
+                fontFamily = readerFontFamily(ReaderFont.Default),
                 fontSize = 15.sp,
                 lineHeight = 24.sp,
             ),

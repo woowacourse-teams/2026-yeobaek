@@ -46,7 +46,7 @@ fun ReaderTopBar(
     onCommentCollectionsClick: () -> Unit,
     modifier: Modifier = Modifier,
     windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
-    font: ReaderFont = ReaderFont.BuiltIn.RIDIBATANG,
+    font: ReaderFont = ReaderFont.Default,
 ) {
     val fontFamily = readerFontFamily(font)
     CenterAlignedTopAppBar(

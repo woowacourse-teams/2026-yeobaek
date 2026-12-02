@@ -82,7 +82,7 @@ class ReaderFontImportTest {
         val family = reader.visibleText().layout.layoutInput.style.fontFamily
         openFonts()
         click("파일 추가")
-        rule.onNodeWithText("리디바탕").performScrollTo().assertIsSelected()
+        rule.onNodeWithText("고운돋움").performScrollTo().assertIsSelected()
         click("파일 추가")
         rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasText("글꼴을 불러올 수 없어요")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("글꼴을 불러올 수 없어요").assertIsDisplayed()
@@ -90,10 +90,10 @@ class ReaderFontImportTest {
         assertTrue(library.state.value.fonts.isEmpty())
     }
 
-    @Test fun unavailableSelectedFontFallsBackToRidibatang() {
+    @Test fun unavailableSelectedFontFallsBackToGowunDodum() {
         reader.showReader(initialSettings = ReaderSettings(font = ReaderFont.Added("0".repeat(64))), fontLibrary = library())
         openFonts()
-        rule.onNodeWithText("리디바탕").performScrollTo().assertIsSelected()
+        rule.onNodeWithText("고운돋움").performScrollTo().assertIsSelected()
     }
 
     @Test fun nativeFilePickerImportsAFontAndCancellationKeepsTheCurrentFont() {
@@ -116,7 +116,7 @@ class ReaderFontImportTest {
             rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.contains("documentsui") == true }
             automation.executeShellCommand("input keyevent KEYCODE_BACK").close()
             rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.toString() == context.packageName }
-            rule.onNodeWithText("리디바탕").performScrollTo().assertIsSelected()
+            rule.onNodeWithText("고운돋움").performScrollTo().assertIsSelected()
             click("파일 추가")
             rule.waitUntil(10_000) { findFileNode(automation.rootInActiveWindow, name) != null }
             var node = requireNotNull(findFileNode(automation.rootInActiveWindow, name))
@@ -149,19 +149,19 @@ class ReaderFontImportTest {
         openFonts()
         click("관리")
         rule.onNodeWithContentDescription("${selected.name} 삭제").performScrollTo().performClick()
-        rule.onNodeWithText("리디바탕으로 변경됩니다.").assertIsDisplayed()
+        rule.onNodeWithText("고운돋움으로 변경됩니다.").assertIsDisplayed()
         click("취소")
         assertEquals(2, library.state.value.fonts.size)
         assertEquals(family, reader.visibleText().layout.layoutInput.style.fontFamily)
         rule.onNodeWithContentDescription("${other.name} 삭제").performScrollTo().performClick()
-        rule.onNodeWithText("리디바탕으로 변경됩니다.").assertDoesNotExist()
+        rule.onNodeWithText("고운돋움으로 변경됩니다.").assertDoesNotExist()
         click("삭제하기")
         rule.waitUntil(10_000) { library.state.value.fonts.size == 1 }
         assertEquals(family, reader.visibleText().layout.layoutInput.style.fontFamily)
         rule.onNodeWithContentDescription("${selected.name} 삭제").performScrollTo().performClick()
         click("삭제하기")
         rule.waitUntil(10_000) { library.state.value.fonts.isEmpty() }
-        rule.onNodeWithText("리디바탕").performScrollTo().assertIsSelected()
+        rule.onNodeWithText("고운돋움").performScrollTo().assertIsSelected()
         assertNotEquals(family, reader.visibleText().layout.layoutInput.style.fontFamily)
         reader.visibleText().assertAnchorAtTop(anchor)
         assertTrue(directory.listFiles()!!.isEmpty())

@@ -39,7 +39,7 @@ fun ReaderTableOfContents(
     onDismissRequest: () -> Unit,
     onChapterClick: (ChapterUiModel) -> Unit,
     modifier: Modifier = Modifier,
-    font: ReaderFont = ReaderFont.BuiltIn.RIDIBATANG,
+    font: ReaderFont = ReaderFont.Default,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,

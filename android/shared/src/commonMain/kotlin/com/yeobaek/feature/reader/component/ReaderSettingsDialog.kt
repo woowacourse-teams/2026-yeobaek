@@ -42,8 +42,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekRidiBatang
 import com.yeobaek.core.designsystem.theme.colorScheme
+import com.yeobaek.core.designsystem.theme.readerFontFamily
 import com.yeobaek.core.readerfonts.AddedReaderFontInfo
 import com.yeobaek.core.readerfonts.ReaderFontCandidate
 import com.yeobaek.core.readerfonts.ReaderFontException
@@ -303,7 +303,7 @@ private fun ReaderThemeChoices(selected: ReaderTheme, onSelect: (ReaderTheme) ->
                         text = "가",
                         color = scheme.onBackground,
                         style = MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = YeobaekRidiBatang,
+                            fontFamily = readerFontFamily(ReaderFont.Default),
                             fontSize = 18.sp,
                             lineHeight = 24.sp,
                         ),

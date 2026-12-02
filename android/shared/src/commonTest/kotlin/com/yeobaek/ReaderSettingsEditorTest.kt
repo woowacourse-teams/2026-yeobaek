@@ -28,7 +28,7 @@ class ReaderSettingsEditorTest {
             preferences.getSettings(),
         )
         editor.reset()
-        assertEquals(ReaderFont.BuiltIn.RIDIBATANG, preferences.getSettings().font)
+        assertEquals(ReaderFont.BuiltIn.GOWUN_DODUM, preferences.getSettings().font)
     }
 
     @Test

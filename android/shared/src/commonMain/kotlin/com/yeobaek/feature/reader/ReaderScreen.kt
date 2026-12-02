@@ -118,7 +118,7 @@ fun ReaderScreen(
     var displayedFamily by remember(selectedFont, fontLibrary) { mutableStateOf<FontFamily?>(null) }
     val loadedFamily = (selectedFont as? ReaderFont.Added)?.let { fonts.families[it.id] }
     SideEffect { if (loadedFamily != null) displayedFamily = loadedFamily }
-    // Keep the current layout until deleting the selected font switches settings to Ridibatang.
+    // Keep the current layout until deleting the selected font switches settings to the default font.
     val displayedFonts = if (selectedFont is ReaderFont.Added && loadedFamily == null) {
         displayedFamily?.let { fonts.families + (selectedFont.id to it) } ?: fonts.families
     } else {
