@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -94,6 +95,7 @@ fun ReaderScreen(
                 },
             )
         }
+        val areBarsVisible by rememberSaveable { mutableStateOf(true) }
         var isCommentPanelCollapsed by rememberSaveable { mutableStateOf(false) }
         val canShowCommentPanel = isLandscape() && uiState.loadState == ReaderLoadState.Success
         val showCommentPanel = canShowCommentPanel && !isCommentPanelCollapsed
@@ -184,7 +186,7 @@ fun ReaderScreen(
                         onTableOfContentsClick = actions.onTableOfContentsClick,
                         onTextSettingClick = actions.onTextSettingClick,
                         onCommentCollectionsClick = actions.onCommentCollectionsClick,
-                        modifier = Modifier.zIndex(1f),
+                        modifier = Modifier.zIndex(1f).readerBarVisibility(areBarsVisible),
                     )
                 },
                 bottomBar = {
@@ -193,7 +195,7 @@ fun ReaderScreen(
                             progress = uiState.displayProgress,
                             onProgressChange = actions.onProgressChange,
                             onProgressChangeFinished = actions.onProgressChangeFinished,
-                            modifier = Modifier.navigationBarsPadding(),
+                            modifier = Modifier.navigationBarsPadding().readerBarVisibility(areBarsVisible),
                         )
                     }
                 },
@@ -468,6 +470,14 @@ private fun ReaderLoadError(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+}
+
+private fun Modifier.readerBarVisibility(isVisible: Boolean): Modifier = layout { measurable, constraints ->
+    val bar = measurable.measure(constraints)
+    // 바의 높이를 유지해 표시 전환 시 읽던 본문이 움직이지 않게 한다.
+    layout(bar.width, bar.height) {
+        if (isVisible) bar.placeRelative(0, 0)
     }
 }
 
