@@ -351,6 +351,7 @@ fun ReaderScreen(
             ) {
                 ReaderTopBar(
                     title = uiState.title,
+                    font = uiState.readerSettings.font,
                     author = uiState.author,
                     isNewComment = uiState.isNewComment,
                     onBackClick = actions.onBackClick,
@@ -397,6 +398,7 @@ fun ReaderScreen(
             if (uiState.isTableOfContentsVisible) {
                 ReaderTableOfContents(
                     chapters = uiState.chapters,
+                    font = uiState.readerSettings.font,
                     readingPassageSequence = uiState.readingSequence,
                     onDismissRequest = actions.onTableOfContentsDismiss,
                     onChapterClick = actions.onChapterClick,
