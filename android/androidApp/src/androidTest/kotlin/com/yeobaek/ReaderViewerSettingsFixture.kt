@@ -22,9 +22,11 @@ import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.ReaderActions
 import com.yeobaek.feature.reader.ReaderLoadState
+import com.yeobaek.feature.reader.ReaderMode
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.ReaderScreen
 import com.yeobaek.feature.reader.ReaderUiState
+import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
@@ -81,22 +83,30 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         windowSize: DpSize? = DpSize(360.dp, 620.dp),
         onSentenceClick: (SentenceUiModel) -> Unit = {},
         onProgressChange: (Float) -> Unit = {},
+        chapters: List<ChapterUiModel> = emptyList(),
+        onVisibleCommentSentencesChange: (List<SentenceUiModel>) -> Unit = {},
     ) {
         var ui by mutableStateOf(
             ReaderUiState(
                 title = "뷰어 테스트 책",
+                chapters = chapters,
                 loadState = ReaderLoadState.Success,
-                readingSequence = 1,
-                totalPassageCount = passages.size,
+                readingSequence = passages.firstOrNull()?.sequence ?: 0,
+                totalPassageCount = passages.lastOrNull()?.sequence ?: 0,
                 passages = LoadedPassages(passages),
             ),
         )
         val actions = ReaderActions(
             onBackClick = {},
             onSentenceClick = onSentenceClick,
-            onTableOfContentsClick = {},
-            onTableOfContentsDismiss = {},
-            onChapterClick = {},
+            onTableOfContentsClick = { ui = ui.copy(isTableOfContentsVisible = true) },
+            onTableOfContentsDismiss = { ui = ui.copy(isTableOfContentsVisible = false) },
+            onChapterClick = { chapter ->
+                ui = ui.copy(
+                    isTableOfContentsVisible = false,
+                    mode = ReaderMode.MovingTo(chapter.startPassageSequence, isTargetLoaded = true),
+                )
+            },
             onTextSettingClick = { ui = ui.copy(isTextSettingMenuExpanded = true) },
             onTextSettingDismiss = { ui = ui.copy(isTextSettingMenuExpanded = false) },
             onProgressChange = onProgressChange,
@@ -104,7 +114,7 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
             onLoadPrevious = {},
             onLoadNext = {},
             onVisiblePassageChange = { reportedPassages++ },
-            onTargetPassageReached = {},
+            onTargetPassageReached = { ui = ui.copy(mode = ReaderMode.Idle, readingSequence = it.sequence) },
             onTargetPassageNotFound = {},
             onCommentCollectionsClick = {},
             onCommentCollectionsDismiss = {},
@@ -114,6 +124,7 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
             onCommentSentenceReveal = { _, _ -> },
             onMoveToComment = {},
             onReturnToPreviousReadingPosition = {},
+            onVisibleCommentSentencesChange = onVisibleCommentSentencesChange,
             onReaderSettingChange = { setting, value, beforeChange ->
                 val target = ui.readerSettings.with(setting, value)
                 beforeChange(target)
