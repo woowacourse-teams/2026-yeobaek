@@ -161,7 +161,7 @@ class ReaderBarsVisibilityTest {
     }
 
     @Test
-    fun hidingBarsAnimatesTheViewportUpAndDownAndRestoresItsBounds() {
+    fun barsSlideOverTheFullHeightReaderWithoutResizingItsViewport() {
         reader.showReader()
         reader.dragReader()
         val list = rule.onNode(hasScrollAction())
@@ -169,6 +169,8 @@ class ReaderBarsVisibilityTest {
         val anchor = reader.visibleText().viewportTopInText
         val topBefore = rule.onNodeWithContentDescription("뷰어 설정 열기").getUnclippedBoundsInRoot()
         val bottomBefore = rule.onNode(progressSlider).getUnclippedBoundsInRoot()
+        assertTrue(before.top < topBefore.top)
+        assertTrue(before.bottom > bottomBefore.bottom)
         captureReader("visible")
         rule.mainClock.autoAdvance = false
         try {
@@ -176,27 +178,25 @@ class ReaderBarsVisibilityTest {
             rule.mainClock.advanceTimeBy(100)
             rule.waitForIdle()
             val hiding = list.getUnclippedBoundsInRoot()
-            assertTrue(hiding.top < before.top)
-            assertTrue(hiding.bottom > before.bottom)
+            assertEquals(before, hiding)
+            assertEquals(anchor, reader.visibleText().viewportTopInText, 0.1f)
             assertTrue(rule.onNodeWithContentDescription("뷰어 설정 열기").getUnclippedBoundsInRoot().top < topBefore.top)
             assertTrue(rule.onNode(progressSlider).getUnclippedBoundsInRoot().top > bottomBefore.top)
             captureReader("hiding")
 
             rule.mainClock.advanceTimeBy(500)
             rule.waitForIdle()
-            val expanded = list.getUnclippedBoundsInRoot()
-            assertTrue(expanded.top < hiding.top)
-            assertTrue(expanded.bottom > hiding.bottom)
+            assertEquals(before, list.getUnclippedBoundsInRoot())
             assertBarsVisible(false)
             assertEquals(anchor, reader.visibleText().viewportTopInText, 0.1f)
-            captureReader("expanded")
+            captureReader("hidden")
 
             tapMargin()
             rule.mainClock.advanceTimeBy(100)
             rule.waitForIdle()
             val showing = list.getUnclippedBoundsInRoot()
-            assertTrue(showing.top > expanded.top && showing.top < before.top)
-            assertTrue(showing.bottom < expanded.bottom && showing.bottom > before.bottom)
+            assertEquals(before, showing)
+            assertEquals(anchor, reader.visibleText().viewportTopInText, 0.1f)
 
             rule.mainClock.advanceTimeBy(500)
             rule.waitForIdle()
@@ -206,6 +206,46 @@ class ReaderBarsVisibilityTest {
         } finally {
             rule.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun firstAndLastLinesCanBeReadWithoutBeingCoveredByTheBars() {
+        reader.showReader()
+        val body = rule.onNodeWithText(reader.body)
+        val topBarButton = rule.onNodeWithContentDescription("뷰어 설정 열기").getUnclippedBoundsInRoot()
+        assertTrue(body.getUnclippedBoundsInRoot().top >= topBarButton.bottom)
+
+        rule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            assertTrue(scroll(0f, 100_000f))
+        }
+        rule.waitForIdle()
+        val slider = rule.onNode(progressSlider).getUnclippedBoundsInRoot()
+        assertTrue(body.getUnclippedBoundsInRoot().bottom <= slider.top)
+        assertBarsVisible(true)
+    }
+
+    @Test
+    fun hiddenBarAreasCanStartReaderScrollGestures() {
+        reader.showReader(onSentenceClick = { clickedSentences += it.sentenceId })
+        val top = rule.onNodeWithContentDescription("뷰어 설정 열기").getUnclippedBoundsInRoot()
+        val bottom = rule.onNode(progressSlider).getUnclippedBoundsInRoot()
+        val listTop = rule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top
+        tapMargin()
+        assertBarsVisible(false)
+        val before = reader.visibleText().viewportTopInText
+        rule.onNode(hasScrollAction()).performTouchInput {
+            val startY = ((bottom.top + bottom.bottom) / 2 - listTop).toPx()
+            swipe(Offset(2f, startY), Offset(2f, height / 2f), durationMillis = 650L)
+        }
+        val after = reader.visibleText().viewportTopInText
+        assertTrue(after > before)
+        rule.onNode(hasScrollAction()).performTouchInput {
+            val startY = ((top.top + top.bottom) / 2 - listTop).toPx()
+            swipe(Offset(2f, startY), Offset(2f, height / 2f), durationMillis = 650L)
+        }
+        assertTrue(reader.visibleText().viewportTopInText < after)
+        assertBarsVisible(false)
+        rule.runOnIdle { assertTrue(clickedSentences.isEmpty()) }
     }
 
     @Test
@@ -219,7 +259,7 @@ class ReaderBarsVisibilityTest {
             rule.mainClock.advanceTimeBy(100)
             rule.waitForIdle()
             val during = list.getUnclippedBoundsInRoot()
-            assertTrue(during.top < before.top)
+            assertEquals(before, during)
 
             tapMargin()
             rule.mainClock.advanceTimeBy(500)

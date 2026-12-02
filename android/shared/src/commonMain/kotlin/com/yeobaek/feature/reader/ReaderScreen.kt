@@ -5,10 +5,9 @@ import android.shared.generated.resources.reader_bars_hide
 import android.shared.generated.resources.reader_bars_show
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,8 +18,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,16 +28,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -46,7 +44,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -115,6 +116,11 @@ fun ReaderScreen(
             )
         }
         var areBarsVisible by rememberSaveable { mutableStateOf(true) }
+        val density = LocalDensity.current
+        var topBarHeightPx by rememberSaveable { mutableIntStateOf(0) }
+        var bottomBarHeightPx by rememberSaveable { mutableIntStateOf(0) }
+        val topBarHeight = with(density) { topBarHeightPx.toDp() }
+        val bottomBarHeight = with(density) { bottomBarHeightPx.toDp() }
         var isCommentPanelCollapsed by rememberSaveable { mutableStateOf(false) }
         val canShowCommentPanel = isLandscape() && uiState.loadState == ReaderLoadState.Success
         val showCommentPanel = canShowCommentPanel && !isCommentPanelCollapsed
@@ -194,135 +200,147 @@ fun ReaderScreen(
             )
         }
 
-        Box(modifier = modifier.fillMaxSize()) {
-            Scaffold(
-                topBar = {
-                    Box(Modifier.fillMaxWidth().windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
-                        ReaderBar(visible = areBarsVisible, isTopBar = true) {
-                            ReaderTopBar(
-                                title = uiState.title,
-                                author = uiState.author,
-                                isNewComment = uiState.isNewComment,
-                                onBackClick = actions.onBackClick,
-                                onTableOfContentsClick = actions.onTableOfContentsClick,
-                                onTextSettingClick = actions.onTextSettingClick,
-                                onCommentCollectionsClick = actions.onCommentCollectionsClick,
-                                modifier = Modifier.zIndex(1f),
-                                windowInsets = WindowInsets(0, 0, 0, 0),
-                            )
-                        }
-                    }
-                },
-                bottomBar = {
-                    Box(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                        if (uiState.loadState == ReaderLoadState.Success) {
-                            ReaderBar(visible = areBarsVisible, isTopBar = false) {
-                                ReaderProgressBar(
-                                    progress = uiState.displayProgress,
-                                    onProgressChange = actions.onProgressChange,
-                                    onProgressChangeFinished = actions.onProgressChangeFinished,
-                                )
-                            }
-                        }
-                    }
-                },
-            ) { innerPadding ->
-                when (val loadState = uiState.loadState) {
-                    ReaderLoadState.Loading -> ReaderLoading(
-                        modifier = Modifier.padding(innerPadding),
-                    )
+        Box(
+            modifier = modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .clipToBounds(),
+        ) {
+            when (val loadState = uiState.loadState) {
+                ReaderLoadState.Loading -> ReaderLoading(
+                    modifier = Modifier.padding(top = topBarHeight, bottom = bottomBarHeight),
+                )
 
-                    is ReaderLoadState.Failed -> ReaderLoadError(
-                        message = loadState.message,
-                        modifier = Modifier.padding(innerPadding),
-                    )
+                is ReaderLoadState.Failed -> ReaderLoadError(
+                    message = loadState.message,
+                    modifier = Modifier.padding(top = topBarHeight, bottom = bottomBarHeight),
+                )
 
-                    ReaderLoadState.Success -> BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize().padding(innerPadding),
-                    ) {
-                        val panelWidth = minOf(maxWidth / 3, 352.dp)
-                        val showReopenButton = canShowCommentPanel && isCommentPanelCollapsed
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            ReaderContent(
-                                passages = uiState.passages.items,
-                                chapters = uiState.chapters,
-                                layout = uiState.layout,
-                                readerListState = readerListState,
-                                contentPadding = PaddingValues(
-                                    horizontal = uiState.layout.horizontalMargin.dp,
-                                    vertical = if (showReopenButton) 32.dp else 0.dp,
+                ReaderLoadState.Success -> BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    val panelWidth = minOf(maxWidth / 3, 352.dp)
+                    val showReopenButton = canShowCommentPanel && isCommentPanelCollapsed
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        ReaderContent(
+                            passages = uiState.passages.items,
+                            chapters = uiState.chapters,
+                            layout = uiState.layout,
+                            readerListState = readerListState,
+                            contentPadding = PaddingValues(
+                                start = uiState.layout.horizontalMargin.dp,
+                                top = topBarHeight + if (showReopenButton) 32.dp else 0.dp,
+                                end = uiState.layout.horizontalMargin.dp,
+                                bottom = bottomBarHeight + if (showReopenButton) 32.dp else 0.dp,
+                            ),
+                            onBlankSpaceClick = { areBarsVisible = !areBarsVisible },
+                            toggleBarsLabel = stringResource(
+                                if (areBarsVisible) Res.string.reader_bars_hide else Res.string.reader_bars_show,
+                            ),
+                            onSentenceClick = { sentence ->
+                                if (showReopenButton) isCommentPanelCollapsed = false
+                                if (panelThread.canOpenSentence(sentence.sentenceId)) {
+                                    if (canShowCommentPanel) {
+                                        actions.onPanelThreadOpen(sentence)
+                                    } else {
+                                        actions.onSentenceClick(sentence)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (showCommentPanel) {
+                            ReaderCommentPanel(
+                                sentences = panelSentences(
+                                    visibleCommentedSentences,
+                                    panelThread,
+                                    uiState.passages,
                                 ),
-                                onBlankSpaceClick = { areBarsVisible = !areBarsVisible },
-                                toggleBarsLabel = stringResource(
-                                    if (areBarsVisible) Res.string.reader_bars_hide else Res.string.reader_bars_show,
-                                ),
-                                onSentenceClick = { sentence ->
-                                    if (showReopenButton) isCommentPanelCollapsed = false
+                                previews = panelThreads,
+                                thread = panelThread,
+                                listState = commentPanelListState,
+                                actions = commentSheetActions,
+                                onClose = {
+                                    isCommentPanelCollapsed = true
+                                    actions.onPanelToggled(CommentPanelAction.CLOSE)
+                                },
+                                onWriteComment = { sentence ->
                                     if (panelThread.canOpenSentence(sentence.sentenceId)) {
-                                        if (canShowCommentPanel) {
-                                            actions.onPanelThreadOpen(sentence)
-                                        } else {
-                                            actions.onSentenceClick(sentence)
-                                        }
+                                        actions.onPanelThreadOpen(sentence)
+                                        commentSheetActions.onComposeStarted(
+                                            sentence.sentenceId,
+                                            CommentPresentation.SIDE_PANEL,
+                                        )
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (showCommentPanel) {
-                                ReaderCommentPanel(
-                                    sentences = panelSentences(
-                                        visibleCommentedSentences,
-                                        panelThread,
-                                        uiState.passages,
-                                    ),
-                                    previews = panelThreads,
-                                    thread = panelThread,
-                                    listState = commentPanelListState,
-                                    actions = commentSheetActions,
-                                    onClose = {
-                                        isCommentPanelCollapsed = true
-                                        actions.onPanelToggled(CommentPanelAction.CLOSE)
-                                    },
-                                    onWriteComment = { sentence ->
-                                        if (panelThread.canOpenSentence(sentence.sentenceId)) {
-                                            actions.onPanelThreadOpen(sentence)
-                                            commentSheetActions.onComposeStarted(
-                                                sentence.sentenceId,
-                                                CommentPresentation.SIDE_PANEL,
-                                            )
-                                        }
-                                    },
-                                    onPreviewRetry = actions.onPanelThreadRetry,
-                                    onCommentAction = { sentence, commentId, action ->
-                                        if (panelThread.canOpenSentence(sentence.sentenceId)) {
-                                            actions.onPanelCommentAction(sentence, commentId, action)
-                                        }
-                                    },
-                                    onPanelLike = actions.onPanelLike,
-                                    panelLikeError = panelLikeError,
-                                    onPanelLikeErrorConsumed = actions.onPanelLikeErrorConsumed,
-                                    isLikeEnabled = isCommentLikeEnabled,
-                                    isThreadVisible = !isReaderOverlayVisible,
-                                    readingSessionId = readingSessionId.takeUnless {
-                                        modalThread != null || commentSheet?.deletingCommentId != null
-                                    },
-                                    onContentsShown = actions.onPanelContentsShown,
-                                    modifier = Modifier.width(panelWidth).fillMaxHeight(),
-                                )
-                            }
-                        }
-                        if (showReopenButton) {
-                            ReaderCommentPanelReopenButton(
-                                onClick = {
-                                    isCommentPanelCollapsed = false
-                                    actions.onPanelToggled(CommentPanelAction.REOPEN)
+                                onPreviewRetry = actions.onPanelThreadRetry,
+                                onCommentAction = { sentence, commentId, action ->
+                                    if (panelThread.canOpenSentence(sentence.sentenceId)) {
+                                        actions.onPanelCommentAction(sentence, commentId, action)
+                                    }
                                 },
-                                modifier = Modifier.align(Alignment.TopEnd)
-                                    .padding(top = 24.dp)
-                                    .width(ReaderHorizontalPadding),
+                                onPanelLike = actions.onPanelLike,
+                                panelLikeError = panelLikeError,
+                                onPanelLikeErrorConsumed = actions.onPanelLikeErrorConsumed,
+                                isLikeEnabled = isCommentLikeEnabled,
+                                isThreadVisible = !isReaderOverlayVisible,
+                                readingSessionId = readingSessionId.takeUnless {
+                                    modalThread != null || commentSheet?.deletingCommentId != null
+                                },
+                                onContentsShown = actions.onPanelContentsShown,
+                                modifier = Modifier.width(panelWidth).fillMaxHeight()
+                                    .padding(top = topBarHeight, bottom = bottomBarHeight),
                             )
                         }
                     }
+                    if (showReopenButton) {
+                        ReaderCommentPanelReopenButton(
+                            onClick = {
+                                isCommentPanelCollapsed = false
+                                actions.onPanelToggled(CommentPanelAction.REOPEN)
+                            },
+                            modifier = Modifier.align(Alignment.TopEnd)
+                                .padding(top = topBarHeight + 24.dp)
+                                .width(ReaderHorizontalPadding),
+                        )
+                    }
+                }
+            }
+
+            ReaderBar(
+                visible = areBarsVisible,
+                isTopBar = true,
+                modifier = Modifier.align(Alignment.TopCenter),
+            ) {
+                ReaderTopBar(
+                    title = uiState.title,
+                    author = uiState.author,
+                    isNewComment = uiState.isNewComment,
+                    onBackClick = actions.onBackClick,
+                    onTableOfContentsClick = actions.onTableOfContentsClick,
+                    onTextSettingClick = actions.onTextSettingClick,
+                    onCommentCollectionsClick = actions.onCommentCollectionsClick,
+                    modifier = Modifier.onSizeChanged { size ->
+                        topBarHeightPx = size.height
+                    },
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                )
+            }
+            if (uiState.loadState == ReaderLoadState.Success) {
+                ReaderBar(
+                    visible = areBarsVisible,
+                    isTopBar = false,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    ReaderProgressBar(
+                        progress = uiState.displayProgress,
+                        onProgressChange = actions.onProgressChange,
+                        onProgressChangeFinished = actions.onProgressChangeFinished,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.background)
+                            .onSizeChanged { size ->
+                                bottomBarHeightPx = size.height
+                            },
+                    )
                 }
             }
 
@@ -334,7 +352,6 @@ fun ReaderScreen(
                     onClick = actions.onReturnToPreviousReadingPosition,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .navigationBarsPadding()
                         .padding(start = 20.dp, bottom = 72.dp)
                         .zIndex(1f),
                 )
@@ -509,22 +526,17 @@ private fun ReaderLoadError(
 private fun ReaderBar(
     visible: Boolean,
     isTopBar: Boolean,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val alignment = if (isTopBar) Alignment.Top else Alignment.Bottom
     val direction = if (isTopBar) -1 else 1
     AnimatedVisibility(
         visible = visible,
-        enter = expandVertically(
-            animationSpec = tween(250),
-            expandFrom = alignment,
-        ) +
-            slideInVertically(animationSpec = tween(250)) { direction * it },
-        exit = shrinkVertically(
-            animationSpec = tween(250),
-            shrinkTowards = alignment,
-        ) +
-            slideOutVertically(animationSpec = tween(250)) { direction * it },
+        modifier = modifier.fillMaxWidth().pointerInput(Unit) {
+            detectTapGestures(onTap = {})
+        },
+        enter = slideInVertically(animationSpec = tween(250)) { direction * it },
+        exit = slideOutVertically(animationSpec = tween(250)) { direction * it },
     ) {
         content()
     }
