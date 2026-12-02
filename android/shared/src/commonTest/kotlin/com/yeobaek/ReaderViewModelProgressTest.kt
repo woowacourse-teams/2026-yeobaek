@@ -14,12 +14,6 @@ import com.yeobaek.core.readingprogress.ReadingProgressStore
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.core.readingprogress.ReadingSpace
 import com.yeobaek.data.local.ReaderPreferences
-import com.yeobaek.data.model.MyProgressModel
-import com.yeobaek.data.model.PublicRoomBookModel
-import com.yeobaek.data.model.PublicRoomBookStatus
-import com.yeobaek.data.model.PublicRoomDetailModel
-import com.yeobaek.data.model.PublicRoomModel
-import com.yeobaek.data.repository.PublicRoomRepository
 import com.yeobaek.feature.reader.ReaderCommentTarget
 import com.yeobaek.feature.reader.ReaderLoadState
 import com.yeobaek.feature.reader.ReaderProgressPersistence
@@ -52,72 +46,6 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelProgressTest {
-    @Test
-    fun unreadGroupAndPublicReadersReceiveTheCoverAndStartBeforeTheFirstPassage() = runTest {
-        for (target in listOf(ReaderTarget.Group(2), ReaderTarget.PublicRoom(2))) {
-            withReader(
-                target = target,
-                coverImageUrl = "https://example.com/cover.png",
-                serverSequence = null,
-            ) { vm, store, _ ->
-                assertEquals("https://example.com/cover.png", vm.uiState.coverImageUrl)
-                assertTrue(vm.uiState.showCoverOnEntry)
-                assertEquals(0, vm.uiState.readingSequence)
-                assertEquals(0f, vm.uiState.readingProgress)
-                vm.onInitialPositionApplied(null)
-                vm.saveReadingProgress(ReaderSessionEnd.BACK)
-                runCurrent()
-                assertEquals(0, store.checkpointCalls)
-            }
-        }
-    }
-
-    @Test
-    fun groupAndPublicReadersResumeAtTheFirstPassageWithoutReopeningTheCover() = runTest {
-        for (target in listOf(ReaderTarget.Group(2), ReaderTarget.PublicRoom(2))) {
-            withReader(target = target, coverImageUrl = "https://example.com/cover.png") { vm, _, _ ->
-                assertEquals("https://example.com/cover.png", vm.uiState.coverImageUrl)
-                assertFalse(vm.uiState.showCoverOnEntry)
-                assertEquals(1, vm.uiState.readingSequence)
-            }
-        }
-    }
-
-    @Test
-    fun pendingLocalProgressSkipsTheCoverWhenTheServerHasNoPosition() = runTest {
-        withReader(
-            pendingSequence = 17,
-            coverImageUrl = "https://example.com/cover.png",
-            serverSequence = null,
-        ) { vm, _, _ ->
-            assertFalse(vm.uiState.showCoverOnEntry)
-            assertEquals(17, vm.uiState.readingSequence)
-        }
-    }
-
-    @Test
-    fun notificationTargetsSkipTheCoverEvenForAnUnreadBook() = runTest {
-        withReader(
-            notification = ReaderCommentTarget(1, 1),
-            coverImageUrl = "https://example.com/cover.png",
-            serverSequence = null,
-        ) { vm, _, _ ->
-            assertFalse(vm.uiState.showCoverOnEntry)
-            assertEquals(1, vm.uiState.readingSequence)
-        }
-    }
-
-    @Test
-    fun missingCoverKeepsTheOriginalGroupAndPublicEntryPositions() = runTest {
-        for (target in listOf(ReaderTarget.Group(2), ReaderTarget.PublicRoom(2))) {
-            withReader(target = target, serverSequence = null) { vm, _, _ ->
-                assertNull(vm.uiState.coverImageUrl)
-                assertFalse(vm.uiState.showCoverOnEntry)
-                assertEquals(if (target is ReaderTarget.Group) 0 else 1, vm.uiState.readingSequence)
-            }
-        }
-    }
-
     @Test
     fun snapshotReadFailureIsReportedAndReaderOpensAtServerPosition() = runTest {
         val failure = IllegalStateException("entry snapshot unavailable")
@@ -325,9 +253,6 @@ class ReaderViewModelProgressTest {
         notification: ReaderCommentTarget? = null,
         configureStore: TestProgressStore.() -> Unit = {},
         verifyInitialization: Boolean = true,
-        target: ReaderTarget = ReaderTarget.Group(2),
-        coverImageUrl: String? = null,
-        serverSequence: Int? = 1,
         block: suspend (ReaderViewModel, TestProgressStore, RecordingCrashSink) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -343,34 +268,14 @@ class ReaderViewModelProgressTest {
                 sender = { CompletableDeferred<Int>().await() },
                 scope = backgroundScope,
             )
-            val repositories = ReaderTestRepositories(coverImageUrl, serverSequence)
-            val publicRooms = object : PublicRoomRepository by UnusedPublicRoomRepository {
-                override suspend fun visitPublicRoom(publicRoomId: Long) = Unit
-                override suspend fun getPublicRoomDetail(publicRoomId: Long) = PublicRoomDetailModel(
-                    publicRoom = PublicRoomModel(
-                        publicRoomId = publicRoomId,
-                        book = PublicRoomBookModel(
-                            bookId = 11,
-                            title = "Test book",
-                            authors = listOf("Author"),
-                            coverImageUrl = coverImageUrl,
-                            passageCount = 100,
-                            status = PublicRoomBookStatus.ACTIVE,
-                        ),
-                        myProgress = serverSequence?.let { MyProgressModel("2026-12-02", it, it) },
-                    ),
-                    lastVisitedAt = null,
-                )
-                override suspend fun getPassages(publicRoomId: Long, from: Int, to: Int) =
-                    repositories.getPassages(publicRoomId, from, to)
-            }
+            val repositories = ReaderTestRepositories()
             val sink = RecordingCrashSink()
             val vm = ReaderViewModel(
                 savedStateHandle = SavedStateHandle(),
-                readerTarget = target,
+                readerTarget = ReaderTarget.Group(2),
                 bookRepository = repositories,
                 groupRepository = repositories,
-                publicRoomRepository = publicRooms,
+                publicRoomRepository = UnusedPublicRoomRepository,
                 readerRepository = repositories,
                 readerPreferences = ReaderPreferences(ReaderTestSettings()),
                 commentRepository = repositories,
@@ -378,7 +283,7 @@ class ReaderViewModelProgressTest {
                 analyticsTracker = AnalyticsTracker(NoOpAnalyticsClient, emptyMap()),
                 notifications = AppNotifications(),
                 isCommentLikeEnabled = { false },
-                progressPersistence = ReaderProgressPersistence(7, target, store, coordinator),
+                progressPersistence = ReaderProgressPersistence(7, ReaderTarget.Group(2), store, coordinator),
                 commentTarget = notification,
             )
             viewModels.put("reader", vm)

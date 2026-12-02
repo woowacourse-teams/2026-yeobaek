@@ -27,10 +27,7 @@ import com.yeobaek.data.repository.GroupRepository
 import com.yeobaek.data.repository.PublicRoomRepository
 import com.yeobaek.data.repository.ReaderRepository
 
-internal class ReaderTestRepositories(
-    private val coverImageUrl: String? = null,
-    private val serverSequence: Int? = 1,
-) : BookRepository, GroupRepository, ReaderRepository, CommentRepository {
+internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderRepository, CommentRepository {
     override suspend fun getBooks(keyword: String): List<BookModel> = error("Not used")
     override suspend fun getBook(bookId: Long): BookModel = error("Not used")
     override suspend fun getBookDetail(bookId: Long) = BookDetailModel(
@@ -39,7 +36,7 @@ internal class ReaderTestRepositories(
         chapters = listOf(ChapterModel(1, 100, 1, 1, "Chapter")),
         passageCount = 100,
         title = "Test book",
-        coverImageUrl = coverImageUrl,
+        coverImageUrl = null,
         description = null,
         pageCount = null,
     )
@@ -49,11 +46,11 @@ internal class ReaderTestRepositories(
     override suspend fun joinGroup(joinCode: String): Unit = error("Not used")
     override suspend fun exitGroup(groupId: Long): Unit = error("Not used")
     override suspend fun getGroupDetail(groupId: Long) = GroupDetailModel(
-        book = BookSummaryModel(listOf("Author"), 11, 100, "Test book", coverImageUrl),
+        book = BookSummaryModel(listOf("Author"), 11, 100, "Test book", null),
         groupId = groupId,
         joinCode = "",
         members = emptyList(),
-        myProgress = serverSequence?.let { MyProgressModel("2026-11-23", it, it) },
+        myProgress = MyProgressModel("2026-11-23", 1, 1),
         name = "Test group",
     )
 

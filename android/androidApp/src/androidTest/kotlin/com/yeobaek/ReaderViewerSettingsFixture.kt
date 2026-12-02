@@ -10,7 +10,6 @@ import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -41,12 +40,6 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
     val body = ReaderPassageText(sentences).text
     var reportedPassages = 0
         private set
-    private lateinit var replacePassagesAction: (List<PassageUiModel>) -> Unit
-
-    fun replacePassages(passages: List<PassageUiModel>) {
-        rule.runOnIdle { replacePassagesAction(passages) }
-        rule.waitForIdle()
-    }
 
     fun dragReader() {
         rule.onNode(hasScrollAction()).performTouchInput {
@@ -92,28 +85,17 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         onProgressChange: (Float) -> Unit = {},
         chapters: List<ChapterUiModel> = emptyList(),
         onVisibleCommentSentencesChange: (List<SentenceUiModel>) -> Unit = {},
-        coverImageUrl: String? = null,
-        showCoverOnEntry: Boolean = false,
-        initialReadingSequence: Int = passages.firstOrNull()?.sequence ?: 0,
-        totalPassageCount: Int = passages.lastOrNull()?.sequence ?: 0,
-        onInitialPositionApplied: (Int?) -> Unit = {},
-        onVisiblePassageChange: (PassageUiModel) -> Unit = {},
-        onLoadPrevious: () -> Unit = {},
-        onLoadNext: () -> Unit = {},
     ) {
         var ui by mutableStateOf(
             ReaderUiState(
                 title = "뷰어 테스트 책",
                 chapters = chapters,
-                coverImageUrl = coverImageUrl,
-                showCoverOnEntry = showCoverOnEntry,
                 loadState = ReaderLoadState.Success,
-                readingSequence = initialReadingSequence,
-                totalPassageCount = totalPassageCount,
+                readingSequence = passages.firstOrNull()?.sequence ?: 0,
+                totalPassageCount = passages.lastOrNull()?.sequence ?: 0,
                 passages = LoadedPassages(passages),
             ),
         )
-        replacePassagesAction = { ui = ui.copy(passages = LoadedPassages(it)) }
         val actions = ReaderActions(
             onBackClick = {},
             onSentenceClick = onSentenceClick,
@@ -129,13 +111,9 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
             onTextSettingDismiss = { ui = ui.copy(isTextSettingMenuExpanded = false) },
             onProgressChange = onProgressChange,
             onProgressChangeFinished = {},
-            onLoadPrevious = onLoadPrevious,
-            onLoadNext = onLoadNext,
-            onVisiblePassageChange = {
-                reportedPassages++
-                ui = ui.copy(readingSequence = it.sequence)
-                onVisiblePassageChange(it)
-            },
+            onLoadPrevious = {},
+            onLoadNext = {},
+            onVisiblePassageChange = { reportedPassages++ },
             onTargetPassageReached = { ui = ui.copy(mode = ReaderMode.Idle, readingSequence = it.sequence) },
             onTargetPassageNotFound = {},
             onCommentCollectionsClick = {},
@@ -146,10 +124,6 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
             onCommentSentenceReveal = { _, _ -> },
             onMoveToComment = {},
             onReturnToPreviousReadingPosition = {},
-            onInitialPositionApplied = {
-                if (it != null) ui = ui.copy(readingSequence = it)
-                onInitialPositionApplied(it)
-            },
             onVisibleCommentSentencesChange = onVisibleCommentSentencesChange,
             onReaderSettingChange = { setting, value, beforeChange ->
                 val target = ui.readerSettings.with(setting, value)
@@ -193,11 +167,6 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                 DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(windowSize), reader)
             }
         }
-        if (!coverImageUrl.isNullOrBlank() && showCoverOnEntry && passages.firstOrNull()?.sequence == 1) {
-            rule.onNodeWithContentDescription("책 표지").assertIsDisplayed()
-        } else {
-            val target = passages.firstOrNull { it.sequence == initialReadingSequence } ?: passages.first()
-            rule.onNodeWithText(ReaderPassageText(target.sentences).text).assertIsDisplayed()
-        }
+        rule.onNodeWithText(ReaderPassageText(passages.first().sentences).text).assertIsDisplayed()
     }
 }
