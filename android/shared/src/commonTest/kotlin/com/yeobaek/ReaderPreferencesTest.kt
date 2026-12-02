@@ -10,6 +10,20 @@ import kotlin.test.assertEquals
 
 class ReaderPreferencesTest {
     @Test
+    fun retiredMaruburiSelectionUsesRidibatangAndKeepsOtherSettings() {
+        val store = ReaderTestSettings().apply {
+            putString("readerFont", "maruburi")
+            putInt("readerFontSize", 24)
+            putString("readerTheme", ReaderTheme.DARK.value)
+        }
+        val preferences = ReaderPreferences(store)
+        assertEquals(
+            ReaderSettings(fontSize = 24, theme = ReaderTheme.DARK, font = ReaderFont.BuiltIn.RIDIBATANG),
+            preferences.getSettings(),
+        )
+    }
+
+    @Test
     fun fontChoiceSurvivesRecreationAndInvalidKeysKeepOtherSettings() {
         val store = ReaderTestSettings()
         val preferences = ReaderPreferences(store)

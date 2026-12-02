@@ -5,9 +5,9 @@ sealed interface ReaderFont {
 
     enum class BuiltIn(override val key: String) : ReaderFont {
         SYSTEM("system"),
-        MARUBURI("maruburi"),
         RIDIBATANG("ridibatang"),
         IROPKE_BATANG("iropke_batang"),
+        GOWUN_BATANG("gowun_batang"),
         GOWUN_DODUM("gowun_dodum"),
     }
 
@@ -23,7 +23,7 @@ sealed interface ReaderFont {
         fun fromStored(key: String?): ReaderFont {
             BuiltIn.entries.firstOrNull { it.key == key }?.let { return it }
             val id = key?.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
-            return if (id != null && id.matches(Regex("[0-9a-f]{64}"))) Added(id) else BuiltIn.MARUBURI
+            return if (id != null && id.matches(Regex("[0-9a-f]{64}"))) Added(id) else BuiltIn.RIDIBATANG
         }
     }
 }

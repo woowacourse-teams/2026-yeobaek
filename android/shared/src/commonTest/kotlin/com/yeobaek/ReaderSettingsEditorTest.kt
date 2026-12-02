@@ -20,15 +20,15 @@ class ReaderSettingsEditorTest {
         preferences.saveSetting(ReaderSetting.HORIZONTAL_MARGIN, 52)
         editor.update(ReaderSetting.FONT_SIZE, 24)
         var prepared: ReaderSettings? = null
-        editor.selectFont(ReaderFont.BuiltIn.RIDIBATANG) { prepared = it }
+        editor.selectFont(ReaderFont.BuiltIn.GOWUN_BATANG) { prepared = it }
         assertEquals(displayed, prepared)
-        assertEquals(ReaderFont.BuiltIn.RIDIBATANG, displayed.font)
+        assertEquals(ReaderFont.BuiltIn.GOWUN_BATANG, displayed.font)
         assertEquals(
             ReaderSettings(fontSize = 24, horizontalMargin = 52, theme = ReaderTheme.DARK, font = displayed.font),
             preferences.getSettings(),
         )
         editor.reset()
-        assertEquals(ReaderFont.BuiltIn.MARUBURI, preferences.getSettings().font)
+        assertEquals(ReaderFont.BuiltIn.RIDIBATANG, preferences.getSettings().font)
     }
 
     @Test

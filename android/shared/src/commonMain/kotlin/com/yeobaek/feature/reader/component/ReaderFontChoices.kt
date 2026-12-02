@@ -4,10 +4,10 @@ import android.shared.generated.resources.Res
 import android.shared.generated.resources.ic_back_arrow
 import android.shared.generated.resources.reader_font_add_file
 import android.shared.generated.resources.reader_font_added
+import android.shared.generated.resources.reader_font_gowun_batang
 import android.shared.generated.resources.reader_font_gowun_dodum
 import android.shared.generated.resources.reader_font_iropke
 import android.shared.generated.resources.reader_font_manage
-import android.shared.generated.resources.reader_font_maruburi
 import android.shared.generated.resources.reader_font_open
 import android.shared.generated.resources.reader_font_provided
 import android.shared.generated.resources.reader_font_ridibatang
@@ -62,9 +62,9 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun readerFontName(font: ReaderFont): String = when (font) {
     ReaderFont.BuiltIn.SYSTEM -> stringResource(Res.string.reader_font_system)
-    ReaderFont.BuiltIn.MARUBURI -> stringResource(Res.string.reader_font_maruburi)
     ReaderFont.BuiltIn.RIDIBATANG -> stringResource(Res.string.reader_font_ridibatang)
     ReaderFont.BuiltIn.IROPKE_BATANG -> stringResource(Res.string.reader_font_iropke)
+    ReaderFont.BuiltIn.GOWUN_BATANG -> stringResource(Res.string.reader_font_gowun_batang)
     ReaderFont.BuiltIn.GOWUN_DODUM -> stringResource(Res.string.reader_font_gowun_dodum)
     is ReaderFont.Added -> stringResource(Res.string.reader_font_title)
 }

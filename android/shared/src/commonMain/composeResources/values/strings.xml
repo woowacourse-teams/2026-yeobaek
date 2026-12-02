@@ -30,9 +30,9 @@
     <string name="reader_font_back">이전 설정으로</string>
     <string name="reader_font_system">시스템 기본</string>
     <string name="reader_font_provided">여백 제공</string>
-    <string name="reader_font_maruburi">마루부리</string>
     <string name="reader_font_ridibatang">리디바탕</string>
     <string name="reader_font_iropke">이롭게 바탕체</string>
+    <string name="reader_font_gowun_batang">고운바탕체</string>
     <string name="reader_font_gowun_dodum">고운돋움</string>
     <string name="reader_font_manage">관리</string>
     <string name="reader_font_done">완료</string>
@@ -40,7 +40,7 @@
     <string name="reader_font_manage_title">추가한 글꼴 관리</string>
     <string name="reader_font_delete">삭제</string>
     <string name="reader_font_delete_title">글꼴을 삭제할까요?</string>
-    <string name="reader_font_delete_selected">마루부리로 변경됩니다.</string>
+    <string name="reader_font_delete_selected">리디바탕으로 변경됩니다.</string>
     <string name="reader_font_delete_confirm">삭제하기</string>
     <string name="reader_font_delete_failed">삭제하지 못했어요. 다시 시도해 주세요.</string>
     <string name="reader_font_delete_description">%1$s 삭제</string>

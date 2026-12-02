@@ -144,7 +144,7 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
             },
             onReaderThemeChange = { ui = ui.copy(readerSettings = ui.readerSettings.copy(theme = it)) },
             onReaderFontFallback = { beforeChange ->
-                val target = ui.readerSettings.copy(font = ReaderFont.BuiltIn.MARUBURI)
+                val target = ui.readerSettings.copy(font = ReaderFont.BuiltIn.RIDIBATANG)
                 beforeChange(target)
                 ui = ui.copy(readerSettings = target)
             },

@@ -1,9 +1,9 @@
 package com.yeobaek.core.designsystem.theme
 
 import android.shared.generated.resources.Res
+import android.shared.generated.resources.gowunbatang_regular
 import android.shared.generated.resources.gowundodum_regular
 import android.shared.generated.resources.iropkebatang_regular
-import android.shared.generated.resources.ridibatang
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontFamily
@@ -15,9 +15,9 @@ internal val LocalReaderAddedFonts = staticCompositionLocalOf<Map<String, FontFa
 @Composable
 fun readerFontFamily(font: ReaderFont): FontFamily = when (font) {
     ReaderFont.BuiltIn.SYSTEM -> FontFamily.Default
-    ReaderFont.BuiltIn.MARUBURI -> YeobaekMaruBuri
-    ReaderFont.BuiltIn.RIDIBATANG -> FontFamily(Font(Res.font.ridibatang))
+    ReaderFont.BuiltIn.RIDIBATANG -> YeobaekRidiBatang
     ReaderFont.BuiltIn.IROPKE_BATANG -> FontFamily(Font(Res.font.iropkebatang_regular))
+    ReaderFont.BuiltIn.GOWUN_BATANG -> FontFamily(Font(Res.font.gowunbatang_regular))
     ReaderFont.BuiltIn.GOWUN_DODUM -> FontFamily(Font(Res.font.gowundodum_regular))
-    is ReaderFont.Added -> LocalReaderAddedFonts.current[font.id] ?: YeobaekMaruBuri
+    is ReaderFont.Added -> LocalReaderAddedFonts.current[font.id] ?: YeobaekRidiBatang
 }

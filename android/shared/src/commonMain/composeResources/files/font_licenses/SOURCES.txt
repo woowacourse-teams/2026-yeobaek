@@ -1,11 +1,5 @@
 Font sources (verified 2026-12-02)
 
-MaruBuri: Regular only.
-The existing file matches the official download byte for byte.
-https://hangeul.naver.com/maruproject_11
-https://hangeul.pstatic.net/hangeul_static/webfont/zips/maruburi.zip
-License: https://help.naver.com/service/30016/contents/18088?osType=PC
-
 RIDIBatang: Regular only. Existing file matches the official download byte for byte.
 https://ridicorp.com/ridibatang/
 https://ridicorp.com/wp-content/themes/ridicorp/css/font/RIDIBatang.otf
@@ -13,6 +7,12 @@ https://ridicorp.com/wp-content/themes/ridicorp/css/font/RIDIBatang.otf
 Gowun Dodum: Regular only.
 https://github.com/yangheeryu/Gowun-Dodum/tree/master/fonts/ttf
 License: https://github.com/yangheeryu/Gowun-Dodum/blob/master/OFL.txt
+
+Gowun Batang (고운바탕): Regular only, original TTF included unchanged.
+https://github.com/yangheeryu/Gowun-Batang
+Font: https://raw.githubusercontent.com/yangheeryu/Gowun-Batang/4e73f5a9a004927220354f4b68a4c720da538147/fonts/ttf/GowunBatang-Regular.ttf
+License: https://raw.githubusercontent.com/yangheeryu/Gowun-Batang/4e73f5a9a004927220354f4b68a4c720da538147/OFL.txt
+The original OFL is included unchanged as gowun-batang-OFL.txt.
 
 Iropke Batang (이롭게 바탕체): OTF, Regular weight (400).
 https://font.iropke.com/batang/
@@ -32,9 +32,8 @@ and an attributed summary and excerpts of the official page's usage conditions.
 The existing font files were not replaced; their hashes are recorded in SHA256SUMS.txt.
 
 License files:
-The Gowun Dodum OFL file is copied unchanged from the author's official repository.
-For MaruBuri and RIDIBatang fonts, the official downloads did not include
-standalone license text. Their accompanying OFL files combine the original
-font copyright metadata with the unchanged SIL OFL 1.1 text, as licensed by
-the official pages above. MaruBuri's reserved name is preserved from NAVER's
-license notice. The font binaries have not been modified.
+The Gowun Dodum and Gowun Batang OFL files are copied unchanged from their authors' official repositories.
+For RIDIBatang, the official download did not include standalone license text.
+Its accompanying OFL file combines the original font copyright metadata with
+unchanged SIL OFL 1.1 text, as licensed by the official page above.
+The font binaries have not been modified.

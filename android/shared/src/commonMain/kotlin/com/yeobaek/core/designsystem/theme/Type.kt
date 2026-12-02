@@ -1,7 +1,7 @@
 package com.yeobaek.core.designsystem.theme
 
 import android.shared.generated.resources.Res
-import android.shared.generated.resources.maruburi_regular
+import android.shared.generated.resources.ridibatang
 import android.shared.generated.resources.wantedsans_black
 import android.shared.generated.resources.wantedsans_bold
 import android.shared.generated.resources.wantedsans_extrabold
@@ -26,9 +26,9 @@ val YeobaekSerif: FontFamily
         Font(Res.font.yuhan_kimberly_bold, FontWeight.Bold),
     )
 
-val YeobaekMaruBuri: FontFamily
+val YeobaekRidiBatang: FontFamily
     @Composable get() = FontFamily(
-        Font(Res.font.maruburi_regular, FontWeight.Normal),
+        Font(Res.font.ridibatang, FontWeight.Normal),
     )
 
 private val YeobaekSans: FontFamily

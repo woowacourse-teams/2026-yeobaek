@@ -145,7 +145,7 @@ class ReaderViewModelSettingsTest {
     }
 
     @Test
-    fun fontFallbackPersistsMaruburiWithoutChangingTheOtherViewerSettings() = runTest {
+    fun fontFallbackPersistsRidibatangWithoutChangingTheOtherViewerSettings() = runTest {
         withReader { vm, preferences, analytics ->
             vm.selectReaderFont(ReaderFont.Added("a".repeat(64)))
             vm.fallbackReaderFont()

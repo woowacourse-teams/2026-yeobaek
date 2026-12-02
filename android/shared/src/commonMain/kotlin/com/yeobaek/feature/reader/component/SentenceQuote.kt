@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
+import com.yeobaek.core.designsystem.theme.YeobaekRidiBatang
 
 @Composable
 fun SentenceQuote(
@@ -41,7 +41,7 @@ fun SentenceQuote(
             text = content.allowCharacterBreaks(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = YeobaekMaruBuri,
+                fontFamily = YeobaekRidiBatang,
                 fontSize = 15.sp,
                 lineHeight = 24.sp,
             ),

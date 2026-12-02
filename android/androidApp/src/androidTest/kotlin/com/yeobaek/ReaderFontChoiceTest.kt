@@ -27,7 +27,7 @@ class ReaderFontChoiceTest {
     private val reader = ReaderViewerSettingsFixture(rule)
 
     @Test
-    fun fontSelectionKeepsTheReadCharacterAndResetRestoresMaruburi() {
+    fun fontSelectionKeepsTheReadCharacterAndResetRestoresRidibatang() {
         reader.showReader()
         val defaultFamily = reader.visibleText().layout.layoutInput.style.fontFamily
         val toolbarFamily = textLayout("뷰어 테스트 책").layoutInput.style.fontFamily
@@ -37,7 +37,7 @@ class ReaderFontChoiceTest {
         val reports = rule.runOnIdle { reader.reportedPassages }
         rule.onNodeWithContentDescription("뷰어 설정 열기").performClick()
         rule.onNodeWithContentDescription("글꼴 선택 열기").performScrollTo().performClick()
-        for (name in listOf("리디바탕", "이롭게 바탕체", "고운돋움", "시스템 기본")) {
+        for (name in listOf("이롭게 바탕체", "고운바탕체", "고운돋움", "시스템 기본")) {
             rule.onNodeWithText(name).performScrollTo().performClick().assertIsSelected()
             val text = reader.visibleText()
             text.assertAnchorAtTop(anchor)
@@ -46,7 +46,7 @@ class ReaderFontChoiceTest {
         }
         rule.onNodeWithContentDescription("이전 설정으로").performScrollTo().performClick()
         rule.onNodeWithText("초기화").performScrollTo().performClick()
-        rule.onNodeWithText("마루부리").assertIsDisplayed()
+        rule.onNodeWithText("리디바탕").assertIsDisplayed()
         rule.onNodeWithContentDescription("뷰어 설정 닫기").performScrollTo().performClick()
         assertEquals(defaultFamily, reader.visibleText().layout.layoutInput.style.fontFamily)
         reader.visibleText().assertAnchorAtTop(anchor)

@@ -5,7 +5,7 @@ data class ReaderLayout(
     val lineSpacingPercent: Int = ReaderSetting.LINE_SPACING.defaultValue,
     val paragraphSpacing: Int = ReaderSetting.PARAGRAPH_SPACING.defaultValue,
     val horizontalMargin: Int = ReaderSetting.HORIZONTAL_MARGIN.defaultValue,
-    val font: ReaderFont = ReaderFont.BuiltIn.MARUBURI,
+    val font: ReaderFont = ReaderFont.BuiltIn.RIDIBATANG,
 ) {
     internal fun hasSameTextMetrics(other: ReaderLayout): Boolean =
         fontSize == other.fontSize &&
