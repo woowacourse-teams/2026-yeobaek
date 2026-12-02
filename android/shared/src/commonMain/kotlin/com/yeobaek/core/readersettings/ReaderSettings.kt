@@ -19,6 +19,7 @@ data class ReaderSettings(
     val paragraphSpacing: Int = ReaderSetting.PARAGRAPH_SPACING.defaultValue,
     val horizontalMargin: Int = ReaderSetting.HORIZONTAL_MARGIN.defaultValue,
     val theme: ReaderTheme = ReaderTheme.DEFAULT,
+    val font: ReaderFont = ReaderFont.BuiltIn.MARUBURI,
 ) {
     operator fun get(setting: ReaderSetting): Int = when (setting) {
         ReaderSetting.FONT_SIZE -> fontSize

@@ -1,5 +1,6 @@
 package com.yeobaek
 
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.data.local.ReaderPreferences
@@ -8,6 +9,23 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ReaderPreferencesTest {
+    @Test
+    fun fontChoiceSurvivesRecreationAndInvalidKeysKeepOtherSettings() {
+        val store = ReaderTestSettings()
+        val preferences = ReaderPreferences(store)
+        val fonts = ReaderFont.BuiltIn.entries + ReaderFont.Added("a".repeat(64))
+        for (font in fonts) {
+            preferences.saveFont(font)
+            assertEquals(font, ReaderPreferences(store).getSettings().font)
+        }
+        store.putString("readerFont", "custom:../../invalid")
+        store.putInt("readerFontSize", 24)
+        assertEquals(ReaderSettings(fontSize = 24), preferences.getSettings())
+        preferences.saveFont(ReaderFont.BuiltIn.SYSTEM)
+        preferences.resetSettings()
+        assertEquals(ReaderSettings(), ReaderPreferences(store).getSettings())
+    }
+
     @Test
     fun legacyFontSizeIsRetainedWhenNewSettingsAreAbsent() {
         val store = ReaderTestSettings().apply { putInt("readerFontSize", 24) }

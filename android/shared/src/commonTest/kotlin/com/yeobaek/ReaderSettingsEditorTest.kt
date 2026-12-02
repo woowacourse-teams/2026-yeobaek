@@ -1,5 +1,6 @@
 package com.yeobaek
 
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
@@ -10,6 +11,26 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ReaderSettingsEditorTest {
+    @Test
+    fun selectingFontPreparesTheLayoutAndDoesNotOverwriteOtherReadersSettings() {
+        val preferences = ReaderPreferences(ReaderTestSettings())
+        var displayed = ReaderSettings()
+        val editor = ReaderSettingsEditor(preferences, { displayed }, { displayed = it })
+        preferences.saveTheme(ReaderTheme.DARK)
+        preferences.saveSetting(ReaderSetting.HORIZONTAL_MARGIN, 52)
+        editor.update(ReaderSetting.FONT_SIZE, 24)
+        var prepared: ReaderSettings? = null
+        editor.selectFont(ReaderFont.BuiltIn.RIDIBATANG) { prepared = it }
+        assertEquals(displayed, prepared)
+        assertEquals(ReaderFont.BuiltIn.RIDIBATANG, displayed.font)
+        assertEquals(
+            ReaderSettings(fontSize = 24, horizontalMargin = 52, theme = ReaderTheme.DARK, font = displayed.font),
+            preferences.getSettings(),
+        )
+        editor.reset()
+        assertEquals(ReaderFont.BuiltIn.MARUBURI, preferences.getSettings().font)
+    }
+
     @Test
     fun staleReaderSavesOnlyItsEditedFieldsAndDoesNotRewriteThemOnLaterFlushes() {
         val store = ReaderTestSettings()

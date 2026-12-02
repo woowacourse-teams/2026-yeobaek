@@ -1,10 +1,12 @@
 package com.yeobaek.core.analytics
 
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSettings
 
 enum class ReaderSettingsChangeTrigger(val value: String) {
     ADJUSTMENT("adjustment_finished"),
     THEME("theme_selected"),
+    FONT("font_selected"),
     RESET("reset"),
     DISMISS("dismiss"),
     BACKGROUND("background"),
@@ -16,6 +18,12 @@ fun ReaderSettings.analyticsProperties(): Map<String, Any> = mapOf(
     "line_spacing_percent" to lineSpacingPercent,
     "paragraph_spacing" to paragraphSpacing,
     "horizontal_margin" to horizontalMargin,
+    "reader_font" to font.key,
+    "reader_font_source" to when (font) {
+        ReaderFont.BuiltIn.SYSTEM -> "system"
+        is ReaderFont.BuiltIn -> "provided"
+        is ReaderFont.Added -> "custom"
+    },
 )
 
 data class ReaderSettingsChanged(
