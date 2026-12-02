@@ -1,6 +1,7 @@
 package com.yeobaek.feature.reader
 
 import com.yeobaek.core.readersettings.ReaderFont
+import com.yeobaek.core.readersettings.ReaderFontSelectionOrigin
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
@@ -28,11 +29,16 @@ class ReaderSettingsEditor(
         persist()
     }
 
-    fun selectFont(font: ReaderFont, beforeChange: (ReaderSettings) -> Unit = {}) {
+    fun selectFont(
+        font: ReaderFont,
+        origin: ReaderFontSelectionOrigin = ReaderFontSelectionOrigin.USER,
+        beforeChange: (ReaderSettings) -> Unit = {
+        },
+    ) {
         val target = current().copy(font = font)
         if (target != current()) beforeChange(target)
         onChange(target)
-        preferences.saveFont(font)
+        preferences.saveFont(font, origin)
         persist()
     }
 

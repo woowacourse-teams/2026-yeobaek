@@ -44,10 +44,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -58,6 +63,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.yeobaek.core.analytics.CommentCollectionAction
 import com.yeobaek.core.analytics.CommentPanelAction
 import com.yeobaek.core.analytics.CommentPresentation
@@ -87,6 +95,7 @@ import com.yeobaek.feature.reader.component.ReaderProgressBar
 import com.yeobaek.feature.reader.component.ReaderReturnButton
 import com.yeobaek.feature.reader.component.ReaderSettingsDialog
 import com.yeobaek.feature.reader.component.ReaderSettingsDialogActions
+import com.yeobaek.feature.reader.component.ReaderSettingsDialogState
 import com.yeobaek.feature.reader.component.ReaderTableOfContents
 import com.yeobaek.feature.reader.component.ReaderTopBar
 import com.yeobaek.feature.reader.model.ChapterUiModel
@@ -94,6 +103,8 @@ import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 import com.yeobaek.core.designsystem.theme.ReaderTheme as ReaderAppearanceTheme
 
@@ -112,7 +123,25 @@ fun ReaderScreen(
     progressSaveError: String? = null,
     readingSessionId: String? = null,
     fontLibrary: ReaderFontLibrary = rememberReaderFontLibrary(),
+    telemetry: ReaderTelemetry? = null,
+    settingsDialogState: ReaderSettingsDialogState? = null,
 ) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val foreground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    val device = readerDevice()
+    val landscape = isLandscape()
+    val onTelemetryTick by rememberUpdatedState(actions.onTelemetryTick)
+    LaunchedEffect(lifecycle, telemetry) {
+        if (telemetry != null) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    onTelemetryTick()
+                    delay(1_000)
+                }
+            }
+        }
+    }
     val fonts by fontLibrary.state.collectAsState()
     val selectedFont = uiState.readerSettings.font
     var displayedFamily by remember(selectedFont, fontLibrary) { mutableStateOf<FontFamily?>(null) }
@@ -171,12 +200,21 @@ fun ReaderScreen(
         PlatformBackHandler(
             onBack = {
                 when {
-                    uiState.isTextSettingMenuExpanded -> actions.onTextSettingDismiss()
+                    uiState.isTextSettingMenuExpanded -> {
+                        telemetry?.settingsCloseReason = "reader_back"
+                        actions.onTextSettingDismiss()
+                    }
+
                     commentSheet?.deletingCommentId != null -> commentSheetActions.onDeleteCancel()
+
                     modalThread != null -> commentSheetActions.onDismiss()
+
                     uiState.isCommentCollectionsVisible -> actions.onCommentCollectionsDismiss()
+
                     uiState.isTableOfContentsVisible -> actions.onTableOfContentsDismiss()
+
                     showCommentPanel && panelThread != null -> commentSheetActions.onDismiss()
+
                     else -> actions.onBackClick()
                 }
             },
@@ -193,7 +231,52 @@ fun ReaderScreen(
         }
         LaunchedEffect(fontLibrary, selectedFont) {
             if (selectedFont is ReaderFont.Added && fontLibrary.familyOrNull(selectedFont) == null) {
+                telemetry?.fallbackReason = "missing_or_unloadable"
                 actions.onReaderFontFallback(::prepareLayoutChange)
+            }
+        }
+        val layoutReady = readerListState.hasPositionedInitialPassage && readerListState.layoutRestoreRequest == null
+        SideEffect {
+            telemetry?.surface(
+                ReaderSurface(
+                    dataState = when (uiState.loadState) {
+                        ReaderLoadState.Loading -> "loading"
+                        ReaderLoadState.Success -> "success"
+                        is ReaderLoadState.Failed -> "failed"
+                    },
+                    fontReady = fontReady, layoutReady = layoutReady,
+                    hasContents = uiState.totalPassageCount > 0,
+                    settingsVisible = uiState.isTextSettingMenuExpanded,
+                    contentsOverlay = isReaderOverlayVisible || progressSaveError != null,
+                    modalCommentsVisible = modalThread != null,
+                    panelVisible = showCommentPanel, barsVisible = areBarsVisible,
+                    orientation = if (landscape) "landscape" else "portrait",
+                    platform = device.platform, deviceType = device.type,
+                ),
+            )
+        }
+        val contentsUnobstructed = !uiState.isTextSettingMenuExpanded &&
+            !isReaderOverlayVisible &&
+            modalThread == null &&
+            progressSaveError == null
+        LaunchedEffect(
+            telemetry,
+            readingSessionId,
+            telemetry?.rendering?.pendingId,
+            uiState.readerSettings,
+            readerLoadState,
+            foreground,
+            contentsUnobstructed,
+            telemetry?.externalUiVisible,
+        ) {
+            if (telemetry != null && foreground && readerLoadState == ReaderLoadState.Success) {
+                snapshotFlow {
+                    readerListState.hasPositionedInitialPassage &&
+                        readerListState.layoutRestoreRequest == null &&
+                        readerListState.hasVisibleText(uiState.passages, uiState.layout)
+                }.first { it }
+                withFrameNanos { }
+                telemetry.rendered(uiState.readerSettings, readerListState.layoutRestoreOutcome)
             }
         }
         val commentPanelListState = rememberLazyListState()
@@ -218,13 +301,18 @@ fun ReaderScreen(
             ReaderSettingsDialog(
                 settings = uiState.readerSettings,
                 fontLibrary = fontLibrary,
+                telemetry = telemetry,
+                dialogState = settingsDialogState,
                 actions = ReaderSettingsDialogActions(
                     onSettingChange = { setting, value ->
                         actions.onReaderSettingChange(setting, value, ::prepareLayoutChange)
                     },
                     onThemeChange = actions.onReaderThemeChange,
                     onFontChange = { font -> actions.onReaderFontChange(font, ::prepareLayoutChange) },
-                    onSelectedFontRemoved = { actions.onReaderFontFallback(::prepareLayoutChange) },
+                    onSelectedFontRemoved = {
+                        telemetry?.fallbackReason = "deleted_current_font"
+                        actions.onReaderFontFallback(::prepareLayoutChange)
+                    },
                     onReset = {
                         prepareLayoutChange(ReaderSettings())
                         actions.onReaderSettingsReset()
@@ -268,7 +356,16 @@ fun ReaderScreen(
                                 end = uiState.layout.horizontalMargin.dp,
                                 bottom = bottomBarHeight + if (showReopenButton) 32.dp else 0.dp,
                             ),
-                            onBlankSpaceClick = { areBarsVisible = !areBarsVisible },
+                            onBlankSpaceClick = { trigger, region ->
+                                telemetry?.barsToggled(!areBarsVisible, trigger, region)
+                                areBarsVisible = !areBarsVisible
+                            },
+                            titleExposureEnabled =
+                                foreground && contentsUnobstructed && telemetry?.externalUiVisible != true,
+                            exposureTopInset = if (areBarsVisible) topBarHeightPx else 0,
+                            exposureBottomInset = if (areBarsVisible) bottomBarHeightPx else 0,
+                            exposureSessionId = readingSessionId,
+                            onChapterTitleShown = { telemetry?.chapterTitleShown(it) },
                             toggleBarsLabel = stringResource(
                                 if (areBarsVisible) Res.string.reader_bars_hide else Res.string.reader_bars_show,
                             ),
@@ -532,6 +629,7 @@ class ReaderActions(
     val onReaderFontFallback: ((ReaderSettings) -> Unit) -> Unit = {},
     val onReaderSettingsReset: () -> Unit = {},
     val onReaderSettingFinished: () -> Unit = {},
+    val onTelemetryTick: () -> Unit = {},
 )
 
 @Composable
@@ -593,12 +691,18 @@ private fun ReaderContent(
     layout: ReaderLayout,
     readerListState: ReaderListState,
     contentPadding: PaddingValues,
-    onBlankSpaceClick: () -> Unit,
+    onBlankSpaceClick: (String, String) -> Unit,
+    titleExposureEnabled: Boolean,
+    exposureTopInset: Int,
+    exposureBottomInset: Int,
+    exposureSessionId: String?,
+    onChapterTitleShown: (ChapterUiModel) -> Unit,
     toggleBarsLabel: String,
     onSentenceClick: (SentenceUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnBlankSpaceClick by rememberUpdatedState(onBlankSpaceClick)
+    var viewport by remember { mutableStateOf(Rect.Zero) }
     val chaptersByStartPassage = remember(chapters) { chapters.associateBy { it.startPassageSequence } }
     fun chapterFor(passage: PassageUiModel): ChapterUiModel? = chaptersByStartPassage[passage.sequence]
         ?.takeIf { it.chapterId == passage.chapterId && it.title.isNotBlank() }
@@ -607,12 +711,25 @@ private fun ReaderContent(
         modifier = modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTapGestures(onTap = { currentOnBlankSpaceClick() })
+                detectTapGestures(onTap = { offset ->
+                    val margin = layout.horizontalMargin.dp.toPx()
+                    val region = when {
+                        offset.x < margin -> "left_margin"
+                        offset.x > size.width - margin -> "right_margin"
+                        else -> "body_blank"
+                    }
+                    currentOnBlankSpaceClick("blank_tap", region)
+                })
+            }
+            .onGloballyPositioned {
+                val bounds = it.boundsInRoot()
+                viewport =
+                    Rect(bounds.left, bounds.top + exposureTopInset, bounds.right, bounds.bottom - exposureBottomInset)
             }
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction(toggleBarsLabel) {
-                        onBlankSpaceClick()
+                        onBlankSpaceClick("accessibility", "unknown")
                         true
                     },
                 )
@@ -635,7 +752,14 @@ private fun ReaderContent(
             }
             Column(modifier = Modifier.padding(bottom = bottomSpacing)) {
                 if (chapter != null) {
-                    ReaderChapterTitle(title = chapter.title, layout = layout)
+                    ReaderChapterTitle(
+                        title = chapter.title,
+                        layout = layout,
+                        viewport = viewport,
+                        exposureEnabled = titleExposureEnabled,
+                        exposureSessionId = exposureSessionId,
+                        onShown = { onChapterTitleShown(chapter) },
+                    )
                 }
                 PassageItem(
                     passage = passage,

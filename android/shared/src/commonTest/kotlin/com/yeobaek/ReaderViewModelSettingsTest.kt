@@ -160,6 +160,58 @@ class ReaderViewModelSettingsTest {
         }
     }
 
+    @Test
+    fun settingsFlowSurvivesBackgroundAndNewEventsKeepTheirOwnSessionIdentity() = runTest {
+        withReader { vm, _, analytics ->
+            vm.toggleTextSettingMenu()
+            vm.readerTelemetry.settings.pageShown("font_list")
+            val settingsId = analytics.single("text_setting_opened")["settings_session_id"]
+            val firstSession = analytics.single("reader_loaded")["reading_session_id"]
+            vm.onScreenStopped()
+            assertTrue(vm.uiState.isTextSettingMenuExpanded)
+            vm.onScreenStarted()
+            vm.readerTelemetry.settings.pageShown("font_list")
+            vm.dismissTextSettingMenu()
+            val loaded = analytics.events.filter { it.first == "reader_loaded" }
+            assertEquals(2, loaded.size)
+            val nextSession = loaded.last().second["reading_session_id"]
+            assertTrue(firstSession != nextSession)
+            assertEquals(settingsId, analytics.single("text_setting_closed")["settings_session_id"])
+            assertEquals(nextSession, analytics.single("text_setting_closed")["reading_session_id"])
+            assertEquals(1, analytics.events.count { it.first == "reader_settings_page_viewed" })
+        }
+    }
+
+    @Test
+    fun fontApplyResultKeepsTheChangeAndSettingsSessionAfterClosingTheDialog() = runTest {
+        withReader { vm, _, analytics ->
+            vm.toggleTextSettingMenu()
+            vm.selectReaderFont(ReaderFont.BuiltIn.RIDIBATANG)
+            val change = analytics.single("reader_settings_changed")
+            vm.dismissTextSettingMenu()
+            vm.readerTelemetry.rendered(vm.uiState.readerSettings, "preserved")
+            val applied = analytics.single("reader_settings_apply_result")
+            assertEquals(change["settings_change_id"], applied["settings_change_id"])
+            assertEquals(change["settings_session_id"], applied["settings_session_id"])
+            assertEquals("preserved", applied["position_restore_result"])
+            assertEquals("ridibatang", applied["target_reader_font"])
+            assertEquals("user", change["font_selection_origin"])
+        }
+    }
+
+    @Test
+    fun repeatedResetRecordsIntentWithoutDuplicatingTheActualChange() = runTest {
+        withReader { vm, _, analytics ->
+            vm.toggleTextSettingMenu()
+            vm.resetReaderSettings()
+            vm.resetReaderSettings()
+            val reset = analytics.events.filter { it.first == "reader_settings_reset_clicked" }
+            assertEquals(listOf(false, true), reset.map { it.second["was_already_default"] })
+            assertEquals(1, analytics.events.count { it.first == "reader_settings_changed" })
+            assertEquals("reset", analytics.single("reader_settings_changed")["font_selection_origin"])
+        }
+    }
+
     private fun TestScope.withReader(block: (ReaderViewModel, ReaderPreferences, Events) -> Unit) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModels = ViewModelStore()

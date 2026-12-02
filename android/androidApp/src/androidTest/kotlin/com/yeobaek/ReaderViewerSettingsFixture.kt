@@ -33,6 +33,9 @@ import com.yeobaek.feature.reader.ReaderMode
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.ReaderScreen
 import com.yeobaek.feature.reader.ReaderUiState
+import com.yeobaek.feature.reader.ReaderTelemetry
+import com.yeobaek.core.analytics.ReaderDetailEvent
+import com.yeobaek.core.readersettings.layout
 import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
@@ -96,6 +99,7 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         initialSettings: ReaderSettings = ReaderSettings(),
         fontLibrary: ReaderFontLibrary? = null,
         fontPickerFactory: ReaderFontPickerFactory? = null,
+        onReaderEvent: ((ReaderDetailEvent) -> Unit)? = null,
     ) {
         var ui by mutableStateOf(
             ReaderUiState(
@@ -108,6 +112,17 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                 passages = LoadedPassages(passages),
             ),
         )
+        val telemetry = onReaderEvent?.let { ReaderTelemetry({ ui.readerSettings }, it) }
+        telemetry?.foreground(true)
+        telemetry?.startSession("test-reading-session")
+        var committedSettings = ui.readerSettings
+        fun commitSettings() {
+            val target = ui.readerSettings
+            if (target != committedSettings) {
+                telemetry?.settingsChanged(committedSettings, target, committedSettings.layout != target.layout)
+                committedSettings = target
+            }
+        }
         val actions = ReaderActions(
             onBackClick = {},
             onSentenceClick = onSentenceClick,
@@ -119,8 +134,8 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                     mode = ReaderMode.MovingTo(chapter.startPassageSequence, isTargetLoaded = true),
                 )
             },
-            onTextSettingClick = { ui = ui.copy(isTextSettingMenuExpanded = true) },
-            onTextSettingDismiss = { ui = ui.copy(isTextSettingMenuExpanded = false) },
+            onTextSettingClick = { telemetry?.settings?.open(); ui = ui.copy(isTextSettingMenuExpanded = true) },
+            onTextSettingDismiss = { commitSettings(); telemetry?.settings?.close("dismiss"); ui = ui.copy(isTextSettingMenuExpanded = false) },
             onProgressChange = onProgressChange,
             onProgressChangeFinished = {},
             onLoadPrevious = {},
@@ -142,18 +157,22 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                 beforeChange(target)
                 ui = ui.copy(readerSettings = target)
             },
-            onReaderThemeChange = { ui = ui.copy(readerSettings = ui.readerSettings.copy(theme = it)) },
+            onReaderThemeChange = { ui = ui.copy(readerSettings = ui.readerSettings.copy(theme = it)); commitSettings() },
             onReaderFontFallback = { beforeChange ->
                 val target = ui.readerSettings.copy(font = ReaderFont.Default)
                 beforeChange(target)
                 ui = ui.copy(readerSettings = target)
+                commitSettings()
             },
             onReaderFontChange = { font, beforeChange ->
                 val target = ui.readerSettings.copy(font = font)
                 beforeChange(target)
                 ui = ui.copy(readerSettings = target)
+                commitSettings()
             },
-            onReaderSettingsReset = { ui = ui.copy(readerSettings = ReaderSettings()) },
+            onReaderSettingsReset = { telemetry?.settings?.resetClicked(); ui = ui.copy(readerSettings = ReaderSettings()); commitSettings() },
+            onReaderSettingFinished = ::commitSettings,
+            onTelemetryTick = { telemetry?.tick(emptyMap()) },
         )
         val comments = CommentSheetActions(
             onDismiss = {},
@@ -181,6 +200,8 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                         commentSheetActions = comments,
                         isCommentLikeEnabled = false,
                         fontLibrary = fontLibrary ?: rememberReaderFontLibrary(),
+                        telemetry = telemetry,
+                        readingSessionId = if (telemetry != null) "test-reading-session" else null,
                     )
                 }
             }

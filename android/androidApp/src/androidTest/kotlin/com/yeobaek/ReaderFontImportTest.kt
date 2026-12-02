@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.russhwolf.settings.SharedPreferencesSettings
+import com.yeobaek.core.analytics.ReaderDetailAction
+import com.yeobaek.core.analytics.ReaderDetailEvent
 import com.yeobaek.core.readerfonts.AndroidReaderFontFiles
 import com.yeobaek.core.readerfonts.PickedReaderFont
 import com.yeobaek.core.readerfonts.ReaderFontLibrary
@@ -109,7 +111,8 @@ class ReaderFontImportTest {
         try {
             resolver.openOutputStream(uri)!!.use { it.write(file.bytes) }
             val library = library()
-            reader.showReader(fontLibrary = library)
+            val events = mutableListOf<ReaderDetailEvent>()
+            reader.showReader(fontLibrary = library, onReaderEvent = events::add)
             openFonts()
             click("파일 추가")
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -127,6 +130,14 @@ class ReaderFontImportTest {
             rule.onNodeWithText(name).assertIsDisplayed()
             click("추가하고 사용하기")
             rule.waitUntil(10_000) { library.state.value.fonts.size == 1 }
+            rule.waitUntil(10_000) { events.any { it.action == ReaderDetailAction.FONT_IMPORT_RESULT } }
+            val opened = events.filter { it.action == ReaderDetailAction.FILE_PICKER_OPENED }
+            val closed = events.filter { it.action == ReaderDetailAction.FILE_PICKER_CLOSED }
+            assertEquals(listOf("cancelled", "selected"), closed.map { it.properties["result"] })
+            assertEquals(opened.map { it.properties["operation_id"] }, closed.map { it.properties["operation_id"] })
+            assertEquals(1, events.mapNotNull { it.properties["settings_session_id"] }.distinct().size)
+            assertEquals(1, events.count { it.action == ReaderDetailAction.SETTINGS_PAGE_VIEWED && it.properties["page"] == "font_list" })
+            assertTrue(events.none { it.properties.toString().contains(name) })
         } finally { resolver.delete(uri, null, null) }
     }
 

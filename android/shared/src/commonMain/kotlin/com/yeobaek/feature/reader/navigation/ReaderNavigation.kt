@@ -25,6 +25,7 @@ import com.yeobaek.feature.reader.ReaderProgressPersistence
 import com.yeobaek.feature.reader.ReaderScreen
 import com.yeobaek.feature.reader.ReaderTarget
 import com.yeobaek.feature.reader.ReaderViewModel
+import com.yeobaek.feature.reader.rememberReaderConfigurationChangeCheck
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -145,11 +146,12 @@ private fun ReaderRoute(
             trackedScreen
         },
     )
+    val isChangingConfiguration = rememberReaderConfigurationChangeCheck()
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         readerViewModel.onScreenStarted()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        readerViewModel.onScreenStopped()
+        if (!isChangingConfiguration()) readerViewModel.onScreenStopped()
     }
     val commentSheet = readerViewModel.commentSheet
     val actions = remember(readerViewModel, onBackClick) {
@@ -170,6 +172,7 @@ private fun ReaderRoute(
             onReaderFontFallback = readerViewModel::fallbackReaderFont,
             onReaderSettingsReset = readerViewModel::resetReaderSettings,
             onReaderSettingFinished = readerViewModel::persistReaderSettings,
+            onTelemetryTick = readerViewModel::tickTelemetry,
             onProgressChange = readerViewModel::selectProgress,
             onProgressChangeFinished = readerViewModel::moveToSelectedProgress,
             onLoadPrevious = readerViewModel::loadPreviousPassages,
@@ -237,5 +240,7 @@ private fun ReaderRoute(
         panelLikeError = readerViewModel.panelLikeError,
         progressSaveError = readerViewModel.progressSaveError,
         readingSessionId = readerViewModel.commentAnalytics.activeReadingSessionId,
+        telemetry = readerViewModel.readerTelemetry,
+        settingsDialogState = readerViewModel.settingsDialogState,
     )
 }

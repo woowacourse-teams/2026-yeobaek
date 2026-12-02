@@ -31,6 +31,19 @@ class ReaderSettingsTrackerTest {
     }
 
     @Test
+    fun switchingCustomFontsRemainsAFontChangeWhenNoIdentityResolverIsProvided() {
+        val event = ReaderSettingsChanged(
+            ReaderSettings(font = ReaderFont.Added("a".repeat(64))),
+            ReaderSettings(font = ReaderFont.Added("b".repeat(64))),
+            ReaderSettingsChangeTrigger.FONT,
+            null,
+            null,
+        )
+        assertEquals(listOf("reader_font"), event.properties["changed_fields"])
+        assertEquals("custom", event.properties["reader_font"])
+    }
+
+    @Test
     fun repeatedCommitEmitsOneChangeWithSessionIdentityAndPreviousValues() {
         val events = mutableListOf<AnalyticsEvent>()
         val tracker = ReaderSettingsTracker(ReaderSettings(), events::add)

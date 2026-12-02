@@ -10,14 +10,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-actual fun rememberPlatformReaderFontPicker(onResult: (ReaderFontPickResult) -> Unit): () -> Unit {
+actual fun rememberPlatformReaderFontPicker(
+    onResult: (ReaderFontPickResult) -> Unit,
+    operationScope: CoroutineScope?,
+): () -> Unit {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val compositionScope = rememberCoroutineScope()
+    val scope = operationScope ?: compositionScope
     val callback by rememberUpdatedState(onResult)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) {

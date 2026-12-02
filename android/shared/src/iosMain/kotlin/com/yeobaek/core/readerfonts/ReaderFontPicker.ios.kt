@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.uikit.LocalUIViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
@@ -26,9 +27,13 @@ import platform.darwin.NSObject
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun rememberPlatformReaderFontPicker(onResult: (ReaderFontPickResult) -> Unit): () -> Unit {
+actual fun rememberPlatformReaderFontPicker(
+    onResult: (ReaderFontPickResult) -> Unit,
+    operationScope: CoroutineScope?,
+): () -> Unit {
     val controller = LocalUIViewController.current
-    val scope = rememberCoroutineScope()
+    val compositionScope = rememberCoroutineScope()
+    val scope = operationScope ?: compositionScope
     val callback by rememberUpdatedState(onResult)
     val delegate = remember {
         object : NSObject(), UIDocumentPickerDelegateProtocol {

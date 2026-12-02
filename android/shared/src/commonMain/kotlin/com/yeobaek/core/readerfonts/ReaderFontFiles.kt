@@ -3,6 +3,7 @@ package com.yeobaek.core.readerfonts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.CoroutineScope
 
 const val MAX_READER_FONT_BYTES = 20 * 1024 * 1024
 
@@ -31,13 +32,19 @@ interface ReaderFontFiles {
 expect fun rememberReaderFontLibrary(): ReaderFontLibrary
 
 @Composable
-expect fun rememberPlatformReaderFontPicker(onResult: (ReaderFontPickResult) -> Unit): () -> Unit
+expect fun rememberPlatformReaderFontPicker(
+    onResult: (ReaderFontPickResult) -> Unit,
+    operationScope: CoroutineScope? = null,
+): () -> Unit
 
 typealias ReaderFontPickerFactory = @Composable ((ReaderFontPickResult) -> Unit) -> (() -> Unit)
 val LocalReaderFontPickerFactory = staticCompositionLocalOf<ReaderFontPickerFactory?> { null }
 
 @Composable
-fun rememberReaderFontPicker(onResult: (ReaderFontPickResult) -> Unit): () -> Unit {
+fun rememberReaderFontPicker(
+    operationScope: CoroutineScope? = null,
+    onResult: (ReaderFontPickResult) -> Unit,
+): () -> Unit {
     val factory = LocalReaderFontPickerFactory.current
-    return if (factory == null) rememberPlatformReaderFontPicker(onResult) else factory(onResult)
+    return if (factory == null) rememberPlatformReaderFontPicker(onResult, operationScope) else factory(onResult)
 }
