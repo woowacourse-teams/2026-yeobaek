@@ -26,7 +26,7 @@ internal fun ReaderChapterTitle(
         text = title,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 48.dp, bottom = 32.dp)
+            .padding(vertical = 40.dp)
             .semantics { heading() },
         style = MaterialTheme.typography.titleLarge.copy(
             fontFamily = YeobaekMaruBuri,

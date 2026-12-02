@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
@@ -67,6 +68,12 @@ class ReaderChapterPresentationTest {
             )
         }
         rule.onNodeWithText("제1장").assertDoesNotExist()
+        assertChapterAndParagraphSpacing(paragraphSpacing = 32f)
+        rule.onNodeWithContentDescription("뷰어 설정 열기").performClick()
+        rule.onNodeWithContentDescription("문단 간격").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { change -> assertTrue(change(64f)) }
+        rule.onNodeWithContentDescription("뷰어 설정 닫기").performScrollTo().performClick()
+        assertChapterAndParagraphSpacing(paragraphSpacing = 64f)
         captureScreen("chapter-titles")
     }
 
@@ -184,6 +191,16 @@ class ReaderChapterPresentationTest {
         }
         rule.waitForIdle()
         rule.runOnIdle { assertTrue(12L in reportedSentences) }
+    }
+
+    private fun assertChapterAndParagraphSpacing(paragraphSpacing: Float) {
+        val firstBody = rule.onNodeWithText(bodyText(first)).getUnclippedBoundsInRoot()
+        val previousBody = rule.onNodeWithText(bodyText(middle)).getUnclippedBoundsInRoot()
+        val heading = rule.onNodeWithText(secondChapter.title).getUnclippedBoundsInRoot()
+        val nextBody = rule.onNodeWithText(bodyText(last)).getUnclippedBoundsInRoot()
+        assertEquals(40f, (heading.top - previousBody.bottom).value, 1f)
+        assertEquals(40f, (nextBody.top - heading.bottom).value, 1f)
+        assertEquals(paragraphSpacing, (previousBody.top - firstBody.bottom).value, 1f)
     }
 
     private fun changeTypography() {

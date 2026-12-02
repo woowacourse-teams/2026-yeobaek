@@ -4,7 +4,6 @@ import android.shared.generated.resources.Res
 import android.shared.generated.resources.reader_bars_hide
 import android.shared.generated.resources.reader_bars_show
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -511,6 +510,8 @@ private fun ReaderContent(
 ) {
     val currentOnBlankSpaceClick by rememberUpdatedState(onBlankSpaceClick)
     val chaptersByStartPassage = remember(chapters) { chapters.associateBy { it.startPassageSequence } }
+    fun chapterFor(passage: PassageUiModel): ChapterUiModel? = chaptersByStartPassage[passage.sequence]
+        ?.takeIf { it.chapterId == passage.chapterId && it.title.isNotBlank() }
     LazyColumn(
         state = readerListState.listState,
         modifier = modifier
@@ -527,18 +528,22 @@ private fun ReaderContent(
                 )
             },
         contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(layout.paragraphSpacing.dp),
     ) {
-        items(
+        itemsIndexed(
             items = passages,
-            key = { passage -> passage.passageId },
-        ) { passage ->
+            key = { _, passage -> passage.passageId },
+        ) { index, passage ->
             DisposableEffect(readerListState, passage.passageId) {
                 onDispose { readerListState.removeTextLayout(passage.passageId) }
             }
-            val chapter = chaptersByStartPassage[passage.sequence]
-                ?.takeIf { it.chapterId == passage.chapterId && it.title.isNotBlank() }
-            Column {
+            val chapter = chapterFor(passage)
+            val nextChapter = passages.getOrNull(index + 1)?.let { chapterFor(it) }
+            val bottomSpacing = if (index < passages.lastIndex && nextChapter == null) {
+                layout.paragraphSpacing.dp
+            } else {
+                0.dp
+            }
+            Column(modifier = Modifier.padding(bottom = bottomSpacing)) {
                 if (chapter != null) {
                     ReaderChapterTitle(title = chapter.title, layout = layout)
                 }
