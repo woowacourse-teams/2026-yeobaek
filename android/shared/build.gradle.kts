@@ -73,6 +73,7 @@ kotlin {
 
     sourceSets {
         androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
             api(project.dependencies.platform(libs.firebase.bom))
             implementation(libs.firebase.android.config)
             // compose tooling

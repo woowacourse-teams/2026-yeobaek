@@ -1,6 +1,7 @@
 package com.yeobaek
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.core.readerfonts.ReaderFontLibrary
+import com.yeobaek.core.readerfonts.ReaderFontPickerFactory
+import com.yeobaek.core.readerfonts.LocalReaderFontPickerFactory
+import com.yeobaek.core.readerfonts.rememberReaderFontLibrary
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.ReaderActions
@@ -87,10 +93,14 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         onProgressChange: (Float) -> Unit = {},
         chapters: List<ChapterUiModel> = emptyList(),
         onVisibleCommentSentencesChange: (List<SentenceUiModel>) -> Unit = {},
+        initialSettings: ReaderSettings = ReaderSettings(),
+        fontLibrary: ReaderFontLibrary? = null,
+        fontPickerFactory: ReaderFontPickerFactory? = null,
     ) {
         var ui by mutableStateOf(
             ReaderUiState(
                 title = "뷰어 테스트 책",
+                readerSettings = initialSettings,
                 chapters = chapters,
                 loadState = ReaderLoadState.Success,
                 readingSequence = passages.firstOrNull()?.sequence ?: 0,
@@ -133,6 +143,11 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                 ui = ui.copy(readerSettings = target)
             },
             onReaderThemeChange = { ui = ui.copy(readerSettings = ui.readerSettings.copy(theme = it)) },
+            onReaderFontFallback = { beforeChange ->
+                val target = ui.readerSettings.copy(font = ReaderFont.BuiltIn.MARUBURI)
+                beforeChange(target)
+                ui = ui.copy(readerSettings = target)
+            },
             onReaderFontChange = { font, beforeChange ->
                 val target = ui.readerSettings.copy(font = font)
                 beforeChange(target)
@@ -157,14 +172,17 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
             onLikeErrorConsumed = {},
         )
         val reader: @Composable () -> Unit = {
-            YeobaekTheme {
-                ReaderScreen(
-                    uiState = ui,
-                    actions = actions,
-                    commentSheet = null,
-                    commentSheetActions = comments,
-                    isCommentLikeEnabled = false,
-                )
+            CompositionLocalProvider(LocalReaderFontPickerFactory provides fontPickerFactory) {
+                YeobaekTheme {
+                    ReaderScreen(
+                        uiState = ui,
+                        actions = actions,
+                        commentSheet = null,
+                        commentSheetActions = comments,
+                        isCommentLikeEnabled = false,
+                        fontLibrary = fontLibrary ?: rememberReaderFontLibrary(),
+                    )
+                }
             }
         }
         rule.setContent {

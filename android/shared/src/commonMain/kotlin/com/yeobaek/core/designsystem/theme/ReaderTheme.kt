@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import com.yeobaek.core.platform.ReaderSystemBars
 import com.yeobaek.core.readersettings.ReaderTheme as ReaderThemeOption
 
@@ -107,6 +108,7 @@ internal fun ReaderThemeOption.colorScheme(): ColorScheme =
 @Composable
 fun ReaderTheme(
     theme: ReaderThemeOption,
+    addedFonts: Map<String, FontFamily> = emptyMap(),
     content: @Composable () -> Unit,
 ) {
     val dark = theme == ReaderThemeOption.DARK
@@ -115,6 +117,7 @@ fun ReaderTheme(
     CompositionLocalProvider(
         LocalReaderColors provides if (dark) darkReaderColors else lightReaderColors,
         LocalContentColor provides scheme.onBackground,
+        LocalReaderAddedFonts provides addedFonts,
     ) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

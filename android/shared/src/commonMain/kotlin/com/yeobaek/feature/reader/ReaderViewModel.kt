@@ -969,6 +969,11 @@ class ReaderViewModel(
         commitReaderSettings(ReaderSettingsChangeTrigger.FONT)
     }
 
+    fun fallbackReaderFont(beforeChange: (ReaderSettings) -> Unit = {}) {
+        viewerSettings.selectFont(ReaderFont.BuiltIn.MARUBURI, beforeChange)
+        commitReaderSettings(ReaderSettingsChangeTrigger.FONT_FALLBACK)
+    }
+
     fun resetReaderSettings() {
         viewerSettings.reset()
         commitReaderSettings(ReaderSettingsChangeTrigger.RESET)

@@ -167,6 +167,7 @@ private fun ReaderRoute(
             onReaderSettingChange = readerViewModel::updateReaderSetting,
             onReaderThemeChange = readerViewModel::selectReaderTheme,
             onReaderFontChange = readerViewModel::selectReaderFont,
+            onReaderFontFallback = readerViewModel::fallbackReaderFont,
             onReaderSettingsReset = readerViewModel::resetReaderSettings,
             onReaderSettingFinished = readerViewModel::persistReaderSettings,
             onProgressChange = readerViewModel::selectProgress,

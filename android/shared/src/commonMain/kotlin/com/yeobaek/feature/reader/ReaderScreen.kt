@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -64,6 +65,8 @@ import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.common.isLandscape
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
+import com.yeobaek.core.readerfonts.ReaderFontLibrary
+import com.yeobaek.core.readerfonts.rememberReaderFontLibrary
 import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.core.readersettings.ReaderSetting
@@ -106,8 +109,14 @@ fun ReaderScreen(
     panelLikeError: String? = null,
     progressSaveError: String? = null,
     readingSessionId: String? = null,
+    fontLibrary: ReaderFontLibrary = rememberReaderFontLibrary(),
 ) {
-    ReaderAppearanceTheme(uiState.readerSettings.theme) {
+    val fonts by fontLibrary.state.collectAsState()
+    val selectedFont = uiState.readerSettings.font
+    val fontReady = selectedFont !is ReaderFont.Added || fonts.families.containsKey(selectedFont.id)
+    val readerLoadState = if (fontReady) uiState.loadState else ReaderLoadState.Loading
+    LaunchedEffect(fontLibrary) { fontLibrary.initialize() }
+    ReaderAppearanceTheme(uiState.readerSettings.theme, addedFonts = fonts.families) {
         if (progressSaveError != null) {
             AlertDialog(
                 onDismissRequest = actions.onProgressSaveErrorDismiss,
@@ -129,7 +138,7 @@ fun ReaderScreen(
         val topBarHeight = with(density) { topBarHeightPx.toDp() }
         val bottomBarHeight = with(density) { bottomBarHeightPx.toDp() }
         var isCommentPanelCollapsed by rememberSaveable { mutableStateOf(false) }
-        val canShowCommentPanel = isLandscape() && uiState.loadState == ReaderLoadState.Success
+        val canShowCommentPanel = isLandscape() && readerLoadState == ReaderLoadState.Success
         val showCommentPanel = canShowCommentPanel && !isCommentPanelCollapsed
         val visibleThread = commentSheet?.takeUnless { it.isPanelDeleteOnly }
         val panelThread = visibleThread?.takeIf {
@@ -163,9 +172,19 @@ fun ReaderScreen(
         )
 
         val readerListState = rememberReaderListState(
-            uiState = uiState,
+            uiState = if (fontReady) uiState else uiState.copy(loadState = ReaderLoadState.Loading),
             actions = actions,
         )
+        fun prepareLayoutChange(target: ReaderSettings) {
+            if (target.layout != uiState.layout || readerListState.layoutRestoreRequest != null) {
+                readerListState.savePositionBeforeLayoutChange(uiState.passages, uiState.layout, target.layout)
+            }
+        }
+        LaunchedEffect(fontLibrary, selectedFont) {
+            if (selectedFont is ReaderFont.Added && fontLibrary.familyOrNull(selectedFont) == null) {
+                actions.onReaderFontFallback(::prepareLayoutChange)
+            }
+        }
         val commentPanelListState = rememberLazyListState()
         val visibleCommentedSentences = if (showCommentPanel) {
             rememberVisibleCommentedSentences(readerListState, uiState)
@@ -185,13 +204,9 @@ fun ReaderScreen(
             DisposableEffect(readerListState) {
                 onDispose { readerListState.finishSettingsSession() }
             }
-            fun prepareLayoutChange(target: ReaderSettings) {
-                if (target.layout != uiState.layout || readerListState.layoutRestoreRequest != null) {
-                    readerListState.savePositionBeforeLayoutChange(uiState.passages, uiState.layout, target.layout)
-                }
-            }
             ReaderSettingsDialog(
                 settings = uiState.readerSettings,
+                fontLibrary = fontLibrary,
                 actions = ReaderSettingsDialogActions(
                     onSettingChange = { setting, value ->
                         actions.onReaderSettingChange(setting, value, ::prepareLayoutChange)
@@ -214,7 +229,7 @@ fun ReaderScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .clipToBounds(),
         ) {
-            when (val loadState = uiState.loadState) {
+            when (val loadState = readerLoadState) {
                 ReaderLoadState.Loading -> ReaderLoading(
                     modifier = Modifier.padding(top = topBarHeight, bottom = bottomBarHeight),
                 )
@@ -337,7 +352,7 @@ fun ReaderScreen(
                     windowInsets = WindowInsets(0, 0, 0, 0),
                 )
             }
-            if (uiState.loadState == ReaderLoadState.Success) {
+            if (readerLoadState == ReaderLoadState.Success) {
                 ReaderBar(
                     visible = areBarsVisible,
                     isTopBar = false,
@@ -498,6 +513,7 @@ class ReaderActions(
     val onReaderSettingChange: (ReaderSetting, Int, (ReaderSettings) -> Unit) -> Unit = { _, _, _ -> },
     val onReaderThemeChange: (ReaderTheme) -> Unit = {},
     val onReaderFontChange: (ReaderFont, (ReaderSettings) -> Unit) -> Unit = { _, _ -> },
+    val onReaderFontFallback: ((ReaderSettings) -> Unit) -> Unit = {},
     val onReaderSettingsReset: () -> Unit = {},
     val onReaderSettingFinished: () -> Unit = {},
 )

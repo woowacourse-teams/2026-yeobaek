@@ -7,6 +7,7 @@ enum class ReaderSettingsChangeTrigger(val value: String) {
     ADJUSTMENT("adjustment_finished"),
     THEME("theme_selected"),
     FONT("font_selected"),
+    FONT_FALLBACK("font_fallback"),
     RESET("reset"),
     DISMISS("dismiss"),
     BACKGROUND("background"),
