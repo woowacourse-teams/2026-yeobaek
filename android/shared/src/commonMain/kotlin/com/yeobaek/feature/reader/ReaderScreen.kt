@@ -4,6 +4,7 @@ import android.shared.generated.resources.Res
 import android.shared.generated.resources.reader_bars_hide
 import android.shared.generated.resources.reader_bars_show
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -116,6 +117,11 @@ fun ReaderScreen(
             )
         }
         var areBarsVisible by rememberSaveable { mutableStateOf(true) }
+        val commentPanelBarVisibility by animateFloatAsState(
+            targetValue = if (areBarsVisible) 1f else 0f,
+            animationSpec = tween(250),
+            label = "CommentPanelBarVisibility",
+        )
         val density = LocalDensity.current
         var topBarHeightPx by rememberSaveable { mutableIntStateOf(0) }
         var bottomBarHeightPx by rememberSaveable { mutableIntStateOf(0) }
@@ -289,7 +295,10 @@ fun ReaderScreen(
                                 },
                                 onContentsShown = actions.onPanelContentsShown,
                                 modifier = Modifier.width(panelWidth).fillMaxHeight()
-                                    .padding(top = topBarHeight, bottom = bottomBarHeight),
+                                    .padding(
+                                        top = topBarHeight * commentPanelBarVisibility,
+                                        bottom = bottomBarHeight * commentPanelBarVisibility,
+                                    ),
                             )
                         }
                     }
