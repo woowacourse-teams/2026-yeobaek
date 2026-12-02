@@ -22,6 +22,9 @@
     <string name="reader_text_settings_open">뷰어 설정 열기</string>
     <string name="reader_bars_hide">상하단바 숨기기</string>
     <string name="reader_bars_show">상하단바 표시</string>
+    <string name="reader_cover_image">책 표지</string>
+    <string name="reader_cover_loading">표지 불러오는 중</string>
+    <string name="reader_cover_loading_failed">표지 불러오기 실패</string>
     <string name="reader_settings_title">뷰어 설정</string>
     <string name="reader_settings_close">뷰어 설정 닫기</string>
     <string name="reader_settings_reset">초기화</string>

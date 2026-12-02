@@ -309,17 +309,23 @@ class ReaderViewModel(
                     )
                 }
 
+                val resumedPassageSequence = restoredLocalProgress?.passageSequence
+                    ?: readerDetail.myProgress?.lastReadPassageSequence
+                val showCoverOnEntry = !readerDetail.coverImageUrl.isNullOrBlank() &&
+                    initialCommentTarget == null &&
+                    (resumedPassageSequence ?: 0) <= 0
                 val initialReadingSequence = when (readerTarget) {
                     is ReaderTarget.Group -> 0
-                    is ReaderTarget.PublicRoom -> FIRST_PASSAGE_SEQUENCE.takeIf { passageCount > 0 } ?: 0
+
+                    is ReaderTarget.PublicRoom -> FIRST_PASSAGE_SEQUENCE.takeIf {
+                        passageCount > 0 && !showCoverOnEntry
+                    } ?: 0
                 }
                 if (initialCommentTarget != null) {
                     require(initialCommentTarget.passageSequence in FIRST_PASSAGE_SEQUENCE..passageCount)
                 }
                 val readingSequence = (
-                    initialCommentTarget?.passageSequence ?: restoredLocalProgress?.passageSequence
-                        ?: readerDetail.myProgress?.lastReadPassageSequence
-                        ?: initialReadingSequence
+                    initialCommentTarget?.passageSequence ?: resumedPassageSequence ?: initialReadingSequence
                     )
                     .coerceIn(
                         minimumValue = 0,
@@ -347,6 +353,7 @@ class ReaderViewModel(
                     title = readerDetail.title,
                     author = readerDetail.authors.joinToString(", "),
                     coverImageUrl = readerDetail.coverImageUrl,
+                    showCoverOnEntry = showCoverOnEntry,
                     chapters = chapters,
                     passages = loadedPassages,
                     readingSequence = readingSequence,
