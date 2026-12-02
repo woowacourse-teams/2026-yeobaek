@@ -14,7 +14,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -243,6 +245,7 @@ fun ReaderSettingsDialog(
                 val customName = fonts.fonts.firstOrNull { it.choice == settings.font }?.name
                 val name = customName ?: readerFontName(settings.font)
                 ReaderFontEntry(settings.font, name) { page = ReaderSettingsPage.FONTS }
+                Spacer(Modifier.height(12.dp))
                 ReaderSetting.entries.forEach { setting ->
                     ReaderSettingSlider(
                         setting = setting,

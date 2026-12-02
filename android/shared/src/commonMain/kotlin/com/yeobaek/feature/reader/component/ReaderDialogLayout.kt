@@ -76,7 +76,7 @@ internal fun ReaderFontDialogHeader(title: String, onBack: () -> Unit, onClose: 
             Icon(
                 painterResource(Res.drawable.ic_back_arrow),
                 stringResource(Res.string.reader_font_back),
-                Modifier.size(24.dp),
+                Modifier.size(16.dp),
             )
         }
         Text(
