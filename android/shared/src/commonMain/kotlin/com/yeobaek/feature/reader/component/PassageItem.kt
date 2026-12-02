@@ -22,10 +22,12 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.LocalReaderColors
 import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
@@ -52,6 +54,7 @@ fun PassageItem(
         fontFamily = YeobaekMaruBuri,
         fontSize = layout.fontSize.sp,
         lineHeight = (layout.fontSize * layout.lineSpacingPercent / 100f).sp,
+        textIndent = TextIndent(firstLine = 1.em, restLine = 0.em),
     )
     val readerText = remember(passage.sentences) { ReaderPassageText(passage.sentences) }
     val (passageText, underlineTextRanges) = remember(readerText, readerColors.highlight) {
@@ -138,14 +141,10 @@ private fun DrawScope.drawCommentUnderlines(
 
             if (underlineStart >= underlineEnd) continue
 
-            val startX = if (underlineStart == lineStart) {
-                layoutResult.getLineLeft(lineIndex)
-            } else {
-                layoutResult.getHorizontalPosition(
-                    offset = underlineStart,
-                    usePrimaryDirection = true,
-                )
-            }
+            val startX = layoutResult.getHorizontalPosition(
+                offset = underlineStart,
+                usePrimaryDirection = true,
+            )
             val endX = if (underlineEnd == lineEnd) {
                 layoutResult.getLineRight(lineIndex)
             } else {

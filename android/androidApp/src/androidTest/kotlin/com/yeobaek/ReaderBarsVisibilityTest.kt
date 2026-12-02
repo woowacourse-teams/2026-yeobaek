@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,10 +22,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -96,6 +99,37 @@ class ReaderBarsVisibilityTest {
         assertBarsVisible(false)
 
         rule.runOnIdle { assertEquals(listOf(1L, 2L, 1L, 2L), clickedSentences) }
+    }
+
+    @Test
+    fun paragraphIndentTogglesBarsWithoutOpeningTheFirstSentence() {
+        showShortPassages()
+        val text = rule.onNodeWithText(ReaderPassageText(first.sentences).text)
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+            assertTrue(action(layouts))
+        }
+        val firstCharacter = layouts.single().getBoundingBox(0)
+        assertTrue(firstCharacter.left > 0f)
+        val textOrigin = text.fetchSemanticsNode().positionInRoot -
+            rule.onRoot().fetchSemanticsNode().positionInRoot
+        val pixels = rule.onRoot().captureToImage().toPixelMap()
+        val underlineOffset = with(rule.density) { 6.dp.toPx() }
+        val underlineY = (textOrigin.y + layouts.single().getLineBaseline(0) + underlineOffset).roundToInt()
+        val gapX = (textOrigin.x + firstCharacter.left / 2f).roundToInt()
+        val characterX = (textOrigin.x + firstCharacter.center.x).roundToInt()
+        assertEquals(pixels[gapX, textOrigin.y.roundToInt()], pixels[gapX, underlineY])
+        assertTrue(pixels[characterX, underlineY] != pixels[gapX, underlineY])
+        repeat(2) {
+            text.performTouchInput {
+                click(Offset(firstCharacter.left / 2f, firstCharacter.center.y))
+            }
+            assertBarsVisible(it == 1)
+        }
+        rule.runOnIdle { assertTrue(clickedSentences.isEmpty()) }
+        tapSentence(first)
+        rule.runOnIdle { assertEquals(listOf(1L), clickedSentences) }
+        captureReader("paragraph-indent")
     }
 
     @Test
