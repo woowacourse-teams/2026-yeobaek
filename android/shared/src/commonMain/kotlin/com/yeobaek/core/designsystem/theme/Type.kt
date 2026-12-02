@@ -50,7 +50,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Bold,
             fontSize = 28.sp,
             lineHeight = 38.sp,
-            letterSpacing = (-1.1).sp,
         ),
 
         // 섹션 제목
@@ -60,7 +59,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Bold,
             fontSize = 20.sp,
             lineHeight = 28.sp,
-            letterSpacing = (-0.7).sp,
         ),
 
         // 카드·다이얼로그 제목
@@ -70,7 +68,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Bold,
             fontSize = 22.sp,
             lineHeight = 28.sp,
-            letterSpacing = (-0.9).sp,
         ),
 
         // 작은 제목
@@ -80,7 +77,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp,
             lineHeight = 25.sp,
-            letterSpacing = (-0.5).sp,
         ),
 
         // 주요 본문
@@ -90,7 +86,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Normal,
             fontSize = 17.sp,
             lineHeight = 32.sp,
-            letterSpacing = (-0.4).sp,
         ),
 
         // 일반 본문
@@ -100,7 +95,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Normal,
             fontSize = 14.sp,
             lineHeight = 24.sp,
-            letterSpacing = 0.sp,
         ),
 
         // 부가 설명
@@ -110,7 +104,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Normal,
             fontSize = 11.sp,
             lineHeight = 17.sp,
-            letterSpacing = 0.sp,
         ),
 
         // 버튼 텍스트
@@ -120,7 +113,6 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
             lineHeight = 20.sp,
-            letterSpacing = 0.sp,
         ),
 
         // 칩·탭·라벨
@@ -130,6 +122,5 @@ val YeobaekTypography: Typography
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
             lineHeight = 16.sp,
-            letterSpacing = 0.4.sp,
         ),
     )

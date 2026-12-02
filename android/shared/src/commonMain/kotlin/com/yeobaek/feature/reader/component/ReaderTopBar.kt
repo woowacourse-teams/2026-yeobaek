@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import org.jetbrains.compose.resources.painterResource
@@ -60,7 +59,6 @@ fun ReaderTopBar(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontFamily = YeobaekMaruBuri,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.sp,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

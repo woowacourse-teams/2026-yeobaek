@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.yeobaek.core.analytics.AnalyticsEvent
@@ -279,7 +278,6 @@ private fun AppTitle(
                 text = title,
                 style = MaterialTheme.typography.headlineLarge.copy(
                     fontFamily = YeobaekSerif,
-                    letterSpacing = 1.sp,
                 ),
             )
         },

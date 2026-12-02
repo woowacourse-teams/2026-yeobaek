@@ -52,7 +52,6 @@ fun PassageItem(
         fontFamily = YeobaekMaruBuri,
         fontSize = layout.fontSize.sp,
         lineHeight = (layout.fontSize * layout.lineSpacingPercent / 100f).sp,
-        letterSpacing = 1.sp,
     )
     val readerText = remember(passage.sentences) { ReaderPassageText(passage.sentences) }
     val (passageText, underlineTextRanges) = remember(readerText, readerColors.highlight) {

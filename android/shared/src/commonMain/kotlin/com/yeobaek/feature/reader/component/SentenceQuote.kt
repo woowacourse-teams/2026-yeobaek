@@ -43,7 +43,6 @@ fun SentenceQuote(
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = YeobaekMaruBuri,
                 fontSize = 15.sp,
-                letterSpacing = 0.5.sp,
                 lineHeight = 24.sp,
             ),
         )

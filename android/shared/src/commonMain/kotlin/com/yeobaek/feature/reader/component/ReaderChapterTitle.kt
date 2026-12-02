@@ -33,7 +33,6 @@ internal fun ReaderChapterTitle(
             fontWeight = FontWeight.Medium,
             fontSize = fontSize.sp,
             lineHeight = (fontSize * 1.6f).sp,
-            letterSpacing = 1.sp,
         ),
         textAlign = TextAlign.Center,
     )

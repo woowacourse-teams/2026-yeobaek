@@ -25,7 +25,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import kotlin.math.roundToInt
 
@@ -100,7 +99,6 @@ fun ReaderProgressBar(
                 modifier = Modifier.padding(start = 4.dp),
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Normal,
-                    letterSpacing = 0.4.sp,
                 ),
                 color = MaterialTheme.colorScheme.tertiary,
                 textAlign = TextAlign.End,
