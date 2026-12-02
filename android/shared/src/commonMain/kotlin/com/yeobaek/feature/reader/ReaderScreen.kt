@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.yeobaek.core.analytics.CommentCollectionAction
@@ -65,7 +64,6 @@ import com.yeobaek.feature.reader.component.CommentBottomSheet
 import com.yeobaek.feature.reader.component.CommentCollectionContents
 import com.yeobaek.feature.reader.component.DeleteCommentDialog
 import com.yeobaek.feature.reader.component.PassageItem
-import com.yeobaek.feature.reader.component.ReaderBookCover
 import com.yeobaek.feature.reader.component.ReaderChapterTitle
 import com.yeobaek.feature.reader.component.ReaderCommentPanel
 import com.yeobaek.feature.reader.component.ReaderCommentPanelReopenButton
@@ -227,14 +225,11 @@ fun ReaderScreen(
                         modifier = Modifier.fillMaxSize().padding(innerPadding),
                     ) {
                         val panelWidth = minOf(maxWidth / 3, 352.dp)
-                        val coverHeight = maxHeight
                         val showReopenButton = canShowCommentPanel && isCommentPanelCollapsed
                         Row(modifier = Modifier.fillMaxSize()) {
                             ReaderContent(
                                 passages = uiState.passages.items,
                                 chapters = uiState.chapters,
-                                coverImageUrl = uiState.coverImageUrl?.takeIf { uiState.hasCoverItem },
-                                coverHeight = coverHeight,
                                 layout = uiState.layout,
                                 readerListState = readerListState,
                                 contentPadding = PaddingValues(
@@ -506,8 +501,6 @@ private fun Modifier.readerBarVisibility(isVisible: Boolean): Modifier = layout 
 private fun ReaderContent(
     passages: List<PassageUiModel>,
     chapters: List<ChapterUiModel>,
-    coverImageUrl: String?,
-    coverHeight: Dp,
     layout: ReaderLayout,
     readerListState: ReaderListState,
     contentPadding: PaddingValues,
@@ -518,7 +511,6 @@ private fun ReaderContent(
 ) {
     val currentOnBlankSpaceClick by rememberUpdatedState(onBlankSpaceClick)
     val chaptersByStartPassage = remember(chapters) { chapters.associateBy { it.startPassageSequence } }
-    val coverPadding = contentPadding.calculateTopPadding() + contentPadding.calculateBottomPadding()
     LazyColumn(
         state = readerListState.listState,
         modifier = modifier
@@ -537,14 +529,6 @@ private fun ReaderContent(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(layout.paragraphSpacing.dp),
     ) {
-        if (coverImageUrl != null) {
-            item(key = READER_COVER_ITEM_KEY) {
-                ReaderBookCover(
-                    imageUrl = coverImageUrl,
-                    height = (coverHeight - coverPadding).coerceAtLeast(0.dp),
-                )
-            }
-        }
         items(
             items = passages,
             key = { passage -> passage.passageId },

@@ -12,7 +12,6 @@ data class ReaderUiState(
     val title: String = "",
     val author: String = "",
     val coverImageUrl: String? = null,
-    val showCoverOnEntry: Boolean = false,
     val chapters: List<ChapterUiModel> = emptyList(),
     val passages: LoadedPassages = LoadedPassages(),
     val readingSequence: Int = 0,

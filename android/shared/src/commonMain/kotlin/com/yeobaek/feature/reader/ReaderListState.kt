@@ -110,7 +110,9 @@ class ReaderListState(
     ): Sequence<VisiblePassageText> = sequence {
         val viewport = listState.layoutInfo
         for (item in viewport.visibleItemsInfo) {
-            val passage = passages.findByItemKey(item.key) ?: continue
+            val passage = passages.getOrNull(item.index)?.takeIf { it.passageId == item.key }
+                ?: passages.findByItemKey(item.key)
+                ?: continue
             val cached = textLayoutFor(passage, layout) ?: continue
             val range = cached.result.visibleTextRange(
                 viewportStart = viewport.viewportStartOffset - item.offset - cached.textTop,
@@ -203,7 +205,6 @@ fun rememberReaderListState(
     )
     LoadPassagesNearEdgesEffect(
         state = readerListState,
-        uiState = uiState,
         onLoadPrevious = actions.onLoadPrevious,
         onLoadNext = actions.onLoadNext,
     )
@@ -222,15 +223,11 @@ private fun ScrollToInitialPassageEffect(
         uiState.passages,
         uiState.readingSequence,
         uiState.loadState,
-        uiState.hasCoverItem,
-        uiState.showCoverOnEntry,
     ) {
         if (!state.hasPositionedInitialPassage && uiState.loadState == ReaderLoadState.Success) {
             val readingPassageIndex = uiState.passages.indexOfSequence(uiState.readingSequence)
-            if (uiState.hasCoverItem && uiState.showCoverOnEntry) {
-                state.listState.scrollToItem(0)
-            } else if (readingPassageIndex >= 0) {
-                state.listState.scrollToItem(uiState.itemIndexForPassage(readingPassageIndex))
+            if (readingPassageIndex >= 0) {
+                state.listState.scrollToItem(readingPassageIndex)
             }
             withFrameNanos { }
             val target = uiState.passages.getOrNull(readingPassageIndex)
@@ -262,7 +259,6 @@ private fun ScrollToTargetPassageEffect(
     LaunchedEffect(
         loadedTargetSequence,
         uiState.passages,
-        uiState.hasCoverItem,
     ) {
         val targetSequence = loadedTargetSequence ?: return@LaunchedEffect
         val targetIndex = uiState.passages.indexOfSequence(targetSequence)
@@ -271,7 +267,7 @@ private fun ScrollToTargetPassageEffect(
             return@LaunchedEffect
         }
 
-        state.listState.scrollToItem(uiState.itemIndexForPassage(targetIndex))
+        state.listState.scrollToItem(targetIndex)
         uiState.passages.getOrNull(targetIndex)?.let(currentOnTargetPassageReached)
     }
 }
@@ -299,20 +295,19 @@ private fun RestorePositionAfterLayoutChangeEffect(
 
             if (state.layoutRestoreRequest != request) return@LaunchedEffect
             // Remeasure list padding and paragraph gaps even when the text layout can be reused.
-            state.listState.scrollToItem(currentUiState.itemIndexForPassage(passageIndex))
+            state.listState.scrollToItem(passageIndex)
             val lineTop = snapshotFlow {
                 currentUiState.passages.findByPassageId(targetPassageId)?.let { state.lineTopFor(it, request) }
             }.filterNotNull().first()
             if (state.layoutRestoreRequest != request) return@LaunchedEffect
             val index = currentUiState.passages.indexOfPassageId(targetPassageId)
             if (index < 0) return@LaunchedEffect
-            val itemIndex = currentUiState.itemIndexForPassage(index)
-            val scrollOffset = if (itemIndex == 0 && lineTop == 0f) {
+            val scrollOffset = if (index == 0 && lineTop == 0f) {
                 0
             } else {
                 (lineTop - state.listState.layoutInfo.viewportStartOffset).roundToInt()
             }
-            state.listState.scrollToItem(itemIndex, scrollOffset)
+            state.listState.scrollToItem(index, scrollOffset)
         } finally {
             state.finishLayoutRestore(request)
         }
@@ -368,12 +363,11 @@ private fun readingPassage(
     uiState: ReaderUiState,
 ): PassageUiModel? {
     val layoutInfo = listState.layoutInfo
-    val firstVisiblePassage = layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { item ->
+    val firstVisibleItem = layoutInfo.visibleItemsInfo.firstOrNull()
+    val firstVisiblePassage = firstVisibleItem?.let { item ->
         uiState.passages.findByItemKey(item.key)
     }
-    val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull { item ->
-        uiState.passages.findByItemKey(item.key) != null
-    }
+    val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull()
     val lastVisiblePassage = lastVisibleItem?.let { item ->
         uiState.passages.findByItemKey(item.key)
     }
@@ -391,26 +385,21 @@ private fun readingPassage(
 @Composable
 private fun LoadPassagesNearEdgesEffect(
     state: ReaderListState,
-    uiState: ReaderUiState,
     onLoadPrevious: () -> Unit,
     onLoadNext: () -> Unit,
 ) {
-    val currentUiState by rememberUpdatedState(uiState)
     val currentOnLoadPrevious by rememberUpdatedState(onLoadPrevious)
     val currentOnLoadNext by rememberUpdatedState(onLoadNext)
 
     LaunchedEffect(state.listState) {
         snapshotFlow {
-            val passages = currentUiState.passages
-            val visiblePassageIndices = state.listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
-                (item.key as? Long)?.let(passages::indexOfPassageId)?.takeIf { it >= 0 }
-            }
-            if (!state.hasPositionedInitialPassage || visiblePassageIndices.isEmpty()) {
+            val visibleItems = state.listState.layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) {
                 false to false
             } else {
-                val lastPassageIndex = passages.items.lastIndex
-                val isNearStart = visiblePassageIndices.first() <= PAGINATION_THRESHOLD
-                val isNearEnd = visiblePassageIndices.last() >= lastPassageIndex - PAGINATION_THRESHOLD
+                val lastItemIndex = state.listState.layoutInfo.totalItemsCount - 1
+                val isNearStart = visibleItems.first().index <= PAGINATION_THRESHOLD
+                val isNearEnd = visibleItems.last().index >= lastItemIndex - PAGINATION_THRESHOLD
                 isNearStart to isNearEnd
             }
         }.distinctUntilChanged().collect { (isNearStart, isNearEnd) ->
