@@ -3,17 +3,26 @@ package com.yeobaek.feature.reader
 import android.shared.generated.resources.Res
 import android.shared.generated.resources.reader_bars_hide
 import android.shared.generated.resources.reader_bars_show
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -188,25 +197,33 @@ fun ReaderScreen(
         Box(modifier = modifier.fillMaxSize()) {
             Scaffold(
                 topBar = {
-                    ReaderTopBar(
-                        title = uiState.title,
-                        author = uiState.author,
-                        isNewComment = uiState.isNewComment,
-                        onBackClick = actions.onBackClick,
-                        onTableOfContentsClick = actions.onTableOfContentsClick,
-                        onTextSettingClick = actions.onTextSettingClick,
-                        onCommentCollectionsClick = actions.onCommentCollectionsClick,
-                        modifier = Modifier.zIndex(1f).readerBarVisibility(areBarsVisible),
-                    )
+                    Box(Modifier.fillMaxWidth().windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
+                        ReaderBar(visible = areBarsVisible, isTopBar = true) {
+                            ReaderTopBar(
+                                title = uiState.title,
+                                author = uiState.author,
+                                isNewComment = uiState.isNewComment,
+                                onBackClick = actions.onBackClick,
+                                onTableOfContentsClick = actions.onTableOfContentsClick,
+                                onTextSettingClick = actions.onTextSettingClick,
+                                onCommentCollectionsClick = actions.onCommentCollectionsClick,
+                                modifier = Modifier.zIndex(1f),
+                                windowInsets = WindowInsets(0, 0, 0, 0),
+                            )
+                        }
+                    }
                 },
                 bottomBar = {
-                    if (uiState.loadState == ReaderLoadState.Success) {
-                        ReaderProgressBar(
-                            progress = uiState.displayProgress,
-                            onProgressChange = actions.onProgressChange,
-                            onProgressChangeFinished = actions.onProgressChangeFinished,
-                            modifier = Modifier.navigationBarsPadding().readerBarVisibility(areBarsVisible),
-                        )
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                        if (uiState.loadState == ReaderLoadState.Success) {
+                            ReaderBar(visible = areBarsVisible, isTopBar = false) {
+                                ReaderProgressBar(
+                                    progress = uiState.displayProgress,
+                                    onProgressChange = actions.onProgressChange,
+                                    onProgressChangeFinished = actions.onProgressChangeFinished,
+                                )
+                            }
+                        }
                     }
                 },
             ) { innerPadding ->
@@ -488,11 +505,28 @@ private fun ReaderLoadError(
     }
 }
 
-private fun Modifier.readerBarVisibility(isVisible: Boolean): Modifier = layout { measurable, constraints ->
-    val bar = measurable.measure(constraints)
-    // 바의 높이를 유지해 표시 전환 시 읽던 본문이 움직이지 않게 한다.
-    layout(bar.width, bar.height) {
-        if (isVisible) bar.placeRelative(0, 0)
+@Composable
+private fun ReaderBar(
+    visible: Boolean,
+    isTopBar: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val alignment = if (isTopBar) Alignment.Top else Alignment.Bottom
+    val direction = if (isTopBar) -1 else 1
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(
+            animationSpec = tween(250),
+            expandFrom = alignment,
+        ) +
+            slideInVertically(animationSpec = tween(250)) { direction * it },
+        exit = shrinkVertically(
+            animationSpec = tween(250),
+            shrinkTowards = alignment,
+        ) +
+            slideOutVertically(animationSpec = tween(250)) { direction * it },
+    ) {
+        content()
     }
 }
 

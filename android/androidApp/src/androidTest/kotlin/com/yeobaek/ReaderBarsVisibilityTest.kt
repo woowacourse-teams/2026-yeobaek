@@ -1,13 +1,17 @@
 package com.yeobaek
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +21,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.platform.app.InstrumentationRegistry
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
@@ -37,7 +42,7 @@ class ReaderBarsVisibilityTest {
     private val second = PassageUiModel(2, 2, 1, listOf(SentenceUiModel(2, 1, "밑줄이 없는 문장.", 0)))
 
     @Test
-    fun sideMarginsToggleBothBarsWithoutMovingTheText() {
+    fun sideMarginsToggleBothBarsWithoutChangingTheReadingAnchor() {
         reader.showReader(onSentenceClick = { clickedSentences += it.sentenceId })
         reader.dragReader()
         val before = reader.visibleText()
@@ -60,16 +65,19 @@ class ReaderBarsVisibilityTest {
     @Test
     fun paragraphGapTogglesBothBarsWithoutOpeningASentence() {
         showShortPassages()
-        val firstBounds = rule.onNodeWithText(ReaderPassageText(first.sentences).text)
-            .fetchSemanticsNode().boundsInRoot
-        val secondBounds = rule.onNodeWithText(ReaderPassageText(second.sentences).text)
-            .fetchSemanticsNode().boundsInRoot
-        val gap = Offset(firstBounds.center.x, (firstBounds.bottom + secondBounds.top) / 2f)
-        assertTrue(secondBounds.top > firstBounds.bottom)
+        fun tapParagraphGap() {
+            val firstBounds = rule.onNodeWithText(ReaderPassageText(first.sentences).text)
+                .fetchSemanticsNode().boundsInRoot
+            val secondBounds = rule.onNodeWithText(ReaderPassageText(second.sentences).text)
+                .fetchSemanticsNode().boundsInRoot
+            val gap = Offset(firstBounds.center.x, (firstBounds.bottom + secondBounds.top) / 2f)
+            assertTrue(secondBounds.top > firstBounds.bottom)
+            rule.onRoot().performTouchInput { click(gap) }
+        }
 
-        rule.onRoot().performTouchInput { click(gap) }
+        tapParagraphGap()
         assertBarsVisible(false)
-        rule.onRoot().performTouchInput { click(gap) }
+        tapParagraphGap()
         assertBarsVisible(true)
         rule.runOnIdle { assertTrue(clickedSentences.isEmpty()) }
     }
@@ -118,7 +126,7 @@ class ReaderBarsVisibilityTest {
     }
 
     @Test
-    fun hiddenBarsDoNotReceiveTouches() {
+    fun vacatedBarAreasBelongToTheReaderAndHiddenControlsDoNotReceiveTouches() {
         showShortPassages()
         val settingsButton = rule.onNodeWithContentDescription("뷰어 설정 열기")
             .fetchSemanticsNode().boundsInRoot.center
@@ -128,13 +136,14 @@ class ReaderBarsVisibilityTest {
         tapMargin()
         assertBarsVisible(false)
 
-        rule.onRoot().performTouchInput { click(settingsButton) }
-        rule.onRoot().performTouchInput { swipe(sliderStart, sliderEnd, durationMillis = 250L) }
-        rule.onNodeWithText("뷰어 설정").assertDoesNotExist()
-        assertBarsVisible(false)
+        rule.onRoot().performTouchInput { click(sliderBounds.center) }
+        assertBarsVisible(true)
         rule.runOnIdle { assertTrue(progressChanges.isEmpty()) }
 
         tapMargin()
+        assertBarsVisible(false)
+        rule.onRoot().performTouchInput { click(settingsButton) }
+        rule.onNodeWithText("뷰어 설정").assertDoesNotExist()
         assertBarsVisible(true)
         rule.onRoot().performTouchInput { swipe(sliderStart, sliderEnd, durationMillis = 250L) }
         rule.runOnIdle { assertTrue(progressChanges.isNotEmpty()) }
@@ -151,12 +160,91 @@ class ReaderBarsVisibilityTest {
         assertBarsVisible(true)
     }
 
+    @Test
+    fun hidingBarsAnimatesTheViewportUpAndDownAndRestoresItsBounds() {
+        reader.showReader()
+        reader.dragReader()
+        val list = rule.onNode(hasScrollAction())
+        val before = list.getUnclippedBoundsInRoot()
+        val anchor = reader.visibleText().viewportTopInText
+        val topBefore = rule.onNodeWithContentDescription("뷰어 설정 열기").getUnclippedBoundsInRoot()
+        val bottomBefore = rule.onNode(progressSlider).getUnclippedBoundsInRoot()
+        captureReader("visible")
+        rule.mainClock.autoAdvance = false
+        try {
+            tapMargin()
+            rule.mainClock.advanceTimeBy(100)
+            rule.waitForIdle()
+            val hiding = list.getUnclippedBoundsInRoot()
+            assertTrue(hiding.top < before.top)
+            assertTrue(hiding.bottom > before.bottom)
+            assertTrue(rule.onNodeWithContentDescription("뷰어 설정 열기").getUnclippedBoundsInRoot().top < topBefore.top)
+            assertTrue(rule.onNode(progressSlider).getUnclippedBoundsInRoot().top > bottomBefore.top)
+            captureReader("hiding")
+
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+            val expanded = list.getUnclippedBoundsInRoot()
+            assertTrue(expanded.top < hiding.top)
+            assertTrue(expanded.bottom > hiding.bottom)
+            assertBarsVisible(false)
+            assertEquals(anchor, reader.visibleText().viewportTopInText, 0.1f)
+            captureReader("expanded")
+
+            tapMargin()
+            rule.mainClock.advanceTimeBy(100)
+            rule.waitForIdle()
+            val showing = list.getUnclippedBoundsInRoot()
+            assertTrue(showing.top > expanded.top && showing.top < before.top)
+            assertTrue(showing.bottom < expanded.bottom && showing.bottom > before.bottom)
+
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+            assertBarsVisible(true)
+            assertEquals(before, list.getUnclippedBoundsInRoot())
+            assertEquals(anchor, reader.visibleText().viewportTopInText, 0.1f)
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun togglingAgainDuringTheTransitionRestoresVisibleBarsAndTheViewport() {
+        reader.showReader(onSentenceClick = { clickedSentences += it.sentenceId })
+        val list = rule.onNode(hasScrollAction())
+        val before = list.getUnclippedBoundsInRoot()
+        rule.mainClock.autoAdvance = false
+        try {
+            tapMargin()
+            rule.mainClock.advanceTimeBy(100)
+            rule.waitForIdle()
+            val during = list.getUnclippedBoundsInRoot()
+            assertTrue(during.top < before.top)
+
+            tapMargin()
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+            assertBarsVisible(true)
+            assertEquals(before, list.getUnclippedBoundsInRoot())
+            rule.runOnIdle { assertTrue(clickedSentences.isEmpty()) }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
     private fun showShortPassages() {
         reader.showReader(
             passages = listOf(first, second),
             onSentenceClick = { clickedSentences += it.sentenceId },
             onProgressChange = { progressChanges += it },
         )
+    }
+
+    private fun captureReader(name: String) {
+        val image = rule.onRoot().captureToImage().asAndroidBitmap()
+        val file = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+            .resolve("reader-bars-$name.png")
+        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun tapMargin(right: Boolean = false) {
