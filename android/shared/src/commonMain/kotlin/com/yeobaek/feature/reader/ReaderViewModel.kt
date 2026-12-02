@@ -346,7 +346,6 @@ class ReaderViewModel(
                 uiState = uiState.copy(
                     title = readerDetail.title,
                     author = readerDetail.authors.joinToString(", "),
-                    coverImageUrl = readerDetail.coverImageUrl,
                     chapters = chapters,
                     passages = loadedPassages,
                     readingSequence = readingSequence,
@@ -1422,7 +1421,6 @@ class ReaderViewModel(
                 bookId = detail.book.bookId,
                 title = detail.book.title,
                 authors = detail.book.authors,
-                coverImageUrl = detail.book.coverImageUrl,
                 passageCount = detail.book.passageCount,
                 myProgress = detail.myProgress,
             )
@@ -1435,7 +1433,6 @@ class ReaderViewModel(
                 bookId = detail.book.bookId,
                 title = detail.book.title,
                 authors = detail.book.authors,
-                coverImageUrl = detail.book.coverImageUrl,
                 passageCount = detail.book.passageCount,
                 myProgress = detail.myProgress,
             )
@@ -1525,7 +1522,6 @@ private data class ReaderDetail(
     val bookId: Long,
     val title: String,
     val authors: List<String>,
-    val coverImageUrl: String?,
     val passageCount: Int,
     val myProgress: MyProgressModel?,
 )
