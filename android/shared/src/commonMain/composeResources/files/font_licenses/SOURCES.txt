@@ -1,0 +1,40 @@
+Font sources (verified 2026-12-02)
+
+MaruBuri: Regular only.
+The existing file matches the official download byte for byte.
+https://hangeul.naver.com/maruproject_11
+https://hangeul.pstatic.net/hangeul_static/webfont/zips/maruburi.zip
+License: https://help.naver.com/service/30016/contents/18088?osType=PC
+
+RIDIBatang: Regular only. Existing file matches the official download byte for byte.
+https://ridicorp.com/ridibatang/
+https://ridicorp.com/wp-content/themes/ridicorp/css/font/RIDIBatang.otf
+
+Gowun Dodum: Regular only.
+https://github.com/yangheeryu/Gowun-Dodum/tree/master/fonts/ttf
+License: https://github.com/yangheeryu/Gowun-Dodum/blob/master/OFL.txt
+
+Iropke Batang (이롭게 바탕체): OTF, Regular weight (400).
+https://font.iropke.com/batang/
+https://font.iropke.com/content/download/IropkeBatangM.zip
+IropkeBatangM.otf is included unchanged as iropkebatang-regular.otf.
+The official family name includes "Medium", but the font's OS/2 weight is 400
+and its subfamily is Regular. The smaller OTF includes every Unicode character
+supported by the TTF, including all 11,172 modern Hangul syllables.
+The original EULA_iropke_batang.pdf is included unchanged as iropke-batang-OFL.pdf.
+
+Yuhan-Kimberly Pureunsoop (유한킴벌리 푸른숲체): existing Light, Medium, Bold TTF files retained.
+https://www.yuhan-kimberly.co.kr/society/woopoopoofont
+Official download link: https://www.yuhan-kimberly.co.kr/resource/font/yuhan-kimberly_font.zip
+Usage policy: the custom terms published on the official download page.
+yuhan-kimberly-LICENSE.txt records the font files' original copyright notice
+and an attributed summary and excerpts of the official page's usage conditions.
+The existing font files were not replaced; their hashes are recorded in SHA256SUMS.txt.
+
+License files:
+The Gowun Dodum OFL file is copied unchanged from the author's official repository.
+For MaruBuri and RIDIBatang fonts, the official downloads did not include
+standalone license text. Their accompanying OFL files combine the original
+font copyright metadata with the unchanged SIL OFL 1.1 text, as licensed by
+the official pages above. MaruBuri's reserved name is preserved from NAVER's
+license notice. The font binaries have not been modified.
