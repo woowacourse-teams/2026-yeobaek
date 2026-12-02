@@ -1,7 +1,6 @@
 package com.yeobaek.feature.reader.component
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,10 +27,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.LocalReaderColors
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
-import com.yeobaek.core.designsystem.theme.readerFontFamily
+import com.yeobaek.core.designsystem.theme.readerBodyTextStyle
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.model.PassageUiModel
@@ -50,10 +48,7 @@ fun PassageItem(
     val currentOnSentenceClick by rememberUpdatedState(onSentenceClick)
     val currentOnTextLayout by rememberUpdatedState(onTextLayout)
     val underlineOffset = 6.dp
-    val passageTextStyle = MaterialTheme.typography.bodyLarge.copy(
-        fontFamily = readerFontFamily(layout.font),
-        fontSize = layout.fontSize.sp,
-        lineHeight = (layout.fontSize * layout.lineSpacingPercent / 100f).sp,
+    val passageTextStyle = readerBodyTextStyle(layout).copy(
         textIndent = TextIndent(firstLine = 1.em, restLine = 0.em),
     )
     val readerText = remember(passage.sentences) { ReaderPassageText(passage.sentences) }

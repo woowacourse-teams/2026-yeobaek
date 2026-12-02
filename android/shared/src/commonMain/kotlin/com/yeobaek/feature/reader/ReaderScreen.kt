@@ -286,6 +286,7 @@ fun ReaderScreen(
                         )
                         if (showCommentPanel) {
                             ReaderCommentPanel(
+                                layout = uiState.layout,
                                 sentences = panelSentences(
                                     visibleCommentedSentences,
                                     panelThread,
@@ -426,6 +427,7 @@ fun ReaderScreen(
         if (modalThread != null) {
             CommentBottomSheet(
                 uiState = modalThread,
+                layout = uiState.layout,
                 actions = commentSheetActions,
                 isLikeEnabled = isCommentLikeEnabled,
                 onGoToText = actions.onMoveToComment,

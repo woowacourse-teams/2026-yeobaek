@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.CommentPresentation
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.ReportState
@@ -37,6 +38,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun CommentThreadContent(
     uiState: CommentSheetUiState,
+    layout: ReaderLayout,
     actions: CommentSheetActions,
     isLikeEnabled: Boolean,
     onGoToText: () -> Unit,
@@ -72,6 +74,7 @@ fun CommentThreadContent(
         ) {
             SentenceQuote(
                 content = uiState.sentenceContent,
+                font = layout.font,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
             Spacer(modifier = Modifier.height(22.dp))

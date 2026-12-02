@@ -41,9 +41,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.test.platform.app.InstrumentationRegistry
@@ -52,6 +55,8 @@ import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.core.readersettings.ReaderFont
+import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.CommentedSentenceFilter
@@ -86,6 +91,45 @@ import org.junit.Test
 class ReaderCommentPresentationTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun sentenceQuotesKeepFixedTypographyAndFollowSelectedFontInBottomSheetAndLandscapePanel() {
+        val windowSize = mutableStateOf(IntSize(600, 1_000))
+        val thread = mutableStateOf<CommentSheetUiState?>(selectedThread.copy(input = ""))
+        val settings = mutableStateOf(ReaderSettings())
+        val sentence = SentenceUiModel(1, 1, selectedThread.sentenceContent, 1)
+        val sentences = listOf(sentence, SentenceUiModel(2, 2, " 이어지는 문장.", 0))
+        val passages = LoadedPassages(listOf(PassageUiModel(1, 1, 1, sentences)))
+        val bodyText = ReaderPassageText(sentences).text
+        val quoteText = ReaderPassageText(listOf(sentence)).text
+        setReaderContent(windowSize, thread, passages = passages, suppressKeyboard = true, readerSettings = settings)
+
+        for (size in listOf(IntSize(600, 1_000), IntSize(1_000, 600))) {
+            rule.runOnIdle { windowSize.value = size }
+            for (selected in listOf(
+                ReaderSettings(font = ReaderFont.BuiltIn.GOWUN_BATANG, fontSize = 22, lineSpacingPercent = 160),
+                ReaderSettings(font = ReaderFont.BuiltIn.GOWUN_DODUM, fontSize = 18, lineSpacingPercent = 240),
+            )) {
+                rule.runOnIdle { settings.value = selected }
+                val layouts = listOf(bodyText, quoteText).map { text ->
+                    val results = mutableListOf<TextLayoutResult>()
+                    rule.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get ->
+                        assertTrue(get(results))
+                    }
+                    results.single().layoutInput.style
+                }
+                assertEquals(layouts[0].fontFamily, layouts[1].fontFamily)
+                assertEquals(selected.fontSize.sp, layouts[0].fontSize)
+                assertEquals((selected.fontSize * selected.lineSpacingPercent / 100f).sp, layouts[0].lineHeight)
+                assertEquals(15.sp, layouts[1].fontSize)
+                assertEquals(24.sp, layouts[1].lineHeight)
+                for (style in layouts) {
+                    assertEquals(FontWeight.Normal, style.fontWeight)
+                    assertEquals(layouts[0].letterSpacing, style.letterSpacing)
+                }
+            }
+        }
+    }
 
     @Test
     fun rotatingWithAPanelDraftKeepsTheReaderVisibleAndRestoresTheDraftInLandscape() {
@@ -607,6 +651,7 @@ class ReaderCommentPresentationTest {
         panelThreads: Map<Long, ReaderPanelThread> = emptyMap(),
         onPanelLike: (Long, Long) -> Unit = { _, _ -> },
         suppressKeyboard: Boolean = false,
+        readerSettings: MutableState<ReaderSettings> = mutableStateOf(ReaderSettings()),
     ) {
         val commentActions = createCommentActions(onDismiss = { thread.value = null })
         val readerActions = createReaderActions(
@@ -626,6 +671,7 @@ class ReaderCommentPresentationTest {
                 YeobaekTheme {
                     ReaderScreen(
                         uiState = ReaderUiState(
+                            readerSettings = readerSettings.value,
                             loadState = ReaderLoadState.Success,
                             title = "테스트 책",
                             isCommentCollectionsVisible = collectionsVisible,

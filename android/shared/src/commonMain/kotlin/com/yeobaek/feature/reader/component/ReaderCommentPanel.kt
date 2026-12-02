@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.analytics.CommentPresentation
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.ReaderPanelCommentAction
@@ -81,6 +82,7 @@ fun ReaderCommentPanel(
     sentences: List<SentenceUiModel>,
     previews: Map<Long, ReaderPanelThread>,
     thread: CommentSheetUiState?,
+    layout: ReaderLayout,
     listState: LazyListState,
     actions: CommentSheetActions,
     onClose: () -> Unit,
@@ -260,6 +262,7 @@ fun ReaderCommentPanel(
                             item(key = group.quoteKey) {
                                 SentenceQuote(
                                     content = sentence.content,
+                                    font = layout.font,
                                     modifier = Modifier.padding(bottom = 12.dp),
                                 )
                             }
@@ -308,6 +311,7 @@ fun ReaderCommentPanel(
                                     if (!hasComments) {
                                         SentenceQuote(
                                             content = sentence.content,
+                                            font = layout.font,
                                             modifier = Modifier.padding(bottom = 12.dp),
                                         )
                                         PanelCommentStatus(group) {
