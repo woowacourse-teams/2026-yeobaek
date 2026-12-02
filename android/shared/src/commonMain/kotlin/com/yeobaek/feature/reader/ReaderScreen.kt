@@ -73,6 +73,7 @@ import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
+import com.yeobaek.core.readersettings.isReady
 import com.yeobaek.core.readersettings.layout
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.component.CommentBottomSheet
@@ -117,13 +118,13 @@ fun ReaderScreen(
     var displayedFamily by remember(selectedFont, fontLibrary) { mutableStateOf<FontFamily?>(null) }
     val loadedFamily = (selectedFont as? ReaderFont.Added)?.let { fonts.families[it.id] }
     SideEffect { if (loadedFamily != null) displayedFamily = loadedFamily }
-    // Keep the current layout until deleting the selected font switches settings to Maruburi.
+    // Keep the current layout until deleting the selected font switches settings to Ridibatang.
     val displayedFonts = if (selectedFont is ReaderFont.Added && loadedFamily == null) {
         displayedFamily?.let { fonts.families + (selectedFont.id to it) } ?: fonts.families
     } else {
         fonts.families
     }
-    val fontReady = selectedFont !is ReaderFont.Added || displayedFonts.containsKey(selectedFont.id)
+    val fontReady = selectedFont.isReady(displayedFonts.keys)
     val readerLoadState = if (fontReady) uiState.loadState else ReaderLoadState.Loading
     LaunchedEffect(fontLibrary) { fontLibrary.initialize() }
     ReaderAppearanceTheme(uiState.readerSettings.theme, addedFonts = displayedFonts) {
