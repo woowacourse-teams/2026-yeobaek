@@ -1,5 +1,9 @@
 package com.yeobaek.feature.reader
 
+import android.shared.generated.resources.Res
+import android.shared.generated.resources.reader_bars_hide
+import android.shared.generated.resources.reader_bars_show
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +36,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -68,6 +76,7 @@ import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
+import org.jetbrains.compose.resources.stringResource
 import com.yeobaek.core.designsystem.theme.ReaderTheme as ReaderAppearanceTheme
 
 private val ReaderHorizontalPadding = 36.dp
@@ -95,7 +104,7 @@ fun ReaderScreen(
                 },
             )
         }
-        val areBarsVisible by rememberSaveable { mutableStateOf(true) }
+        var areBarsVisible by rememberSaveable { mutableStateOf(true) }
         var isCommentPanelCollapsed by rememberSaveable { mutableStateOf(false) }
         val canShowCommentPanel = isLandscape() && uiState.loadState == ReaderLoadState.Success
         val showCommentPanel = canShowCommentPanel && !isCommentPanelCollapsed
@@ -223,6 +232,10 @@ fun ReaderScreen(
                                 contentPadding = PaddingValues(
                                     horizontal = uiState.layout.horizontalMargin.dp,
                                     vertical = if (showReopenButton) 32.dp else 0.dp,
+                                ),
+                                onBlankSpaceClick = { areBarsVisible = !areBarsVisible },
+                                toggleBarsLabel = stringResource(
+                                    if (areBarsVisible) Res.string.reader_bars_hide else Res.string.reader_bars_show,
                                 ),
                                 onSentenceClick = { sentence ->
                                     if (showReopenButton) isCommentPanelCollapsed = false
@@ -487,12 +500,27 @@ private fun ReaderContent(
     layout: ReaderLayout,
     readerListState: ReaderListState,
     contentPadding: PaddingValues,
+    onBlankSpaceClick: () -> Unit,
+    toggleBarsLabel: String,
     onSentenceClick: (SentenceUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val currentOnBlankSpaceClick by rememberUpdatedState(onBlankSpaceClick)
     LazyColumn(
         state = readerListState.listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { currentOnBlankSpaceClick() })
+            }
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(toggleBarsLabel) {
+                        onBlankSpaceClick()
+                        true
+                    },
+                )
+            },
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(layout.paragraphSpacing.dp),
     ) {

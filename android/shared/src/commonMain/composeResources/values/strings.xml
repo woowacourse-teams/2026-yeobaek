@@ -20,6 +20,8 @@
     <string name="nickname_change_success">닉네임이 변경되었어요</string>
     <string name="nickname_change_back">뒤로가기</string>
     <string name="reader_text_settings_open">뷰어 설정 열기</string>
+    <string name="reader_bars_hide">상하단바 숨기기</string>
+    <string name="reader_bars_show">상하단바 표시</string>
     <string name="reader_settings_title">뷰어 설정</string>
     <string name="reader_settings_close">뷰어 설정 닫기</string>
     <string name="reader_settings_reset">초기화</string>
