@@ -79,6 +79,8 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
     fun showReader(
         passages: List<PassageUiModel> = listOf(PassageUiModel(1, 1, 1, sentences)),
         windowSize: DpSize? = DpSize(360.dp, 620.dp),
+        onSentenceClick: (SentenceUiModel) -> Unit = {},
+        onProgressChange: (Float) -> Unit = {},
     ) {
         var ui by mutableStateOf(
             ReaderUiState(
@@ -91,13 +93,13 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         )
         val actions = ReaderActions(
             onBackClick = {},
-            onSentenceClick = {},
+            onSentenceClick = onSentenceClick,
             onTableOfContentsClick = {},
             onTableOfContentsDismiss = {},
             onChapterClick = {},
             onTextSettingClick = { ui = ui.copy(isTextSettingMenuExpanded = true) },
             onTextSettingDismiss = { ui = ui.copy(isTextSettingMenuExpanded = false) },
-            onProgressChange = {},
+            onProgressChange = onProgressChange,
             onProgressChangeFinished = {},
             onLoadPrevious = {},
             onLoadNext = {},
