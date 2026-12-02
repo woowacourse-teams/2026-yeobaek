@@ -21,8 +21,7 @@ fun JoinCommonCard(modifier: Modifier = Modifier) {
         Text(
             "초대코드를 입력해 주세요.",
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.headlineLarge.copy(
-            ),
+            style = MaterialTheme.typography.headlineLarge,
         )
         Spacer(modifier = Modifier.height(12.dp))
         Text(
