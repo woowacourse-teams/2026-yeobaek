@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
@@ -34,6 +35,7 @@ import kotlin.math.abs
 import org.junit.Assert.assertTrue
 
 internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestRule) {
+    private val readerMatcher = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
     private val sentences = (1..40).map { index ->
         SentenceUiModel(index.toLong(), index, "${index}번째 문장을 읽으며 책장을 천천히 넘겼다. ", 0)
     }
@@ -42,14 +44,14 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         private set
 
     fun dragReader() {
-        rule.onNode(hasScrollAction()).performTouchInput {
+        rule.onNode(readerMatcher).performTouchInput {
             swipe(center.copy(y = height * 0.75f), center.copy(y = height * 0.35f), durationMillis = 650L)
         }
         rule.waitForIdle()
     }
 
     fun scrollReaderWithAccessibility() {
-        val list = rule.onNode(hasScrollAction())
+        val list = rule.onNode(readerMatcher)
         val distance = list.fetchSemanticsNode().size.height * 0.6f
         list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(0f, distance)) }
         rule.waitForIdle()
@@ -74,7 +76,7 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         val results = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(results)) }
         val textOrigin = node.fetchSemanticsNode().positionInRoot.y
-        val viewportOrigin = rule.onNode(hasScrollAction()).fetchSemanticsNode().positionInRoot.y
+        val viewportOrigin = rule.onNode(readerMatcher).fetchSemanticsNode().positionInRoot.y
         return VisibleText(results.single(), viewportOrigin - textOrigin)
     }
 
@@ -131,6 +133,11 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                 ui = ui.copy(readerSettings = target)
             },
             onReaderThemeChange = { ui = ui.copy(readerSettings = ui.readerSettings.copy(theme = it)) },
+            onReaderFontChange = { font, beforeChange ->
+                val target = ui.readerSettings.copy(font = font)
+                beforeChange(target)
+                ui = ui.copy(readerSettings = target)
+            },
             onReaderSettingsReset = { ui = ui.copy(readerSettings = ReaderSettings()) },
         )
         val comments = CommentSheetActions(

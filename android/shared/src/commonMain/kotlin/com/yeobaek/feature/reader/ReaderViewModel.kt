@@ -49,6 +49,7 @@ import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.notification.CommentNotification
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
@@ -961,6 +962,11 @@ class ReaderViewModel(
     fun selectReaderTheme(theme: ReaderTheme) {
         viewerSettings.selectTheme(theme)
         commitReaderSettings(ReaderSettingsChangeTrigger.THEME)
+    }
+
+    fun selectReaderFont(font: ReaderFont, beforeChange: (ReaderSettings) -> Unit = {}) {
+        viewerSettings.selectFont(font, beforeChange)
+        commitReaderSettings(ReaderSettingsChangeTrigger.FONT)
     }
 
     fun resetReaderSettings() {

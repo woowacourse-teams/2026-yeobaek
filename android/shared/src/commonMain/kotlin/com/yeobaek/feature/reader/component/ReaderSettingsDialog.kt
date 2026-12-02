@@ -13,28 +13,24 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -43,10 +39,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.colorScheme
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
@@ -59,60 +54,50 @@ data class ReaderSettingsDialogActions(
     val onReset: () -> Unit,
     val onDismiss: () -> Unit,
     val onAdjustmentFinished: () -> Unit,
+    val onFontChange: (ReaderFont) -> Unit = {},
 )
 
 @Composable
 fun ReaderSettingsDialog(settings: ReaderSettings, actions: ReaderSettingsDialogActions) {
-    Dialog(
-        onDismissRequest = actions.onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+    var showFonts by rememberSaveable { mutableStateOf(false) }
+    ReaderDialogLayout(
+        theme = settings.theme,
+        onDismiss = { if (showFonts) showFonts = false else actions.onDismiss() },
+        pageKey = showFonts,
     ) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val surface = when (settings.theme) {
-                ReaderTheme.WHITE, ReaderTheme.DEFAULT -> MaterialTheme.colorScheme.background
-                ReaderTheme.DARK -> MaterialTheme.colorScheme.surface
-            }
-            Surface(
-                modifier = Modifier.width(minOf(maxWidth, 400.dp)).heightIn(max = maxHeight),
-                shape = RoundedCornerShape(15.dp),
-                color = surface,
-                shadowElevation = 8.dp,
-            ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(Res.string.reader_settings_title),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
-                        )
-                        TextButton(onClick = actions.onReset) {
-                            Text(
-                                stringResource(Res.string.reader_settings_reset),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = actions.onDismiss, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                painterResource(Res.drawable.ic_close),
-                                contentDescription = stringResource(Res.string.reader_settings_close),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                    ReaderThemeChoices(settings.theme, actions.onThemeChange)
-                    ReaderSetting.entries.forEach { setting ->
-                        ReaderSettingSlider(
-                            setting = setting,
-                            value = settings[setting],
-                            onValueChange = { actions.onSettingChange(setting, it) },
-                            onFinished = actions.onAdjustmentFinished,
-                        )
-                    }
+        if (showFonts) {
+            ReaderFontChoices(settings.font, actions.onFontChange, { showFonts = false }, actions.onDismiss)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(Res.string.reader_settings_title),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 24.sp),
+                )
+                TextButton(onClick = actions.onReset) {
+                    Text(
+                        stringResource(Res.string.reader_settings_reset),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                IconButton(onClick = actions.onDismiss, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        painterResource(Res.drawable.ic_close),
+                        contentDescription = stringResource(Res.string.reader_settings_close),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            ReaderThemeChoices(settings.theme, actions.onThemeChange)
+            ReaderFontEntry(settings.font) { showFonts = true }
+            ReaderSetting.entries.forEach { setting ->
+                ReaderSettingSlider(
+                    setting = setting,
+                    value = settings[setting],
+                    onValueChange = { actions.onSettingChange(setting, it) },
+                    onFinished = actions.onAdjustmentFinished,
+                )
             }
         }
     }

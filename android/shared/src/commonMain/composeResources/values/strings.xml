@@ -25,6 +25,15 @@
     <string name="reader_settings_title">뷰어 설정</string>
     <string name="reader_settings_close">뷰어 설정 닫기</string>
     <string name="reader_settings_reset">초기화</string>
+    <string name="reader_font_title">글꼴</string>
+    <string name="reader_font_open">글꼴 선택 열기</string>
+    <string name="reader_font_back">이전 설정으로</string>
+    <string name="reader_font_system">시스템 기본</string>
+    <string name="reader_font_provided">여백 제공</string>
+    <string name="reader_font_maruburi">마루부리</string>
+    <string name="reader_font_ridibatang">리디바탕</string>
+    <string name="reader_font_iropke">이롭게 바탕체</string>
+    <string name="reader_font_gowun_dodum">고운돋움</string>
     <string name="reader_setting_font_size">글자 크기</string>
     <string name="reader_setting_line_spacing">줄간격</string>
     <string name="reader_setting_paragraph_spacing">문단 간격</string>

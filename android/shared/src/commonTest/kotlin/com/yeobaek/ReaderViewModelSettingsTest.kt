@@ -8,6 +8,7 @@ import com.yeobaek.core.analytics.NoOpAnalyticsClient
 import com.yeobaek.core.crashlytics.CrashSink
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
@@ -125,6 +126,21 @@ class ReaderViewModelSettingsTest {
             val finalSettings = largerFont.copy(lineSpacingPercent = 240)
             assertEquals(listOf(stored to largerFont, largerFont to finalSettings), prepared)
             assertEquals(finalSettings, vm.uiState.readerSettings)
+        }
+    }
+
+    @Test
+    fun fontChoicePersistsImmediatelyAndEmitsOneSessionLinkedChange() = runTest {
+        withReader { vm, preferences, analytics ->
+            var prepared: ReaderSettings? = null
+            vm.selectReaderFont(ReaderFont.BuiltIn.GOWUN_DODUM) { prepared = it }
+            vm.selectReaderFont(ReaderFont.BuiltIn.GOWUN_DODUM)
+            assertEquals(stored.copy(font = ReaderFont.BuiltIn.GOWUN_DODUM), prepared)
+            assertEquals(prepared, preferences.getSettings())
+            val event = analytics.single("reader_settings_changed")
+            assertEquals("font_selected", event["trigger"])
+            assertEquals("gowun_dodum", event["reader_font"])
+            assertEquals(analytics.single("reader_loaded")["reading_session_id"], event["reading_session_id"])
         }
     }
 

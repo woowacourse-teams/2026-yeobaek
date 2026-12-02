@@ -64,6 +64,7 @@ import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.common.isLandscape
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
@@ -196,6 +197,7 @@ fun ReaderScreen(
                         actions.onReaderSettingChange(setting, value, ::prepareLayoutChange)
                     },
                     onThemeChange = actions.onReaderThemeChange,
+                    onFontChange = { font -> actions.onReaderFontChange(font, ::prepareLayoutChange) },
                     onReset = {
                         prepareLayoutChange(ReaderSettings())
                         actions.onReaderSettingsReset()
@@ -495,6 +497,7 @@ class ReaderActions(
     val onPanelToggled: (CommentPanelAction) -> Unit = {},
     val onReaderSettingChange: (ReaderSetting, Int, (ReaderSettings) -> Unit) -> Unit = { _, _, _ -> },
     val onReaderThemeChange: (ReaderTheme) -> Unit = {},
+    val onReaderFontChange: (ReaderFont, (ReaderSettings) -> Unit) -> Unit = { _, _ -> },
     val onReaderSettingsReset: () -> Unit = {},
     val onReaderSettingFinished: () -> Unit = {},
 )
