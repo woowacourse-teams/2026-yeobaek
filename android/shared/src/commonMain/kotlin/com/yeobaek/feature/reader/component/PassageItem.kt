@@ -30,8 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.LocalReaderColors
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.core.designsystem.theme.readerFontFamily
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.model.PassageUiModel
@@ -51,7 +51,7 @@ fun PassageItem(
     val currentOnTextLayout by rememberUpdatedState(onTextLayout)
     val underlineOffset = 6.dp
     val passageTextStyle = MaterialTheme.typography.bodyLarge.copy(
-        fontFamily = YeobaekMaruBuri,
+        fontFamily = readerFontFamily(layout.font),
         fontSize = layout.fontSize.sp,
         lineHeight = (layout.fontSize * layout.lineSpacingPercent / 100f).sp,
         textIndent = TextIndent(firstLine = 1.em, restLine = 0.em),

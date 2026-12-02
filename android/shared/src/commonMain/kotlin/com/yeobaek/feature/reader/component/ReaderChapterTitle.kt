@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
+import com.yeobaek.core.designsystem.theme.readerFontFamily
 import com.yeobaek.core.readersettings.ReaderLayout
 
 @Composable
@@ -29,7 +29,7 @@ internal fun ReaderChapterTitle(
             .padding(vertical = 40.dp)
             .semantics { heading() },
         style = MaterialTheme.typography.titleLarge.copy(
-            fontFamily = YeobaekMaruBuri,
+            fontFamily = readerFontFamily(layout.font),
             fontWeight = FontWeight.Medium,
             fontSize = fontSize.sp,
             lineHeight = (fontSize * 1.6f).sp,
