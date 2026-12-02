@@ -1,6 +1,11 @@
 package com.yeobaek
 
 import android.content.Context
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -20,7 +25,10 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -86,6 +94,77 @@ class ReaderFontImportTest {
         reader.showReader(initialSettings = ReaderSettings(font = ReaderFont.Added("0".repeat(64))), fontLibrary = library())
         openFonts()
         rule.onNodeWithText("마루부리").performScrollTo().assertIsSelected()
+    }
+
+    @Test fun nativeFilePickerImportsAFontAndCancellationKeepsTheCurrentFont() {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 29)
+        val resolver = context.contentResolver
+        val file = font()
+        val name = "$testId.otf"
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/")
+        }))
+        try {
+            resolver.openOutputStream(uri)!!.use { it.write(file.bytes) }
+            val library = library()
+            reader.showReader(fontLibrary = library)
+            openFonts()
+            click("파일 추가")
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.contains("documentsui") == true }
+            automation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+            rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.toString() == context.packageName }
+            rule.onNodeWithText("마루부리").performScrollTo().assertIsSelected()
+            click("파일 추가")
+            rule.waitUntil(10_000) { findFileNode(automation.rootInActiveWindow, name) != null }
+            var node = requireNotNull(findFileNode(automation.rootInActiveWindow, name))
+            while (!node.isClickable && node.parent != null) node = node.parent
+            assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.toString() == context.packageName }
+            rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasText("추가하고 사용하기")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText(name).assertIsDisplayed()
+            click("추가하고 사용하기")
+            rule.waitUntil(10_000) { library.state.value.fonts.size == 1 }
+        } finally { resolver.delete(uri, null, null) }
+    }
+
+    private fun findFileNode(node: AccessibilityNodeInfo?, name: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.text?.toString() == name) return node
+        for (index in 0 until node.childCount) findFileNode(node.getChild(index), name)?.let { return it }
+        return null
+    }
+
+    @Test fun deletingUnusedAndSelectedFontsHonorsCancellationAndPreservesReadingPosition() {
+        val library = library()
+        val (selected, other) = runBlocking {
+            library.add(library.prepare(font())) to library.add(library.prepare(font("gowundodum-regular.ttf")))
+        }
+        reader.showReader(initialSettings = ReaderSettings(font = selected.choice), fontLibrary = library)
+        reader.dragReader()
+        val anchor = reader.visibleText().firstVisibleCharacter(reader.body)
+        val family = reader.visibleText().layout.layoutInput.style.fontFamily
+        openFonts()
+        click("관리")
+        rule.onNodeWithContentDescription("${selected.name} 삭제").performScrollTo().performClick()
+        rule.onNodeWithText("마루부리로 변경됩니다.").assertIsDisplayed()
+        click("취소")
+        assertEquals(2, library.state.value.fonts.size)
+        assertEquals(family, reader.visibleText().layout.layoutInput.style.fontFamily)
+        rule.onNodeWithContentDescription("${other.name} 삭제").performScrollTo().performClick()
+        rule.onNodeWithText("마루부리로 변경됩니다.").assertDoesNotExist()
+        click("삭제하기")
+        rule.waitUntil(10_000) { library.state.value.fonts.size == 1 }
+        assertEquals(family, reader.visibleText().layout.layoutInput.style.fontFamily)
+        rule.onNodeWithContentDescription("${selected.name} 삭제").performScrollTo().performClick()
+        click("삭제하기")
+        rule.waitUntil(10_000) { library.state.value.fonts.isEmpty() }
+        rule.onNodeWithText("마루부리").performScrollTo().assertIsSelected()
+        assertNotEquals(family, reader.visibleText().layout.layoutInput.style.fontFamily)
+        reader.visibleText().assertAnchorAtTop(anchor)
+        assertTrue(directory.listFiles()!!.isEmpty())
     }
 
     private fun openFonts() {

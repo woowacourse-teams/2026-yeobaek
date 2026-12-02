@@ -13,6 +13,59 @@ import kotlinx.coroutines.test.runTest
 
 class ReaderFontLibraryTest {
     @Test
+    fun deletingRemovesOnlyTheChosenFileAndSurvivesRecreation() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val library = ReaderFontLibrary(files, settings)
+        val first = library.add(library.prepare(PickedReaderFont("first.ttf", validFontBytes())))
+        val second = library.add(library.prepare(PickedReaderFont("second.ttf", validFontBytes("다른 글꼴"))))
+        library.remove(first.choice)
+        assertEquals(listOf(second), library.state.value.fonts)
+        assertEquals(setOf(second.id), files.saved.keys)
+        assertEquals(setOf(second.id), library.state.value.families.keys)
+        val restored = ReaderFontLibrary(files, settings)
+        restored.initialize()
+        assertEquals(listOf(second), restored.state.value.fonts)
+        library.remove(second.choice)
+        assertTrue(files.saved.isEmpty())
+        assertTrue(library.state.value.fonts.isEmpty())
+        assertTrue(library.state.value.families.isEmpty())
+    }
+
+    @Test
+    fun aFailedDeleteRestoresTheCatalogAndKeepsTheFontUsable() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val library = ReaderFontLibrary(files, settings)
+        val font = library.add(library.prepare(PickedReaderFont("first.ttf", validFontBytes())))
+        files.failDelete = true
+        assertEquals(
+            ReaderFontProblem.DELETE_FAILED,
+            assertFailsWith<ReaderFontException> {
+                library.remove(font.choice)
+            }.problem,
+        )
+        assertEquals(listOf(font), library.state.value.fonts)
+        val restored = ReaderFontLibrary(files, settings)
+        restored.initialize()
+        assertEquals(listOf(font), restored.state.value.fonts)
+        assertNotNull(restored.family(font.choice))
+    }
+
+    @Test
+    fun alteredOrUnloadableFilesCannotBeRestoredAsTheSelectedFont() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val library = ReaderFontLibrary(files, settings)
+        val font = library.add(library.prepare(PickedReaderFont("first.ttf", validFontBytes())))
+        files.saved[font.id] = validFontBytes("변조된 글꼴")
+        assertNull(ReaderFontLibrary(files, settings).familyOrNull(font.choice))
+        files.saved[font.id] = validFontBytes()
+        files.loadable = false
+        assertNull(ReaderFontLibrary(files, settings).familyOrNull(font.choice))
+    }
+
+    @Test
     fun addedFontSurvivesLibraryRecreationAndDuplicateFilesReuseTheSameEntry() = runTest {
         val files = TestFontFiles()
         val settings = ReaderTestSettings()
@@ -36,12 +89,22 @@ class ReaderFontLibraryTest {
     @Test
     fun malformedUnsupportedAndOversizedFilesNeverEnterTheLibrary() = runTest {
         val library = ReaderFontLibrary(TestFontFiles(), ReaderTestSettings())
-        for (file in listOf(PickedReaderFont("book.pdf", validFontBytes()), PickedReaderFont("bad.ttf", ByteArray(24)))) {
-            assertEquals(ReaderFontProblem.INVALID_FILE, assertFailsWith<ReaderFontException> { library.prepare(file) }.problem)
+        for (file in listOf(
+            PickedReaderFont("book.pdf", validFontBytes()),
+            PickedReaderFont("bad.ttf", ByteArray(24)),
+        )) {
+            assertEquals(
+                ReaderFontProblem.INVALID_FILE,
+                assertFailsWith<ReaderFontException> {
+                    library.prepare(file)
+                }.problem,
+            )
         }
         assertEquals(
             ReaderFontProblem.TOO_LARGE,
-            assertFailsWith<ReaderFontException> { library.prepare(PickedReaderFont("huge.ttf", ByteArray(MAX_READER_FONT_BYTES + 1))) }.problem,
+            assertFailsWith<ReaderFontException> {
+                library.prepare(PickedReaderFont("huge.ttf", ByteArray(MAX_READER_FONT_BYTES + 1)))
+            }.problem,
         )
         assertTrue(library.state.value.fonts.isEmpty())
     }
@@ -64,7 +127,9 @@ class ReaderFontLibraryTest {
         val library = ReaderFontLibrary(files, ReaderTestSettings())
         assertEquals(
             ReaderFontProblem.INVALID_FILE,
-            assertFailsWith<ReaderFontException> { library.prepare(PickedReaderFont("bad.ttf", validFontBytes())) }.problem,
+            assertFailsWith<ReaderFontException> {
+                library.prepare(PickedReaderFont("bad.ttf", validFontBytes()))
+            }.problem,
         )
         assertTrue(files.saved.isEmpty())
     }
@@ -77,7 +142,12 @@ class ReaderFontLibraryTest {
         val first = library.add(library.prepare(PickedReaderFont("first.ttf", validFontBytes())))
         files.failWrite = true
         val second = library.prepare(PickedReaderFont("second.ttf", validFontBytes("다른 글꼴")))
-        assertEquals(ReaderFontProblem.SAVE_FAILED, assertFailsWith<ReaderFontException> { library.add(second) }.problem)
+        assertEquals(
+            ReaderFontProblem.SAVE_FAILED,
+            assertFailsWith<ReaderFontException> {
+                library.add(second)
+            }.problem,
+        )
         assertEquals(listOf(first), library.state.value.fonts)
         val restored = ReaderFontLibrary(files, settings)
         restored.initialize()
@@ -126,8 +196,14 @@ internal class TestFontFiles : ReaderFontFiles {
 internal fun validFontBytes(name: String = "테스트 글꼴"): ByteArray {
     val text = name.flatMap { listOf((it.code ushr 8).toByte(), it.code.toByte()) }.toByteArray()
     val bytes = ByteArray(156 + 18 + text.size)
-    fun u16(offset: Int, value: Int) { bytes[offset] = (value ushr 8).toByte(); bytes[offset + 1] = value.toByte() }
-    fun u32(offset: Int, value: Int) { u16(offset, value ushr 16); u16(offset + 2, value and 65535) }
+    fun u16(offset: Int, value: Int) {
+        bytes[offset] = (value ushr 8).toByte()
+        bytes[offset + 1] = value.toByte()
+    }
+    fun u32(offset: Int, value: Int) {
+        u16(offset, value ushr 16)
+        u16(offset + 2, value and 65535)
+    }
     u32(0, 65536)
     u16(4, 5)
     for ((index, tag) in listOf("cmap", "head", "maxp", "glyf", "name").withIndex()) {

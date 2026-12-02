@@ -34,6 +34,16 @@
     <string name="reader_font_ridibatang">리디바탕</string>
     <string name="reader_font_iropke">이롭게 바탕체</string>
     <string name="reader_font_gowun_dodum">고운돋움</string>
+    <string name="reader_font_manage">관리</string>
+    <string name="reader_font_done">완료</string>
+    <string name="reader_font_cancel">취소</string>
+    <string name="reader_font_manage_title">추가한 글꼴 관리</string>
+    <string name="reader_font_delete">삭제</string>
+    <string name="reader_font_delete_title">글꼴을 삭제할까요?</string>
+    <string name="reader_font_delete_selected">마루부리로 변경됩니다.</string>
+    <string name="reader_font_delete_confirm">삭제하기</string>
+    <string name="reader_font_delete_failed">삭제하지 못했어요. 다시 시도해 주세요.</string>
+    <string name="reader_font_delete_description">%1$s 삭제</string>
     <string name="reader_font_added">추가한 글꼴</string>
     <string name="reader_font_add">글꼴 추가</string>
     <string name="reader_font_add_file">파일 추가</string>

@@ -2,16 +2,18 @@ package com.yeobaek.feature.reader.component
 
 import android.shared.generated.resources.Res
 import android.shared.generated.resources.ic_back_arrow
+import android.shared.generated.resources.reader_font_add_file
+import android.shared.generated.resources.reader_font_added
 import android.shared.generated.resources.reader_font_gowun_dodum
 import android.shared.generated.resources.reader_font_iropke
+import android.shared.generated.resources.reader_font_manage
 import android.shared.generated.resources.reader_font_maruburi
 import android.shared.generated.resources.reader_font_open
 import android.shared.generated.resources.reader_font_provided
 import android.shared.generated.resources.reader_font_ridibatang
 import android.shared.generated.resources.reader_font_system
 import android.shared.generated.resources.reader_font_title
-import android.shared.generated.resources.reader_font_added
-import android.shared.generated.resources.reader_font_add_file
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,15 +29,15 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,8 +54,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.readerFontFamily
-import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readerfonts.ReaderFontLibrary
+import com.yeobaek.core.readersettings.ReaderFont
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -76,9 +78,20 @@ internal fun ReaderFontEntry(font: ReaderFont, name: String = readerFontName(fon
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
     ) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.reader_font_title), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp))
-            Text(name, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(Res.string.reader_font_title),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+            )
+            Text(
+                name,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.size(8.dp))
             Icon(painterResource(Res.drawable.ic_back_arrow), null, Modifier.size(12.dp).rotate(180f))
         }
@@ -94,16 +107,25 @@ internal fun ReaderFontChoices(
     library: ReaderFontLibrary,
     busy: Boolean,
     onAdd: () -> Unit,
+    onManage: () -> Unit,
 ) {
     val state by library.state.collectAsState()
     ReaderFontDialogHeader(stringResource(Res.string.reader_font_title), onBack, onClose)
     Spacer(Modifier.height(12.dp))
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ReaderFontOption(readerFontName(ReaderFont.BuiltIn.SYSTEM), readerFontFamily(ReaderFont.BuiltIn.SYSTEM), selected == ReaderFont.BuiltIn.SYSTEM) {
+        ReaderFontOption(
+            readerFontName(ReaderFont.BuiltIn.SYSTEM),
+            readerFontFamily(ReaderFont.BuiltIn.SYSTEM),
+            selected == ReaderFont.BuiltIn.SYSTEM,
+        ) {
             onSelect(ReaderFont.BuiltIn.SYSTEM)
         }
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(Res.string.reader_font_provided), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(Res.string.reader_font_provided),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         ReaderFont.BuiltIn.entries.filter { it != ReaderFont.BuiltIn.SYSTEM }.forEach { font ->
             ReaderFontOption(readerFontName(font), readerFontFamily(font), selected == font) { onSelect(font) }
         }
@@ -111,7 +133,23 @@ internal fun ReaderFontChoices(
     Spacer(Modifier.height(12.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Spacer(Modifier.height(12.dp))
-    Text(stringResource(Res.string.reader_font_added), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(Res.string.reader_font_added),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.fonts.isNotEmpty()) {
+            TextButton(onClick = onManage, enabled = !busy) {
+                Text(
+                    stringResource(Res.string.reader_font_manage),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
     Spacer(Modifier.height(12.dp))
     state.fonts.forEach { info ->
         LaunchedEffect(library, info.id) { library.familyOrNull(info.choice) }
@@ -128,7 +166,11 @@ internal fun ReaderFontChoices(
     ) {
         Icon(Icons.Filled.Add, null, Modifier.size(24.dp))
         Spacer(Modifier.size(8.dp))
-        Text(stringResource(Res.string.reader_font_add_file), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.labelLarge)
+        Text(
+            stringResource(Res.string.reader_font_add_file),
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

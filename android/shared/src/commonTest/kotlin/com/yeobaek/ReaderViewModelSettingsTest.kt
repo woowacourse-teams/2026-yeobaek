@@ -144,6 +144,22 @@ class ReaderViewModelSettingsTest {
         }
     }
 
+    @Test
+    fun fontFallbackPersistsMaruburiWithoutChangingTheOtherViewerSettings() = runTest {
+        withReader { vm, preferences, analytics ->
+            vm.selectReaderFont(ReaderFont.Added("a".repeat(64)))
+            vm.fallbackReaderFont()
+            vm.fallbackReaderFont()
+            assertEquals(stored, vm.uiState.readerSettings)
+            assertEquals(stored, preferences.getSettings())
+            val fallback = analytics.events.filter {
+                it.first == "reader_settings_changed" &&
+                    it.second["trigger"] == "font_fallback"
+            }
+            assertEquals(1, fallback.size)
+        }
+    }
+
     private fun TestScope.withReader(block: (ReaderViewModel, ReaderPreferences, Events) -> Unit) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModels = ViewModelStore()
@@ -186,7 +202,7 @@ class ReaderViewModelSettingsTest {
     }
 
     private class Events : AnalyticsClient by NoOpAnalyticsClient {
-        private val events = mutableListOf<Pair<String, Map<String, Any>>>()
+        val events = mutableListOf<Pair<String, Map<String, Any>>>()
 
         override fun capture(eventName: String, properties: Map<String, Any>) {
             events.add(eventName to properties)

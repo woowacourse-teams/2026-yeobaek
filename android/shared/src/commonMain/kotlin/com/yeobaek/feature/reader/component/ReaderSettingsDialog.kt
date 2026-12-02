@@ -27,10 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,17 +42,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.colorScheme
-import com.yeobaek.core.readersettings.ReaderFont
-import com.yeobaek.core.readersettings.ReaderSetting
-import com.yeobaek.core.readersettings.ReaderSettings
-import com.yeobaek.core.readersettings.ReaderTheme
-import com.yeobaek.core.readerfonts.ReaderFontLibrary
+import com.yeobaek.core.readerfonts.AddedReaderFontInfo
 import com.yeobaek.core.readerfonts.ReaderFontCandidate
 import com.yeobaek.core.readerfonts.ReaderFontException
+import com.yeobaek.core.readerfonts.ReaderFontLibrary
 import com.yeobaek.core.readerfonts.ReaderFontPickResult
 import com.yeobaek.core.readerfonts.ReaderFontProblem
 import com.yeobaek.core.readerfonts.rememberReaderFontLibrary
 import com.yeobaek.core.readerfonts.rememberReaderFontPicker
+import com.yeobaek.core.readersettings.ReaderFont
+import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.core.readersettings.ReaderTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -65,9 +66,10 @@ data class ReaderSettingsDialogActions(
     val onDismiss: () -> Unit,
     val onAdjustmentFinished: () -> Unit,
     val onFontChange: (ReaderFont) -> Unit = {},
+    val onSelectedFontRemoved: () -> Unit = {},
 )
 
-private enum class ReaderSettingsPage { SETTINGS, FONTS, PREVIEW, ERROR }
+private enum class ReaderSettingsPage { SETTINGS, FONTS, PREVIEW, ERROR, MANAGE, DELETE }
 
 @Composable
 fun ReaderSettingsDialog(
@@ -79,17 +81,21 @@ fun ReaderSettingsDialog(
     var candidate by remember { mutableStateOf<ReaderFontCandidate?>(null) }
     var problem by remember { mutableStateOf(ReaderFontProblem.INVALID_FILE) }
     var busy by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<AddedReaderFontInfo?>(null) }
+    var deleteFailed by remember { mutableStateOf(false) }
     val fonts by fontLibrary.state.collectAsState()
     val scope = rememberCoroutineScope()
     val pick = rememberReaderFontPicker { result ->
         when (result) {
             ReaderFontPickResult.Cancelled -> busy = false
+
             is ReaderFontPickResult.Failed -> {
                 busy = false
                 candidate = null
                 problem = result.problem
                 page = ReaderSettingsPage.ERROR
             }
+
             is ReaderFontPickResult.Picked -> scope.launch {
                 try {
                     candidate = fontLibrary.prepare(result.file)
@@ -106,14 +112,26 @@ fun ReaderSettingsDialog(
             }
         }
     }
-    fun selectFile() { busy = true; pick() }
+    fun selectFile() {
+        busy = true
+        pick()
+    }
     fun back() {
         if (busy) return
         candidate = null
-        if (page == ReaderSettingsPage.SETTINGS) actions.onDismiss()
-        else page = if (page == ReaderSettingsPage.FONTS) ReaderSettingsPage.SETTINGS else ReaderSettingsPage.FONTS
+        if (page == ReaderSettingsPage.SETTINGS) {
+            actions.onDismiss()
+        } else {
+            page = when (page) {
+                ReaderSettingsPage.FONTS -> ReaderSettingsPage.SETTINGS
+                ReaderSettingsPage.DELETE -> ReaderSettingsPage.MANAGE
+                else -> ReaderSettingsPage.FONTS
+            }
+        }
     }
-    fun close() { if (!busy) actions.onDismiss() }
+    fun close() {
+        if (!busy) actions.onDismiss()
+    }
     ReaderDialogLayout(
         theme = settings.theme,
         onDismiss = ::back,
@@ -121,11 +139,60 @@ fun ReaderSettingsDialog(
     ) {
         when (page) {
             ReaderSettingsPage.FONTS -> ReaderFontChoices(
-                settings.font, actions.onFontChange, ::back, ::close, fontLibrary, busy, ::selectFile,
+                settings.font,
+                actions.onFontChange,
+                ::back,
+                ::close,
+                fontLibrary,
+                busy,
+                ::selectFile,
+                onManage = { page = ReaderSettingsPage.MANAGE },
             )
+
+            ReaderSettingsPage.MANAGE -> ReaderFontManageContent(fonts.fonts, ::back, ::close) {
+                deleting = it
+                deleteFailed = false
+                page = ReaderSettingsPage.DELETE
+            }
+
+            ReaderSettingsPage.DELETE -> deleting?.let { pending ->
+                ReaderFontDeleteContent(
+                    pending,
+                    settings.font == pending.choice,
+                    busy,
+                    deleteFailed,
+                    onDelete = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                fontLibrary.remove(pending.choice)
+                                if (settings.font == pending.choice) actions.onSelectedFontRemoved()
+                                deleting = null
+                                page = if (fontLibrary.state.value.fonts.isEmpty()) {
+                                    ReaderSettingsPage.FONTS
+                                } else {
+                                    ReaderSettingsPage.MANAGE
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                deleteFailed = true
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                    onCancel = ::back,
+                )
+            }
+
             ReaderSettingsPage.PREVIEW -> candidate?.let { pending ->
                 ReaderFontImportContent(
-                    pending, fonts.fonts.any { it.id == pending.info.id }, busy, ::back, ::close,
+                    pending,
+                    fonts.fonts.any { it.id == pending.info.id },
+                    busy,
+                    ::back,
+                    ::close,
                     onAdd = {
                         busy = true
                         scope.launch {
@@ -147,7 +214,9 @@ fun ReaderSettingsDialog(
                     onPick = ::selectFile,
                 )
             }
+
             ReaderSettingsPage.ERROR -> ReaderFontErrorContent(problem, ::selectFile)
+
             ReaderSettingsPage.SETTINGS -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -171,8 +240,8 @@ fun ReaderSettingsDialog(
                     }
                 }
                 ReaderThemeChoices(settings.theme, actions.onThemeChange)
-                val name = (settings.font as? ReaderFont.Added)?.let { selected -> fonts.fonts.firstOrNull { it.id == selected.id }?.name }
-                    ?: readerFontName(settings.font)
+                val customName = fonts.fonts.firstOrNull { it.choice == settings.font }?.name
+                val name = customName ?: readerFontName(settings.font)
                 ReaderFontEntry(settings.font, name) { page = ReaderSettingsPage.FONTS }
                 ReaderSetting.entries.forEach { setting ->
                     ReaderSettingSlider(

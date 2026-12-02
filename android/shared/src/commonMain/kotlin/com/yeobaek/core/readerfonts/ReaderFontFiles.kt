@@ -8,7 +8,7 @@ const val MAX_READER_FONT_BYTES = 20 * 1024 * 1024
 
 enum class ReaderFontProblem { INVALID_FILE, TOO_LARGE, READ_FAILED, SAVE_FAILED, DELETE_FAILED }
 
-class ReaderFontException(val problem: ReaderFontProblem) : Exception(problem.name)
+class ReaderFontException(val problem: ReaderFontProblem, cause: Throwable? = null) : Exception(problem.name, cause)
 
 class PickedReaderFont(val fileName: String, val bytes: ByteArray)
 

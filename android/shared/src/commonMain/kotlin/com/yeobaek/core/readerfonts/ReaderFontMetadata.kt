@@ -34,11 +34,19 @@ internal fun readerFontDisplayName(file: PickedReaderFont): String {
         }
     }
     if (!tags.containsAll(listOf("cmap", "head", "maxp", "name")) ||
-        !("glyf" in tags || "CFF " in tags || "CFF2" in tags) || nameEnd - nameStart < 6
-    ) invalidFont()
+        !("glyf" in tags || "CFF " in tags || "CFF2" in tags) ||
+        nameEnd - nameStart < 6
+    ) {
+        invalidFont()
+    }
     val count = u16(nameStart + 2)
     val storage = nameStart + u16(nameStart + 4)
-    if (nameStart + 6L + count * 12L > nameEnd || storage > nameEnd || storage < nameStart + 6L + count * 12L) invalidFont()
+    if (nameStart + 6L + count * 12L > nameEnd ||
+        storage > nameEnd ||
+        storage < nameStart + 6L + count * 12L
+    ) {
+        invalidFont()
+    }
     val candidates = mutableListOf<Pair<Int, String>>()
     repeat(count) { index ->
         val record = nameStart + 6 + index * 12
@@ -52,14 +60,21 @@ internal fun readerFontDisplayName(file: PickedReaderFont): String {
         val text = when (platform) {
             0, 3 -> {
                 if (raw.size % 2 != 0) return@repeat
-                CharArray(raw.size / 2) { ((raw[it * 2].toInt() and 255) * 256 + (raw[it * 2 + 1].toInt() and 255)).toChar() }
+                CharArray(raw.size / 2) {
+                    ((raw[it * 2].toInt() and 255) * 256 + (raw[it * 2 + 1].toInt() and 255)).toChar()
+                }
                     .concatToString()
             }
+
             1 -> raw.decodeToString()
+
             else -> return@repeat
         }.filterNot { it.isISOControl() }.trim().take(128)
-        if (text.isNotEmpty()) candidates +=
-            ((if (nameId == 4) 10 else 0) + (if (platform == 3) 4 else 0) + (if (language == 0x412) 2 else 0)) to text
+        if (text.isNotEmpty()) {
+            candidates +=
+                ((if (nameId == 4) 10 else 0) + (if (platform == 3) 4 else 0) + (if (language == 0x412) 2 else 0)) to
+                text
+        }
     }
     return candidates.maxByOrNull { it.first }?.second ?: file.fileName.substringBeforeLast('.').take(128)
 }

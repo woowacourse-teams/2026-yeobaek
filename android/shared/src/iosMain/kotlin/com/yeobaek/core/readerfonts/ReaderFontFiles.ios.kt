@@ -23,18 +23,24 @@ import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
+import platform.Foundation.closeFile
 import platform.Foundation.create
 import platform.Foundation.fileHandleForReadingAtPath
 import platform.Foundation.readDataOfLength
-import platform.Foundation.closeFile
 import platform.Foundation.writeToURL
 import platform.posix.memcpy
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 class IOSReaderFontFiles(private val customDirectory: NSURL? = null) : ReaderFontFiles {
     private val directory: NSURL by lazy {
-        customDirectory ?: (NSFileManager.defaultManager.URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask).first() as NSURL)
-            .URLByAppendingPathComponent("reader-fonts", true)!!
+        customDirectory
+            ?: (
+                NSFileManager.defaultManager.URLsForDirectory(
+                    NSApplicationSupportDirectory,
+                    NSUserDomainMask,
+                ).first() as NSURL
+                )
+                .URLByAppendingPathComponent("reader-fonts", true)!!
     }
 
     private fun file(id: String): NSURL {
@@ -79,9 +85,11 @@ class IOSReaderFontFiles(private val customDirectory: NSURL? = null) : ReaderFon
 
     override fun sha256(bytes: ByteArray): String {
         val result = ByteArray(32)
-        bytes.usePinned { input -> result.usePinned { output ->
-            CC_SHA256(input.addressOf(0), bytes.size.toUInt(), output.addressOf(0).reinterpret())
-        } }
+        bytes.usePinned { input ->
+            result.usePinned { output ->
+                CC_SHA256(input.addressOf(0), bytes.size.toUInt(), output.addressOf(0).reinterpret())
+            }
+        }
         return result.joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
     }
 }

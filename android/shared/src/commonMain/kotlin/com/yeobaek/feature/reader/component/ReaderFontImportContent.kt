@@ -49,8 +49,17 @@ internal fun ReaderFontImportContent(
     Spacer(Modifier.height(12.dp))
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(candidate.info.name, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(candidate.info.fileName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                candidate.info.name,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                candidate.info.fileName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     Spacer(Modifier.height(12.dp))
@@ -59,12 +68,26 @@ internal fun ReaderFontImportContent(
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Text(stringResource(Res.string.reader_font_preview), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), fontFamily = candidate.family, fontSize = 15.sp, lineHeight = 27.sp)
+        Text(
+            stringResource(Res.string.reader_font_preview),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            fontFamily = candidate.family,
+            fontSize = 15.sp,
+            lineHeight = 27.sp,
+        )
     }
     Spacer(Modifier.height(12.dp))
-    ReaderFontPrimaryButton(stringResource(if (alreadyAdded) Res.string.reader_font_use else Res.string.reader_font_add_use), onAdd, !busy)
+    ReaderFontPrimaryButton(
+        stringResource(if (alreadyAdded) Res.string.reader_font_use else Res.string.reader_font_add_use),
+        onAdd,
+        !busy,
+    )
     TextButton(onClick = onPick, enabled = !busy, modifier = Modifier.fillMaxWidth().height(44.dp)) {
-        Text(stringResource(Res.string.reader_font_another_file), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(Res.string.reader_font_another_file),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -77,13 +100,19 @@ internal fun ReaderFontPrimaryButton(label: String, onClick: () -> Unit, enabled
         enabled = enabled,
         shape = RoundedCornerShape(8.dp),
         textVerticalPadding = 0.dp,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onBackground, contentColor = MaterialTheme.colorScheme.background),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.onBackground,
+            contentColor = MaterialTheme.colorScheme.background,
+        ),
     )
 }
 
 @Composable
 internal fun ReaderFontErrorContent(problem: ReaderFontProblem, onRetry: () -> Unit) {
-    Text(stringResource(Res.string.reader_font_error_title), style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp))
+    Text(
+        stringResource(Res.string.reader_font_error_title),
+        style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+    )
     Spacer(Modifier.height(12.dp))
     val message = when (problem) {
         ReaderFontProblem.INVALID_FILE -> Res.string.reader_font_file_invalid
@@ -91,7 +120,11 @@ internal fun ReaderFontErrorContent(problem: ReaderFontProblem, onRetry: () -> U
         ReaderFontProblem.READ_FAILED -> Res.string.reader_font_file_read_failed
         ReaderFontProblem.SAVE_FAILED, ReaderFontProblem.DELETE_FAILED -> Res.string.reader_font_file_save_failed
     }
-    Text(stringResource(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        stringResource(message),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Spacer(Modifier.height(12.dp))
     ReaderFontPrimaryButton(stringResource(Res.string.reader_font_another_file), onRetry)
 }

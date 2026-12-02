@@ -19,7 +19,9 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class AddedReaderFontInfo(val id: String, val name: String, val fileName: String) {
-    init { ReaderFont.Added(id) }
+    init {
+        ReaderFont.Added(id)
+    }
     val choice: ReaderFont.Added get() = ReaderFont.Added(id)
 }
 
@@ -51,7 +53,8 @@ class ReaderFontLibrary(private val files: ReaderFontFiles, private val settings
             } catch (_: IllegalArgumentException) {
                 emptyList()
             }
-            mutableState.value = ReaderFontLibraryState(loaded = true, fonts = fonts.distinctBy { it.id }.filter { files.exists(it.id) })
+            mutableState.value =
+                ReaderFontLibraryState(loaded = true, fonts = fonts.distinctBy { it.id }.filter { files.exists(it.id) })
         }
     }
 
@@ -64,7 +67,8 @@ class ReaderFontLibrary(private val files: ReaderFontFiles, private val settings
                 val bytes = files.read(font.id) ?: return@withLock null
                 if (bytes.size > MAX_READER_FONT_BYTES || files.sha256(bytes) != font.id) return@withLock null
                 val family = files.loadFamily(font.id, bytes) ?: return@withLock null
-                mutableState.value = mutableState.value.copy(families = mutableState.value.families + (font.id to family))
+                mutableState.value =
+                    mutableState.value.copy(families = mutableState.value.families + (font.id to family))
                 family
             }
         }
@@ -98,14 +102,41 @@ class ReaderFontLibrary(private val files: ReaderFontFiles, private val settings
                     files.write(candidate.info.id, candidate.bytes)
                     settings.putString(INDEX, json.encodeToString(previous.fonts + candidate.info))
                 } catch (failure: Exception) {
-                    files.delete(candidate.info.id)
-                    throw ReaderFontException(ReaderFontProblem.SAVE_FAILED)
+                    try {
+                        files.delete(candidate.info.id)
+                    } catch (cleanup: Exception) {
+                        failure.addSuppressed(cleanup)
+                    }
+                    throw ReaderFontException(ReaderFontProblem.SAVE_FAILED, failure)
                 }
                 mutableState.value = previous.copy(
                     fonts = previous.fonts + candidate.info,
                     families = previous.families + (candidate.info.id to candidate.family),
                 )
                 candidate.info
+            }
+        }
+    }
+
+    suspend fun remove(font: ReaderFont.Added) {
+        initialize()
+        withContext(NonCancellable + Dispatchers.IO) {
+            mutex.withLock {
+                val previous = mutableState.value
+                if (previous.fonts.none { it.id == font.id }) return@withLock
+                val remaining = previous.fonts.filterNot { it.id == font.id }
+                try {
+                    settings.putString(INDEX, json.encodeToString(remaining))
+                    files.delete(font.id)
+                } catch (failure: Exception) {
+                    try {
+                        settings.putString(INDEX, json.encodeToString(previous.fonts))
+                    } catch (rollback: Exception) {
+                        failure.addSuppressed(rollback)
+                    }
+                    throw ReaderFontException(ReaderFontProblem.DELETE_FAILED, failure)
+                }
+                mutableState.value = previous.copy(fonts = remaining, families = previous.families - font.id)
             }
         }
     }
@@ -118,5 +149,7 @@ class ReaderFontLibrary(private val files: ReaderFontFiles, private val settings
         null
     }
 
-    companion object { private const val INDEX = "readerAddedFonts" }
+    companion object {
+        private const val INDEX = "readerAddedFonts"
+    }
 }

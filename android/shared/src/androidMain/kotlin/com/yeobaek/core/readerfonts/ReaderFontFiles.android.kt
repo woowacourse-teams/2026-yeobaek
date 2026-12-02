@@ -34,7 +34,10 @@ class AndroidReaderFontFiles(
         val destination = file(id)
         val temporary = File.createTempFile("reader-font-", ".tmp", directory)
         try {
-            temporary.outputStream().use { stream -> stream.write(bytes); stream.fd.sync() }
+            temporary.outputStream().use { stream ->
+                stream.write(bytes)
+                stream.fd.sync()
+            }
             check(temporary.renameTo(destination)) { "Could not save reader font" }
         } finally {
             temporary.delete()
@@ -60,18 +63,28 @@ class AndroidReaderFontFiles(
     }
 
     override fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {
+            (it.toInt() and 255).toString(16).padStart(2, '0')
+        }
 }
 
-private object ReaderFontLibraryHolder { var instance: ReaderFontLibrary? = null }
+private object ReaderFontLibraryHolder {
+    var instance: ReaderFontLibrary? = null
+}
 
 @Composable
 actual fun rememberReaderFontLibrary(): ReaderFontLibrary {
     val application = LocalContext.current.applicationContext
     return remember(application) {
         synchronized(ReaderFontLibraryHolder) {
-            ReaderFontLibraryHolder.instance ?: ReaderFontLibrary(AndroidReaderFontFiles(application), SharedPreferencesSettings(application.getSharedPreferences("reader-font-library", Context.MODE_PRIVATE)))
-                .also { ReaderFontLibraryHolder.instance = it }
+            ReaderFontLibraryHolder.instance
+                ?: ReaderFontLibrary(
+                    AndroidReaderFontFiles(application),
+                    SharedPreferencesSettings(
+                        application.getSharedPreferences("reader-font-library", Context.MODE_PRIVATE),
+                    ),
+                )
+                    .also { ReaderFontLibraryHolder.instance = it }
         }
     }
 }

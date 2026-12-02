@@ -32,10 +32,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -113,10 +114,19 @@ fun ReaderScreen(
 ) {
     val fonts by fontLibrary.state.collectAsState()
     val selectedFont = uiState.readerSettings.font
-    val fontReady = selectedFont !is ReaderFont.Added || fonts.families.containsKey(selectedFont.id)
+    var displayedFamily by remember(selectedFont, fontLibrary) { mutableStateOf<FontFamily?>(null) }
+    val loadedFamily = (selectedFont as? ReaderFont.Added)?.let { fonts.families[it.id] }
+    SideEffect { if (loadedFamily != null) displayedFamily = loadedFamily }
+    // Keep the current layout until deleting the selected font switches settings to Maruburi.
+    val displayedFonts = if (selectedFont is ReaderFont.Added && loadedFamily == null) {
+        displayedFamily?.let { fonts.families + (selectedFont.id to it) } ?: fonts.families
+    } else {
+        fonts.families
+    }
+    val fontReady = selectedFont !is ReaderFont.Added || displayedFonts.containsKey(selectedFont.id)
     val readerLoadState = if (fontReady) uiState.loadState else ReaderLoadState.Loading
     LaunchedEffect(fontLibrary) { fontLibrary.initialize() }
-    ReaderAppearanceTheme(uiState.readerSettings.theme, addedFonts = fonts.families) {
+    ReaderAppearanceTheme(uiState.readerSettings.theme, addedFonts = displayedFonts) {
         if (progressSaveError != null) {
             AlertDialog(
                 onDismissRequest = actions.onProgressSaveErrorDismiss,
@@ -213,6 +223,7 @@ fun ReaderScreen(
                     },
                     onThemeChange = actions.onReaderThemeChange,
                     onFontChange = { font -> actions.onReaderFontChange(font, ::prepareLayoutChange) },
+                    onSelectedFontRemoved = { actions.onReaderFontFallback(::prepareLayoutChange) },
                     onReset = {
                         prepareLayoutChange(ReaderSettings())
                         actions.onReaderSettingsReset()

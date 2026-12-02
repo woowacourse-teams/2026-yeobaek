@@ -14,15 +14,15 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSFileHandle
-import platform.darwin.NSObject
 import platform.Foundation.NSURL
+import platform.Foundation.closeFile
 import platform.Foundation.fileHandleForReadingAtPath
 import platform.Foundation.readDataOfLength
-import platform.Foundation.closeFile
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UniformTypeIdentifiers.UTTypeData
 import platform.UniformTypeIdentifiers.UTTypeFont
+import platform.darwin.NSObject
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
@@ -46,7 +46,11 @@ actual fun rememberPlatformReaderFontPicker(onResult: (ReaderFontPickResult) -> 
                                 ?: throw ReaderFontException(ReaderFontProblem.READ_FAILED)
                             val bytes = try {
                                 val data = handle.readDataOfLength((MAX_READER_FONT_BYTES + 1).toULong())
-                                if (data.length > MAX_READER_FONT_BYTES.toULong()) throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
+                                if (data.length >
+                                    MAX_READER_FONT_BYTES.toULong()
+                                ) {
+                                    throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
+                                }
                                 data.fontBytes()
                             } finally {
                                 handle.closeFile()
@@ -71,7 +75,10 @@ actual fun rememberPlatformReaderFontPicker(onResult: (ReaderFontPickResult) -> 
             }
         }
     }
-    val picker = remember { UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeFont, UTTypeData), asCopy = true) }
+    val picker =
+        remember {
+            UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeFont, UTTypeData), asCopy = true)
+        }
     DisposableEffect(picker) {
         onDispose { if (picker.presentingViewController != null) picker.dismissViewControllerAnimated(false, null) }
     }

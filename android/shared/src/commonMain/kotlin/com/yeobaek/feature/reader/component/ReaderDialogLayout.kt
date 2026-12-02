@@ -47,7 +47,13 @@ internal fun ReaderDialogLayout(
             Surface(
                 modifier = Modifier.width(minOf(maxWidth, 400.dp)).heightIn(max = maxHeight),
                 shape = RoundedCornerShape(15.dp),
-                color = if (theme == ReaderTheme.DARK) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background,
+                color = if (theme ==
+                    ReaderTheme.DARK
+                ) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 8.dp,
             ) {
@@ -67,11 +73,23 @@ internal fun ReaderDialogLayout(
 internal fun ReaderFontDialogHeader(title: String, onBack: () -> Unit, onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
-            Icon(painterResource(Res.drawable.ic_back_arrow), stringResource(Res.string.reader_font_back), Modifier.size(24.dp))
+            Icon(
+                painterResource(Res.drawable.ic_back_arrow),
+                stringResource(Res.string.reader_font_back),
+                Modifier.size(24.dp),
+            )
         }
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 25.sp))
+        Text(
+            title,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, lineHeight = 25.sp),
+        )
         IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
-            Icon(painterResource(Res.drawable.ic_close), stringResource(Res.string.reader_settings_close), Modifier.size(24.dp))
+            Icon(
+                painterResource(Res.drawable.ic_close),
+                stringResource(Res.string.reader_settings_close),
+                Modifier.size(24.dp),
+            )
         }
     }
 }

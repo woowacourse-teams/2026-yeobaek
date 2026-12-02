@@ -27,16 +27,27 @@ actual fun rememberPlatformReaderFontPicker(onResult: (ReaderFontPickResult) -> 
                 val result = withContext(Dispatchers.IO) {
                     try {
                         val resolver = context.contentResolver
-                        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                            if (cursor.moveToFirst()) cursor.getString(0) else null
-                        } ?: uri.lastPathSegment.orEmpty()
+                        val name =
+                            resolver.query(
+                                uri,
+                                arrayOf(OpenableColumns.DISPLAY_NAME),
+                                null,
+                                null,
+                                null,
+                            )?.use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0) else null
+                            } ?: uri.lastPathSegment.orEmpty()
                         val bytes = resolver.openInputStream(uri)?.use { input ->
                             val output = ByteArrayOutputStream()
                             val buffer = ByteArray(8192)
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
-                                if (output.size() + count > MAX_READER_FONT_BYTES) throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
+                                if (output.size() + count >
+                                    MAX_READER_FONT_BYTES
+                                ) {
+                                    throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
+                                }
                                 output.write(buffer, 0, count)
                             }
                             output.toByteArray()
