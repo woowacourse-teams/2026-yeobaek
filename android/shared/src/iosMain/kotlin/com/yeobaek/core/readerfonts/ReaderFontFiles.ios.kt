@@ -23,10 +23,8 @@ import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDomainMask
-import platform.Foundation.closeFile
 import platform.Foundation.create
 import platform.Foundation.fileHandleForReadingAtPath
-import platform.Foundation.readDataOfLength
 import platform.Foundation.writeToURL
 import platform.posix.memcpy
 
@@ -54,12 +52,9 @@ class IOSReaderFontFiles(private val customDirectory: NSURL? = null) : ReaderFon
 
     override suspend fun read(id: String): ByteArray? = withContext(Dispatchers.IO) {
         val handle = NSFileHandle.fileHandleForReadingAtPath(requireNotNull(file(id).path)) ?: return@withContext null
-        try {
-            val data = handle.readDataOfLength((MAX_READER_FONT_BYTES + 1).toULong())
-            if (data.length == 0uL || data.length > MAX_READER_FONT_BYTES.toULong()) null else data.fontBytes()
-        } finally {
-            handle.closeFile()
-        }
+        val data = handle.readAndCloseReaderFontData((MAX_READER_FONT_BYTES + 1).toULong())
+            ?: return@withContext null
+        if (data.length == 0uL || data.length > MAX_READER_FONT_BYTES.toULong()) null else data.fontBytes()
     }
 
     override suspend fun write(id: String, bytes: ByteArray) = withContext(Dispatchers.IO) {

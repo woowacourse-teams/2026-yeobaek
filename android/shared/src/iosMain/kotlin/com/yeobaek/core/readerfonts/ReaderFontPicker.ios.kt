@@ -16,9 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSURL
-import platform.Foundation.closeFile
 import platform.Foundation.fileHandleForReadingAtPath
-import platform.Foundation.readDataOfLength
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UniformTypeIdentifiers.UTTypeData
@@ -49,17 +47,12 @@ actual fun rememberPlatformReaderFontPicker(
                         try {
                             val handle = NSFileHandle.fileHandleForReadingAtPath(requireNotNull(url.path))
                                 ?: throw ReaderFontException(ReaderFontProblem.READ_FAILED)
-                            val bytes = try {
-                                val data = handle.readDataOfLength((MAX_READER_FONT_BYTES + 1).toULong())
-                                if (data.length >
-                                    MAX_READER_FONT_BYTES.toULong()
-                                ) {
-                                    throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
-                                }
-                                data.fontBytes()
-                            } finally {
-                                handle.closeFile()
+                            val data = handle.readAndCloseReaderFontData((MAX_READER_FONT_BYTES + 1).toULong())
+                                ?: throw ReaderFontException(ReaderFontProblem.READ_FAILED)
+                            if (data.length > MAX_READER_FONT_BYTES.toULong()) {
+                                throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
                             }
+                            val bytes = data.fontBytes()
                             ReaderFontPickResult.Picked(PickedReaderFont(url.lastPathComponent.orEmpty(), bytes))
                         } catch (cancelled: CancellationException) {
                             throw cancelled
