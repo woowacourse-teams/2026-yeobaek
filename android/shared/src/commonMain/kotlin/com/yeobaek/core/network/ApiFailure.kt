@@ -12,10 +12,10 @@ import kotlinx.serialization.json.JsonPrimitive
 
 enum class ApiFailureKind { CONNECTION, TIMEOUT, SERVER, REJECTED, INVALID_RESPONSE, UNKNOWN }
 
-class ApiException(
+open class ApiException(
     val kind: ApiFailureKind,
-    val statusCode: Int? = null,
-    val code: String? = null,
+    open val statusCode: Int? = null,
+    open val code: String? = null,
     cause: Throwable? = null,
 ) : Exception("API failure: kind=$kind status=$statusCode code=$code", cause)
 
