@@ -83,26 +83,10 @@ fun App(
                 appContainer.trackDebugEvent(NavigationBackIgnored)
             }
         }
-        val startDestination = if (appContainer.userPreferences.getUserId() == null) {
-            Nickname
-        } else {
-            val isFinishGuide = appContainer.guideOnboardingPreferences.getGuideState()
-            val isFinishOnboarding = appContainer.guideOnboardingPreferences.getOnboardingState()
-
-            when (isFinishGuide) {
-                true if isFinishOnboarding -> {
-                    Home
-                }
-
-                true if !isFinishOnboarding -> {
-                    Onboarding
-                }
-
-                else -> {
-                    Guide(fromMyPage = false)
-                }
-            }
-        }
+        val startDestination = rememberAppStartDestination(
+            userPreferences = appContainer.userPreferences,
+            guideOnboardingPreferences = appContainer.guideOnboardingPreferences,
+        )
 
         NavHost(
             navController = navController,
