@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.model.CommentUiModel
@@ -52,8 +53,7 @@ fun CommentList(
         return
     }
     when {
-        uiState.isLoading -> CommentListMessage(
-            text = "댓글을 불러오는 중이에요.",
+        uiState.isLoading -> LoadingContent(
             modifier = modifier,
         )
 

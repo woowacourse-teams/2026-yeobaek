@@ -25,10 +25,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +37,7 @@ import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackBookList
 import com.yeobaek.core.common.getGridCount
 import com.yeobaek.core.designsystem.component.ApiErrorContent
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
 import com.yeobaek.feature.book.detail.BookDetailContent
@@ -72,7 +70,7 @@ fun OnboardingScreen(
     onMetadataViewed: (BookMetadataSection) -> Unit = {},
     onRetryBooks: () -> Unit = {},
 ) {
-    var isLoading by remember { mutableStateOf(false) }
+    val isLoading = uiState.publicRoomState is PublicRoomState.Loading
     val snackbarHostState = remember { SnackbarHostState() }
     val sheetState = rememberModalBottomSheetState()
     val bookGridState = rememberLazyGridState()
@@ -87,40 +85,20 @@ fun OnboardingScreen(
     }
 
     LaunchedEffect(uiState.initBookState) {
-        when (uiState.initBookState) {
-            is InitBookState.Loading -> {
-                isLoading = true
-            }
-
-            is InitBookState.Success -> {
-                isLoading = false
-            }
-
-            is InitBookState.Failure -> {
-                isLoading = false
-                snackbarHostState.showSnackbar(
-                    message = (uiState.initBookState).message,
-                )
-            }
-
-            is InitBookState.Idle -> return@LaunchedEffect
-        }
+        val failure = uiState.initBookState as? InitBookState.Failure ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message = failure.message)
     }
 
     LaunchedEffect(uiState.publicRoomState) {
         when (uiState.publicRoomState) {
-            is PublicRoomState.Loading -> {
-                isLoading = true
-            }
+            is PublicRoomState.Loading -> Unit
 
             is PublicRoomState.Success -> {
-                isLoading = false
                 closeBottomSheet()
                 navigateToHome()
             }
 
             is PublicRoomState.Failure -> {
-                isLoading = false
                 snackbarHostState.showSnackbar(
                     message = (uiState.publicRoomState).message,
                 )
@@ -202,9 +180,8 @@ fun OnboardingScreen(
                         },
                     )
 
-                    uiState.initBookState !is InitBookState.Success -> BookListStatus(
-                        message = "책 로딩중...",
-                        modifier = Modifier.weight(1f),
+                    uiState.initBookState !is InitBookState.Success -> LoadingContent(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     )
 
                     searchFailure != null -> ApiErrorContent(
@@ -216,9 +193,8 @@ fun OnboardingScreen(
                         },
                     )
 
-                    uiState.searchState is SearchState.Loading -> BookListStatus(
-                        message = "책 검색중...",
-                        modifier = Modifier.weight(1f),
+                    uiState.searchState is SearchState.Loading -> LoadingContent(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     )
 
                     uiState.bookUiModelList.isEmpty() -> BookListStatus(

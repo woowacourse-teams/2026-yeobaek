@@ -40,6 +40,7 @@ import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.getGridCount
 import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.component.BookItem
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.component.YeobaekTextField
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.group.create.model.SelectBookUiModel
@@ -168,7 +169,7 @@ private fun BookSelectionContent(
         return
     }
     if (bookState !is BookState.Success) {
-        BookSelectionStatus(message = "책 로딩중...", modifier = modifier)
+        LoadingContent(modifier.fillMaxSize())
         return
     }
     when (searchState) {
@@ -195,9 +196,8 @@ private fun BookSelectionContent(
             onRetry = onRetry,
         )
 
-        is SearchState.Loading -> BookSelectionStatus(
-            message = "책 검색중...",
-            modifier = modifier,
+        is SearchState.Loading -> LoadingContent(
+            modifier = modifier.fillMaxSize(),
         )
     }
 }
@@ -264,9 +264,8 @@ private fun CreateBookSelectionContent(
             isError = true,
         )
 
-        is BookState.Idle, BookState.Loading -> BookSelectionStatus(
-            message = "책 로딩중...",
-            modifier = modifier,
+        is BookState.Idle, BookState.Loading -> LoadingContent(
+            modifier = modifier.fillMaxSize(),
         )
     }
 }
