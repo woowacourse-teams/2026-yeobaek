@@ -47,7 +47,8 @@ internal fun readerFontDisplayName(file: PickedReaderFont): String {
     ) {
         invalidFont()
     }
-    val candidates = mutableListOf<Pair<Int, String>>()
+    var bestName: String? = null
+    var bestScore = -1
     repeat(count) { index ->
         val record = nameStart + 6 + index * 12
         val platform = u16(record)
@@ -56,6 +57,10 @@ internal fun readerFontDisplayName(file: PickedReaderFont): String {
         val length = u16(record + 8)
         val start = storage.toLong() + u16(record + 10)
         if (start + length > nameEnd || nameId !in setOf(1, 4) || length == 0) return@repeat
+        val score = (if (nameId == 4) 10 else 0) +
+            (if (platform == 3) 4 else 0) +
+            (if (language == 0x412) 2 else 0)
+        if (score <= bestScore) return@repeat
         val raw = bytes.copyOfRange(start.toInt(), start.toInt() + length)
         val text = when (platform) {
             0, 3 -> {
@@ -71,12 +76,11 @@ internal fun readerFontDisplayName(file: PickedReaderFont): String {
             else -> return@repeat
         }.filterNot { it.isISOControl() }.trim().take(128)
         if (text.isNotEmpty()) {
-            candidates +=
-                ((if (nameId == 4) 10 else 0) + (if (platform == 3) 4 else 0) + (if (language == 0x412) 2 else 0)) to
-                text
+            bestName = text
+            bestScore = score
         }
     }
-    return candidates.maxByOrNull { it.first }?.second ?: file.fileName.substringBeforeLast('.').take(128)
+    return bestName ?: file.fileName.substringBeforeLast('.').take(128)
 }
 
 private fun invalidFont(): Nothing = throw ReaderFontException(ReaderFontProblem.INVALID_FILE)
