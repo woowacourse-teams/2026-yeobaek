@@ -3,6 +3,9 @@ package com.yeobaek
 import androidx.lifecycle.ViewModelStore
 import com.yeobaek.core.analytics.AnalyticsTracker
 import com.yeobaek.core.analytics.NoOpAnalyticsClient
+import com.yeobaek.core.crashlytics.CrashSink
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.data.model.RecentReadingModel
 import com.yeobaek.data.model.UserModel
@@ -82,7 +85,7 @@ class NicknameViewModelTest {
 
             assertEquals("새닉네임", vm.uiState.nicknameValue)
             assertEquals(
-                "변경 실패",
+                "닉네임을 변경하지 못했어요. 다시 시도해 주세요.",
                 assertIs<NicknameUpdateState.Failure>(vm.uiState.nicknameUpdateState).message,
             )
             assertTrue(vm.uiState.isEnabled)
@@ -177,6 +180,44 @@ class NicknameViewModelTest {
         }
     }
 
+    @Test
+    fun signupConnectionFailureKeepsValidInputAndCanBeSubmittedAgain() = runTest {
+        withViewModel { vm, repository ->
+            repository.failure = ApiException(ApiFailureKind.CONNECTION)
+            vm.onNicknameValueChange("새닉네임")
+            vm.setNickname()
+            vm.setNickname()
+            runCurrent()
+            assertEquals(listOf("새닉네임"), repository.requests)
+            assertTrue(vm.uiState.nicknameState)
+            assertTrue(vm.uiState.isEnabled)
+            assertFalse(vm.uiState.successNicknameSet)
+            assertEquals("새닉네임", vm.uiState.nicknameValue)
+            assertTrue(vm.uiState.error!!.message.contains("인터넷"))
+            repository.failure = null
+            vm.setNickname()
+            runCurrent()
+            assertTrue(vm.uiState.successNicknameSet)
+            assertEquals(2, repository.requests.size)
+        }
+    }
+
+    @Test
+    fun duplicateNicknameHasItsOwnMessageAndRequiresEditing() = runTest {
+        withViewModel { vm, repository ->
+            repository.failure = ApiException(ApiFailureKind.REJECTED, 400, "DUPLICATE_NICKNAME")
+            vm.onNicknameValueChange("사용중인이름")
+            vm.setNickname()
+            runCurrent()
+            assertFalse(vm.uiState.nicknameState)
+            assertFalse(vm.uiState.isEnabled)
+            assertTrue(vm.uiState.error!!.message.contains("이미 사용 중"))
+            vm.onNicknameValueChange("다른이름")
+            assertEquals(null, vm.uiState.error)
+            assertTrue(vm.uiState.isEnabled)
+        }
+    }
+
     private suspend fun TestScope.withViewModel(
         initialNickname: String? = null,
         block: suspend (NicknameViewModel, FakeUserRepository) -> Unit,
@@ -187,7 +228,7 @@ class NicknameViewModelTest {
             val repository = FakeUserRepository()
             val vm = NicknameViewModel(
                 userRepository = repository,
-                crashReporter = CrashReporter(isDebug = true),
+                crashReporter = CrashReporter(isDebug = true, sink = TestCrashSink),
                 analyticsTracker = AnalyticsTracker(NoOpAnalyticsClient),
                 initialNickname = initialNickname,
             )
@@ -197,6 +238,12 @@ class NicknameViewModelTest {
             store.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    private object TestCrashSink : CrashSink {
+        override fun log(message: String) = Unit
+        override fun setCustomKeys(values: Map<String, Any>) = Unit
+        override fun recordException(throwable: Throwable) = Unit
     }
 
     private class FakeUserRepository : UserRepository {
@@ -212,7 +259,12 @@ class NicknameViewModelTest {
             return result
         }
 
-        override suspend fun setUserData(nickname: String): UserModel = error("회원가입을 호출하면 안 됩니다.")
+        override suspend fun setUserData(nickname: String): UserModel {
+            requests.add(nickname)
+            beforeUpdate()
+            failure?.let { throw it }
+            return result
+        }
         override suspend fun getRecentReading(): RecentReadingModel? = null
         override suspend fun getUserId(): Int = 7
         override suspend fun getUsername(): String = "기존닉네임"
