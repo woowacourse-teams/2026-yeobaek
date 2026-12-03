@@ -2,6 +2,7 @@ package com.yeobaek.feature.reader
 
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.feature.reader.model.CommentUiModel
 
 data class CommentSheetUiState(
@@ -18,6 +19,9 @@ data class CommentSheetUiState(
     val isSubmitting: Boolean = false,
     val isDeleting: Boolean = false,
     val loadErrorMessage: String? = null,
+    val loadRecovery: ApiRecovery = ApiRecovery.RETRY,
+    val submitRecovery: ApiRecovery = ApiRecovery.RETRY,
+    val uncertainContent: String? = null,
     val submitErrorMessage: String? = null,
     val deleteErrorMessage: String? = null,
     val likeErrorMessage: String? = null,

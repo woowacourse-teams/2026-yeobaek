@@ -91,6 +91,7 @@ sealed interface CommentedSentenceMode {
     data object Exists : CommentedSentenceMode
     data class Failed(
         val message: String,
+        val recovery: ApiRecovery = ApiRecovery.RETRY,
     ) : CommentedSentenceMode
 }
 

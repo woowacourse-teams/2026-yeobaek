@@ -28,6 +28,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.CommentPresentation
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
@@ -162,9 +165,19 @@ fun CommentThreadInput(
     onBeforeSubmit: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
+    uiState.submitErrorMessage?.let { message ->
+        ApiErrorContent(
+            ApiErrorUi(message, uiState.submitRecovery),
+            modifier = Modifier.padding(horizontal = 24.dp),
+            onCheckResult = actions.onRetry,
+            onBack = actions.onDismiss,
+        )
+    }
     CommentInput(
         value = uiState.input,
-        enabled = !uiState.isSubmitting,
+        enabled = !uiState.isSubmitting && !uiState.isDeleting,
+        submitEnabled =
+            !uiState.isLoading && uiState.loadErrorMessage == null && uiState.submitRecovery == ApiRecovery.RETRY,
         isEditing = uiState.editingCommentId != null,
         onValueChange = actions.onInputChange,
         onSubmit = {

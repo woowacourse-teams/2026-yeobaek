@@ -8,6 +8,8 @@ import com.yeobaek.core.analytics.CommentCollectionCardContext
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.EventResult
+import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -119,6 +121,14 @@ class CommentSheetController(
                     ?: sheetSourceOf(savedStateHandle[SHEET_TARGET_PASSAGE_SEQUENCE_KEY]),
             targetPassageSequence = savedStateHandle[SHEET_TARGET_PASSAGE_SEQUENCE_KEY],
             input = savedStateHandle.get<String>(SHEET_INPUT_KEY).orEmpty(),
+            uncertainContent = savedStateHandle[SHEET_UNCERTAIN_CONTENT_KEY],
+            submitRecovery = if (savedStateHandle.get<String>(SHEET_UNCERTAIN_CONTENT_KEY) !=
+                null
+            ) {
+                ApiRecovery.CHECK_RESULT
+            } else {
+                ApiRecovery.RETRY
+            },
             editingCommentId = savedStateHandle[SHEET_EDITING_COMMENT_ID_KEY],
             scrollToLatestPending = savedStateHandle[SHEET_SCROLL_TO_LATEST_KEY] ?: false,
             isLoading = true,
@@ -136,7 +146,13 @@ class CommentSheetController(
 
     fun retryLoad() {
         val sheet = uiState ?: return
-        if (sheet.isLoading) return
+        if (sheet.isLoading ||
+            sheet.isSubmitting ||
+            sheet.isDeleting ||
+            (sheet.loadErrorMessage != null && sheet.loadRecovery != ApiRecovery.RETRY)
+        ) {
+            return
+        }
 
         uiState = sheet.copy(
             isLoading = true,
@@ -243,8 +259,19 @@ class CommentSheetController(
                 ) { sheet ->
                     sheet.copy(
                         comments = comments,
+                        input = if (sheet.uncertainContent != null &&
+                            sheet.input.trim() == sheet.uncertainContent &&
+                            comments.any { it.isMine && it.content == sheet.uncertainContent }
+                        ) {
+                            ""
+                        } else {
+                            sheet.input
+                        },
                         isLoading = false,
                         loadErrorMessage = null,
+                        submitErrorMessage = null,
+                        submitRecovery = ApiRecovery.RETRY,
+                        uncertainContent = null,
                     )
                 }
                 if (isRefresh) onCommentCountChanged(sentenceId, comments.size)
@@ -264,11 +291,12 @@ class CommentSheetController(
                 )
                 updateSheet(
                     sentenceId = sentenceId,
-                    isWaiting = { sheet -> sheet.isLoading || sheet.loadErrorMessage != null },
+                    isWaiting = { sheet -> isRefresh || sheet.isLoading || sheet.loadErrorMessage != null },
                 ) { sheet ->
                     sheet.copy(
                         isLoading = false,
-                        loadErrorMessage = "댓글을 불러오지 못했습니다.",
+                        loadErrorMessage = exception.apiError("댓글을 불러오지 못했어요.").message,
+                        loadRecovery = exception.apiError().recovery,
                     )
                 }
             }
@@ -314,6 +342,7 @@ class CommentSheetController(
         savedStateHandle.remove<Int>(SHEET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<Int>(SHEET_TARGET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<String>(SHEET_INPUT_KEY)
+        savedStateHandle.remove<String>(SHEET_UNCERTAIN_CONTENT_KEY)
         savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         savedStateHandle.remove<Boolean>(SHEET_SCROLL_TO_LATEST_KEY)
     }
@@ -323,7 +352,14 @@ class CommentSheetController(
 
         uiState = sheet.copy(
             input = input,
-            submitErrorMessage = null,
+            submitErrorMessage = sheet.submitErrorMessage.takeIf { sheet.submitRecovery == ApiRecovery.CHECK_RESULT },
+            submitRecovery = if (sheet.submitRecovery ==
+                ApiRecovery.CHECK_RESULT
+            ) {
+                ApiRecovery.CHECK_RESULT
+            } else {
+                ApiRecovery.RETRY
+            },
         )
         persistDraft()
     }
@@ -337,7 +373,7 @@ class CommentSheetController(
 
     fun startEditing(commentId: Long) {
         val sheet = uiState ?: return
-        if (sheet.isSubmitting || sheet.isDeleting) return
+        if (sheet.isSubmitting || sheet.isDeleting || sheet.submitRecovery == ApiRecovery.CHECK_RESULT) return
         val comment = sheet.findMyComment(commentId) ?: return
 
         track(
@@ -471,7 +507,7 @@ class CommentSheetController(
                 ) { currentSheet ->
                     currentSheet.copy(
                         isDeleting = false,
-                        deleteErrorMessage = "댓글을 삭제하지 못했습니다.",
+                        deleteErrorMessage = exception.apiError("댓글을 삭제하지 못했어요.").message,
                     )
                 }
             } finally {
@@ -486,6 +522,8 @@ class CommentSheetController(
         if (
             content.isEmpty() ||
             sheet.isLoading ||
+            sheet.loadErrorMessage != null ||
+            sheet.submitRecovery in setOf(ApiRecovery.CHECK_RESULT, ApiRecovery.GO_BACK, ApiRecovery.EDIT_INPUT) ||
             sheet.isSubmitting ||
             sheet.isDeleting
         ) {
@@ -571,13 +609,20 @@ class CommentSheetController(
                     presentation = presentation,
                     readingSessionId = readingSessionId,
                 )
+                val error = exception.apiError(
+                    "댓글을 저장하지 못했어요. 다시 시도해 주세요.",
+                    checkCreationResult = editingCommentId == null,
+                    inputRequest = true,
+                )
                 updateSheet(
                     sentenceId = sheet.sentenceId,
                     isWaiting = { currentSheet -> sheetVersion == requestSheetVersion && currentSheet.isSubmitting },
                 ) { currentSheet ->
                     currentSheet.copy(
                         isSubmitting = false,
-                        submitErrorMessage = "댓글을 저장하지 못했습니다.",
+                        submitErrorMessage = error.message,
+                        submitRecovery = error.recovery,
+                        uncertainContent = content.takeIf { error.recovery == ApiRecovery.CHECK_RESULT },
                     )
                 }
             } finally {
@@ -616,7 +661,7 @@ class CommentSheetController(
                     isWaiting = { currentSheet -> currentSheet.reportState is ReportState.Loading },
                 ) { currentSheet ->
                     currentSheet.copy(
-                        reportState = ReportState.Failure("댓글 신고를 실패했습니다."),
+                        reportState = ReportState.Failure(exception.apiError("댓글을 신고하지 못했어요.").message),
                     )
                 }
             }
@@ -785,6 +830,7 @@ class CommentSheetController(
     private fun persistDraft() {
         val sheet = uiState?.takeUnless { it.isPanelDeleteOnly } ?: return
         savedStateHandle[SHEET_INPUT_KEY] = sheet.input
+        savedStateHandle[SHEET_UNCERTAIN_CONTENT_KEY] = sheet.uncertainContent
         if (sheet.editingCommentId == null) {
             savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         } else {
@@ -842,6 +888,7 @@ class CommentSheetController(
         const val SHEET_COMMENTS_SHOWN_KEY = "commentSheetCommentsShown"
         const val SHEET_PASSAGE_SEQUENCE_KEY = "commentSheetPassageSequence"
         const val SHEET_TARGET_PASSAGE_SEQUENCE_KEY = "commentSheetTargetPassageSequence"
+        const val SHEET_UNCERTAIN_CONTENT_KEY = "commentSheetUncertainContent"
         const val SHEET_INPUT_KEY = "commentSheetInput"
         const val SHEET_EDITING_COMMENT_ID_KEY = "commentSheetEditingCommentId"
         const val SHEET_SCROLL_TO_LATEST_KEY = "commentSheetScrollToLatest"

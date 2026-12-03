@@ -951,7 +951,8 @@ class ReaderViewModel(
                     collectionLoadFailure = failureReason
                     uiState = uiState.copy(
                         commentedSentenceMode = CommentedSentenceMode.Failed(
-                            message = "댓글을 불러오지 못했습니다.",
+                            message = e.apiError("댓글을 불러오지 못했어요.").message,
+                            recovery = e.apiError().recovery,
                         ),
                     )
                 }
