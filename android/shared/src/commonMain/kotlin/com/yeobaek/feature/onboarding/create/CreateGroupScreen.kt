@@ -35,6 +35,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.component.YeobaekButton
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
@@ -56,6 +57,8 @@ fun CreateGroupScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var isLoading by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val createRecovery = (uiState.createGroupState as? CreateGroupState.Failure)?.recovery
+    val checkResult = createRecovery == ApiRecovery.CHECK_RESULT || createRecovery == ApiRecovery.GO_BACK
 
     PlatformBackHandler(
         enabled = true,
@@ -174,10 +177,12 @@ fun CreateGroupScreen(
                 )
             }
             YeobaekButton(
-                text = "모임 만들기",
-                onClick = onClickCreateGroup,
+                text = if (checkResult) "목록에서 확인" else "모임 만들기",
+                onClick = if (checkResult) navigateToHome else onClickCreateGroup,
                 enabled =
-                    uiState.isGroupNameValid && !isLoading && uiState.createGroupState !is CreateGroupState.Success,
+                    !isLoading &&
+                        uiState.createGroupState !is CreateGroupState.Success &&
+                        (checkResult || (uiState.isGroupNameValid && createRecovery != ApiRecovery.EDIT_INPUT)),
             )
         }
     }

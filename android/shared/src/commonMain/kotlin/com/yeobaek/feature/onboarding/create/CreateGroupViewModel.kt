@@ -13,7 +13,9 @@ import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.InvalidReason
 import com.yeobaek.core.analytics.ReadingOnboardingGroupCreateAbandoned
 import com.yeobaek.core.analytics.ReadingOnboardingGroupCreateSubmitted
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -59,15 +61,29 @@ class CreateGroupViewModel(
     }
 
     fun updateGroupNameValue(groupName: String) {
-        if (!uiState.isGroupNameValid && checkGroupName()) {
-            uiState = uiState.copy(isGroupNameValid = true)
+        if (uiState.createGroupState is CreateGroupState.Loading ||
+            uiState.createGroupState is CreateGroupState.Success
+        ) {
+            return
         }
-        uiState = uiState.copy(groupName = groupName.take(20))
+        uiState = uiState.copy(
+            groupName = groupName.take(20),
+            isGroupNameValid = groupName.isNotBlank(),
+            createGroupState = if ((uiState.createGroupState as? CreateGroupState.Failure)?.recovery ==
+                ApiRecovery.CHECK_RESULT
+            ) {
+                uiState.createGroupState
+            } else {
+                CreateGroupState.Idle
+            },
+        )
     }
 
     fun checkGroupName(): Boolean = uiState.groupName.isNotBlank()
 
     fun createGroup() {
+        if ((uiState.createGroupState as? CreateGroupState.Failure)?.recovery == ApiRecovery.CHECK_RESULT) return
+
         if (!checkGroupName()) {
             analyticsTracker.track(
                 ReadingOnboardingGroupCreateSubmitted(
@@ -89,6 +105,7 @@ class CreateGroupViewModel(
             return
         }
 
+        val groupName = uiState.groupName
         uiState = uiState.copy(createGroupState = CreateGroupState.Loading)
         crashReporter.track(
             level = CrashLogLevel.INFO,
@@ -98,7 +115,7 @@ class CreateGroupViewModel(
         viewModelScope.launch {
             try {
                 groupRepository.createGroup(
-                    groupName = uiState.groupName,
+                    groupName = groupName,
                     bookId = bookId,
                 )
                 crashReporter.track(
@@ -119,7 +136,8 @@ class CreateGroupViewModel(
                 analyticsTracker.track(
                     ReadingOnboardingGroupCreateSubmitted(bookId, attemptId, EventResult.FAILURE),
                 )
-                uiState = uiState.copy(createGroupState = CreateGroupState.Failure(e.message ?: "알 수 없는 오류"))
+                val error = e.apiError("모임을 만들지 못했어요. 다시 시도해 주세요.", checkCreationResult = true)
+                uiState = uiState.copy(createGroupState = CreateGroupState.Failure(error.message, error.recovery))
             }
         }
     }
@@ -172,5 +190,5 @@ sealed class CreateGroupState {
     data object Idle : CreateGroupState()
     data object Loading : CreateGroupState()
     data object Success : CreateGroupState()
-    data class Failure(val message: String) : CreateGroupState()
+    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : CreateGroupState()
 }

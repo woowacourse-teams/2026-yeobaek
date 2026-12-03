@@ -23,6 +23,7 @@ fun Throwable.apiError(
             ApiFailureKind.TIMEOUT,
             ApiFailureKind.SERVER,
             ApiFailureKind.INVALID_RESPONSE,
+            ApiFailureKind.UNKNOWN,
         )
     ) {
         return ApiErrorUi("처리 결과를 확인하지 못했어요. 목록에서 결과를 확인해 주세요.", ApiRecovery.CHECK_RESULT)

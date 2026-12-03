@@ -1,6 +1,8 @@
 package com.yeobaek
 
 import androidx.lifecycle.SavedStateHandle
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.feature.group.join.JoinInputState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,5 +73,21 @@ class JoinInputStateTest {
         assertNull(state.beginJoin())
         assertTrue(state.value.codeState)
         assertFalse(state.value.isJoining)
+    }
+
+    @Test
+    fun connectionFailureDoesNotMarkTheInviteCodeInvalidAndEditingClearsTheError() {
+        val state = JoinInputState(SavedStateHandle())
+        state.initialize("ABC123", "request")
+        state.beginJoin()
+        state.finishJoin(false, ApiErrorUi("인터넷 연결을 확인해 주세요."))
+        assertFalse(state.value.codeState)
+        assertTrue(state.value.error!!.canRetry)
+        assertEquals("ABC123", state.value.codeValue)
+        assertEquals("ABC123", state.beginJoin())
+        state.finishJoin(false, ApiErrorUi("코드를 다시 확인해 주세요.", ApiRecovery.EDIT_INPUT))
+        assertTrue(state.value.codeState)
+        state.edit("DEF456")
+        assertNull(state.value.error)
     }
 }

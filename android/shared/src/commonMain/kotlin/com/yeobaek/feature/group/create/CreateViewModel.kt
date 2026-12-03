@@ -26,7 +26,9 @@ import com.yeobaek.core.analytics.GroupCreateAbandoned
 import com.yeobaek.core.analytics.GroupCreateBookSelected
 import com.yeobaek.core.analytics.GroupCreateInitiated
 import com.yeobaek.core.analytics.GroupCreateSubmitted
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -162,9 +164,17 @@ class CreateViewModel(
     }
 
     fun updateGroupNameValue(value: String) {
+        if (uiState.createState is CreateState.Loading || uiState.createState is CreateState.Success) return
         val groupName = value.take(20)
         uiState = uiState.copy(
             groupNameValue = groupName,
+            createState = if ((uiState.createState as? CreateState.Failure)?.recovery ==
+                ApiRecovery.CHECK_RESULT
+            ) {
+                uiState.createState
+            } else {
+                CreateState.Idle
+            },
             isGroupNameValid = true,
         )
         savedStateHandle[GROUP_NAME_KEY] = groupName
@@ -330,11 +340,14 @@ class CreateViewModel(
     }
 
     fun createGroup() {
+        if (createConditionCheck()) return
+        if ((uiState.createState as? CreateState.Failure)?.recovery == ApiRecovery.CHECK_RESULT) return
+
         val selectedBook = uiState.selectedBook
         val selectedBookId = selectedBook?.id
         val groupName = uiState.groupNameValue
 
-        if (uiState.createState is CreateState.Loading) return
+        if (uiState.createState is CreateState.Loading || uiState.createState is CreateState.Success) return
 
         crashReporter.track(
             level = CrashLogLevel.INFO,
@@ -398,9 +411,8 @@ class CreateViewModel(
                         bookList = bookListExposure(),
                     ),
                 )
-                uiState = uiState.copy(
-                    createState = CreateState.Failure(e.message ?: "그룹 생성에 실패했습니다."),
-                )
+                val error = e.apiError("모임을 만들지 못했어요. 다시 시도해 주세요.", checkCreationResult = true)
+                uiState = uiState.copy(createState = CreateState.Failure(error.message, error.recovery))
             }
         }
     }
@@ -463,7 +475,7 @@ sealed class CreateState {
     data object Idle : CreateState()
     data object Loading : CreateState()
     data object Success : CreateState()
-    data class Failure(val message: String) : CreateState()
+    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : CreateState()
 }
 
 sealed class SearchState {
