@@ -296,6 +296,39 @@ class ReaderTelemetryTest {
         assertEquals(1, f.events(ReaderDetailAction.CONTENTS_SHOWN).size)
     }
 
+    @Test fun temporaryFallbackReportsTheDisplayedFontWithoutReplacingTheSelectedFont() {
+        val f = Fixture()
+        f.current = f.current.copy(font = ReaderFont.Added("a".repeat(64)))
+        f.foreground()
+        f.telemetry.surface(
+            ReaderSurface(
+                dataState = "success",
+                fontReady = true,
+                layoutReady = true,
+                displayedFont = ReaderFont.Default,
+                fontReadFailed = true,
+            ),
+        )
+        f.telemetry.rendered(f.current.copy(font = ReaderFont.Default), "not_required")
+        val shown = f.event(ReaderDetailAction.CONTENTS_SHOWN)
+        assertEquals("custom", shown["reader_font"])
+        assertEquals("gowun_dodum", shown["displayed_font_key"])
+        assertEquals(true, shown["font_read_failed"])
+        assertEquals(false, f.telemetry.summary()["used_custom_font"])
+        f.telemetry.surface(
+            ReaderSurface(
+                dataState = "success",
+                fontReady = true,
+                layoutReady = true,
+                displayedFont = f.current.font,
+            ),
+        )
+        f.telemetry.rendered(f.current, "preserved")
+        assertEquals(true, f.telemetry.summary()["used_custom_font"])
+        assertEquals("custom", f.telemetry.context()["displayed_font_key"])
+        assertEquals(false, f.telemetry.context()["font_read_failed"])
+    }
+
     @Test fun fontIdentityIsInstallationLocalAndSelectionOriginPersistsSeparatelyFromItsValue() {
         val preferences = ReaderPreferences(ReaderTestSettings())
         assertEquals(ReaderFontSelectionOrigin.DEFAULT, preferences.getFontSelectionOrigin())

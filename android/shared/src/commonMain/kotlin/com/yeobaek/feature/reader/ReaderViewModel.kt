@@ -144,7 +144,7 @@ class ReaderViewModel(
                     currentBookId?.let { put("book_id", it) }
                     if (event is ReaderClosed) putAll(readerTelemetry.summary())
                     if (event.name in setOf("comment_sheet_contents_shown", "comment_panel_contents_shown")) {
-                        putAll(readerTelemetry.fontProperties(uiState.readerSettings.font, "quote"))
+                        putAll(readerTelemetry.fontProperties(readerTelemetry.displayedFont, "quote"))
                         put("quote_font_size", 15)
                         put("quote_line_height", 24)
                         put("quote_font_weight", "regular")

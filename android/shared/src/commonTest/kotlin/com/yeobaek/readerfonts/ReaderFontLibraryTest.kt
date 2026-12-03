@@ -6,9 +6,11 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 
 class ReaderFontLibraryTest {
@@ -155,6 +157,78 @@ class ReaderFontLibraryTest {
     }
 
     @Test
+    fun aTransientReadFailureKeepsTheCatalogAndCanBeRetried() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val original = ReaderFontLibrary(files, settings)
+        val font = original.add(original.prepare(PickedReaderFont("font.ttf", validFontBytes())))
+        val restored = ReaderFontLibrary(files, settings)
+        files.readFailure = ReaderFontException(ReaderFontProblem.READ_FAILED)
+        assertEquals(ReaderFontLoadResult.ReadFailed, restored.load(font.choice))
+        assertEquals(listOf(font), restored.state.value.fonts)
+        assertTrue(restored.state.value.families.isEmpty())
+        files.readFailure = null
+        assertIs<ReaderFontLoadResult.Loaded>(restored.load(font.choice))
+        assertEquals(listOf(font), restored.state.value.fonts)
+    }
+
+    @Test
+    fun aFailedExistenceProbeDoesNotRemoveTheSavedFont() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val original = ReaderFontLibrary(files, settings)
+        val font = original.add(original.prepare(PickedReaderFont("font.ttf", validFontBytes())))
+        files.existsFailure = ReaderFontException(ReaderFontProblem.READ_FAILED)
+        files.readFailure = ReaderFontException(ReaderFontProblem.READ_FAILED)
+        val restored = ReaderFontLibrary(files, settings)
+        assertEquals(ReaderFontLoadResult.ReadFailed, restored.load(font.choice))
+        assertEquals(listOf(font), restored.state.value.fonts)
+        files.existsFailure = null
+        files.readFailure = null
+        assertIs<ReaderFontLoadResult.Loaded>(restored.load(font.choice))
+    }
+
+    @Test
+    fun missingInvalidAndUnreadableFontsHaveDifferentLoadResults() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val original = ReaderFontLibrary(files, settings)
+        val font = original.add(original.prepare(PickedReaderFont("font.ttf", validFontBytes())))
+        files.saved.remove(font.id)
+        assertEquals(ReaderFontLoadResult.Missing, ReaderFontLibrary(files, settings).load(font.choice))
+        files.saved[font.id] = byteArrayOf(1)
+        assertEquals(ReaderFontLoadResult.Invalid, ReaderFontLibrary(files, settings).load(font.choice))
+        files.saved[font.id] = validFontBytes()
+        files.loadable = false
+        assertEquals(ReaderFontLoadResult.Invalid, ReaderFontLibrary(files, settings).load(font.choice))
+        files.loadFailure = ReaderFontException(ReaderFontProblem.READ_FAILED)
+        assertEquals(ReaderFontLoadResult.ReadFailed, ReaderFontLibrary(files, settings).load(font.choice))
+    }
+
+    @Test
+    fun anOversizedFontIsInvalidRatherThanTemporarilyUnreadable() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val original = ReaderFontLibrary(files, settings)
+        val font = original.add(original.prepare(PickedReaderFont("font.ttf", validFontBytes())))
+        files.readFailure = ReaderFontException(ReaderFontProblem.TOO_LARGE)
+        assertEquals(ReaderFontLoadResult.Invalid, ReaderFontLibrary(files, settings).load(font.choice))
+    }
+
+    @Test
+    fun cancellationIsNotConvertedToAFontFailure() = runTest {
+        val files = TestFontFiles()
+        val settings = ReaderTestSettings()
+        val original = ReaderFontLibrary(files, settings)
+        val font = original.add(original.prepare(PickedReaderFont("font.ttf", validFontBytes())))
+        files.existsFailure = CancellationException("cancel probe")
+        assertFailsWith<CancellationException> { ReaderFontLibrary(files, settings).load(font.choice) }
+        files.existsFailure = null
+        files.readFailure = CancellationException("cancel read")
+        assertFailsWith<CancellationException> { ReaderFontLibrary(files, settings).load(font.choice) }
+    }
+
+    @Test
     fun missingFilesAndCorruptedCatalogDoNotPreventOpeningTheReader() = runTest {
         val files = TestFontFiles()
         val settings = ReaderTestSettings()
@@ -179,8 +253,17 @@ internal class TestFontFiles : ReaderFontFiles {
     var loadable = true
     var failWrite = false
     var failDelete = false
-    override suspend fun exists(id: String) = id in saved
-    override suspend fun read(id: String) = saved[id]
+    var existsFailure: Exception? = null
+    var readFailure: Exception? = null
+    var loadFailure: Exception? = null
+    override suspend fun exists(id: String): Boolean {
+        existsFailure?.let { throw it }
+        return id in saved
+    }
+    override suspend fun read(id: String): ByteArray? {
+        readFailure?.let { throw it }
+        return saved[id]
+    }
     override suspend fun write(id: String, bytes: ByteArray) {
         check(!failWrite)
         saved[id] = bytes.copyOf()
@@ -189,7 +272,10 @@ internal class TestFontFiles : ReaderFontFiles {
         check(!failDelete)
         saved.remove(id)
     }
-    override suspend fun loadFamily(id: String, bytes: ByteArray) = if (loadable) FontFamily.Default else null
+    override suspend fun loadFamily(id: String, bytes: ByteArray): FontFamily? {
+        loadFailure?.let { throw it }
+        return if (loadable) FontFamily.Default else null
+    }
     override fun sha256(bytes: ByteArray) = bytes.contentHashCode().toUInt().toString(16).padStart(64, '0')
 }
 

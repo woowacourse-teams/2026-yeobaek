@@ -100,6 +100,7 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
         fontLibrary: ReaderFontLibrary? = null,
         fontPickerFactory: ReaderFontPickerFactory? = null,
         onReaderEvent: ((ReaderDetailEvent) -> Unit)? = null,
+        onFontFallback: () -> Unit = {},
     ) {
         var ui by mutableStateOf(
             ReaderUiState(
@@ -162,6 +163,7 @@ internal class ReaderViewerSettingsFixture(private val rule: ComposeContentTestR
                 val target = ui.readerSettings.copy(font = ReaderFont.Default)
                 beforeChange(target)
                 ui = ui.copy(readerSettings = target)
+                onFontFallback()
                 commitSettings()
             },
             onReaderFontChange = { font, beforeChange ->

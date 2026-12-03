@@ -54,24 +54,52 @@ class ReaderFontLibrary(private val files: ReaderFontFiles, private val settings
                 emptyList()
             }
             mutableState.value =
-                ReaderFontLibraryState(loaded = true, fonts = fonts.distinctBy { it.id }.filter { files.exists(it.id) })
+                ReaderFontLibraryState(
+                    loaded = true,
+                    fonts = fonts.distinctBy { it.id }.filter { font ->
+                        try {
+                            files.exists(font.id)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            true
+                        }
+                    },
+                )
         }
     }
 
-    suspend fun family(font: ReaderFont.Added): FontFamily? {
+    suspend fun load(font: ReaderFont.Added): ReaderFontLoadResult = try {
         initialize()
-        return withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             mutex.withLock {
-                mutableState.value.families[font.id]?.let { return@withLock it }
-                if (mutableState.value.fonts.none { it.id == font.id }) return@withLock null
-                val bytes = files.read(font.id) ?: return@withLock null
-                if (bytes.size > MAX_READER_FONT_BYTES || files.sha256(bytes) != font.id) return@withLock null
-                val family = files.loadFamily(font.id, bytes) ?: return@withLock null
+                mutableState.value.families[font.id]?.let { return@withLock ReaderFontLoadResult.Loaded(it) }
+                if (mutableState.value.fonts.none { it.id == font.id }) return@withLock ReaderFontLoadResult.Missing
+                val bytes = files.read(font.id) ?: return@withLock ReaderFontLoadResult.Missing
+                if (bytes.isEmpty() || bytes.size > MAX_READER_FONT_BYTES || files.sha256(bytes) != font.id) {
+                    return@withLock ReaderFontLoadResult.Invalid
+                }
+                val family = files.loadFamily(font.id, bytes) ?: return@withLock ReaderFontLoadResult.Invalid
                 mutableState.value =
                     mutableState.value.copy(families = mutableState.value.families + (font.id to family))
-                family
+                ReaderFontLoadResult.Loaded(family)
             }
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: ReaderFontException) {
+        when (failure.problem) {
+            ReaderFontProblem.INVALID_FILE, ReaderFontProblem.TOO_LARGE -> ReaderFontLoadResult.Invalid
+            else -> ReaderFontLoadResult.ReadFailed
+        }
+    } catch (_: Exception) {
+        ReaderFontLoadResult.ReadFailed
+    }
+
+    suspend fun family(font: ReaderFont.Added): FontFamily? = when (val result = load(font)) {
+        is ReaderFontLoadResult.Loaded -> result.family
+        ReaderFontLoadResult.Missing, ReaderFontLoadResult.Invalid -> null
+        ReaderFontLoadResult.ReadFailed -> throw ReaderFontException(ReaderFontProblem.READ_FAILED)
     }
 
     suspend fun prepare(file: PickedReaderFont): ReaderFontCandidate {
@@ -141,13 +169,8 @@ class ReaderFontLibrary(private val files: ReaderFontFiles, private val settings
         }
     }
 
-    suspend fun familyOrNull(font: ReaderFont.Added): FontFamily? = try {
-        family(font)
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        null
-    }
+    suspend fun familyOrNull(font: ReaderFont.Added): FontFamily? =
+        (load(font) as? ReaderFontLoadResult.Loaded)?.family
 
     companion object {
         private const val INDEX = "readerAddedFonts"

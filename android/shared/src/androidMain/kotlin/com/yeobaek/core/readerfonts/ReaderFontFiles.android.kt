@@ -2,13 +2,18 @@ package com.yeobaek.core.readerfonts
 
 import android.content.Context
 import android.graphics.Typeface
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import com.russhwolf.settings.SharedPreferencesSettings
 import com.yeobaek.core.readersettings.ReaderFont
+import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,11 +27,33 @@ class AndroidReaderFontFiles(
         return File(directory, "$id.font")
     }
 
-    override suspend fun exists(id: String): Boolean = withContext(Dispatchers.IO) { file(id).isFile }
+    override suspend fun exists(id: String): Boolean = withContext(Dispatchers.IO) {
+        file(id).statOrNull() != null
+    }
 
     override suspend fun read(id: String): ByteArray? = withContext(Dispatchers.IO) {
         val file = file(id)
-        if (!file.isFile || file.length() > MAX_READER_FONT_BYTES) null else file.readBytes()
+        val stat = file.statOrNull() ?: return@withContext null
+        if (!OsConstants.S_ISREG(stat.st_mode)) throw ReaderFontException(ReaderFontProblem.INVALID_FILE)
+        try {
+            file.inputStream().use { stream ->
+                val size = stream.channel.size()
+                if (size == 0L) throw ReaderFontException(ReaderFontProblem.INVALID_FILE)
+                if (size > MAX_READER_FONT_BYTES) throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
+                ByteArray(size.toInt()).also { DataInputStream(stream).readFully(it) }
+            }
+        } catch (failure: IOException) {
+            throw ReaderFontException(ReaderFontProblem.READ_FAILED, failure)
+        } catch (failure: SecurityException) {
+            throw ReaderFontException(ReaderFontProblem.READ_FAILED, failure)
+        }
+    }
+
+    private fun File.statOrNull() = try {
+        Os.stat(path)
+    } catch (failure: ErrnoException) {
+        if (failure.errno != OsConstants.ENOENT) throw ReaderFontException(ReaderFontProblem.READ_FAILED, failure)
+        null
     }
 
     override suspend fun write(id: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
@@ -54,9 +81,15 @@ class AndroidReaderFontFiles(
         val temporary = File.createTempFile("reader-font-preview-", ".font", context.cacheDir)
         try {
             temporary.writeBytes(bytes)
-            FontFamily(Typeface.createFromFile(temporary))
-        } catch (_: RuntimeException) {
-            null
+            val typeface = try {
+                Typeface.createFromFile(temporary)
+            } catch (failure: SecurityException) {
+                throw ReaderFontException(ReaderFontProblem.READ_FAILED, failure)
+            } catch (failure: RuntimeException) {
+                if (temporary.statOrNull() == null) throw ReaderFontException(ReaderFontProblem.READ_FAILED, failure)
+                return@withContext null
+            }
+            FontFamily(typeface)
         } finally {
             temporary.delete()
         }

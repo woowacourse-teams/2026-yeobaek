@@ -37,6 +37,8 @@ class ReaderTelemetry(
     var fallbackReason = "unknown"
     var settingsCloseReason = "system_dismiss"
 
+    val displayedFont: ReaderFont get() = engagement.surface.displayedFont ?: current().font
+
     fun context(): Map<String, Any> = buildMap {
         put("reader_visit_id", visitId)
         put("reader_ui_version", 2)
@@ -44,6 +46,8 @@ class ReaderTelemetry(
         put("default_font_key", ReaderFont.Default.key)
         put("is_default_font", current().font == ReaderFont.Default)
         put("font_selection_origin", fontOrigin().value)
+        putAll(fontProperties(displayedFont, "displayed"))
+        put("font_read_failed", engagement.surface.fontReadFailed)
         put("orientation", engagement.surface.orientation)
         put("device_type", engagement.surface.deviceType)
         put("platform", engagement.surface.platform)

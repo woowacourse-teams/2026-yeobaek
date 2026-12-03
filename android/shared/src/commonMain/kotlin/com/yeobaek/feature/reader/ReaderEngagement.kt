@@ -1,8 +1,12 @@
 package com.yeobaek.feature.reader
 
+import com.yeobaek.core.readersettings.ReaderFont
+
 data class ReaderSurface(
     val dataState: String = "loading",
     val fontReady: Boolean = false,
+    val displayedFont: ReaderFont? = null,
+    val fontReadFailed: Boolean = false,
     val layoutReady: Boolean = false,
     val hasContents: Boolean = true,
     val settingsVisible: Boolean = false,

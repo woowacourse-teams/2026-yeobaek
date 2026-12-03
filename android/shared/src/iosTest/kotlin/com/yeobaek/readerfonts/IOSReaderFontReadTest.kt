@@ -3,7 +3,8 @@ package com.yeobaek.core.readerfonts
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -30,21 +31,21 @@ import platform.posix.fcntl
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 class IOSReaderFontReadTest {
     @Test
-    fun readFailureReturnsNullAndClosesTheHandleInsteadOfTerminatingTheApp() {
+    fun readFailureReportsReadFailedAndClosesTheHandle() {
         withFile(byteArrayOf(1, 2, 3)) { path ->
             val handle = requireNotNull(NSFileHandle.fileHandleForWritingAtPath(path))
             val descriptor = handle.fileDescriptor
-            assertNull(handle.readAndCloseReaderFontData(4u))
+            assertProblem(ReaderFontProblem.READ_FAILED) { handle.readAndCloseReaderFontData(4u) }
             assertEquals(-1, fcntl(descriptor, F_GETFD))
         }
     }
 
     @Test
-    fun alreadyClosedHandleReturnsNullInsteadOfTerminatingTheApp() {
+    fun alreadyClosedHandleReportsReadFailed() {
         withFile(byteArrayOf(1)) { path ->
             val handle = requireNotNull(NSFileHandle.fileHandleForReadingAtPath(path))
             assertTrue(handle.closeAndReturnError(null))
-            assertNull(handle.readAndCloseReaderFontData(4u))
+            assertProblem(ReaderFontProblem.READ_FAILED) { handle.readAndCloseReaderFontData(4u) }
         }
     }
 
@@ -54,7 +55,7 @@ class IOSReaderFontReadTest {
         withFile(expected) { path ->
             val handle = requireNotNull(NSFileHandle.fileHandleForReadingAtPath(path))
             val descriptor = handle.fileDescriptor
-            val data = assertNotNull(handle.readAndCloseReaderFontData(8u))
+            val data = handle.readAndCloseReaderFontData(8u)
             assertEquals(expected.size.toULong(), data.length)
             assertContentEquals(expected, requireNotNull(data.bytes).reinterpret<ByteVar>().readBytes(expected.size))
             assertEquals(-1, fcntl(descriptor, F_GETFD))
@@ -65,7 +66,7 @@ class IOSReaderFontReadTest {
     fun emptyFileReturnsEmptyDataWithoutAnIoFailure() {
         withFile(byteArrayOf()) { path ->
             val handle = requireNotNull(NSFileHandle.fileHandleForReadingAtPath(path))
-            assertEquals(0uL, assertNotNull(handle.readAndCloseReaderFontData(8u)).length)
+            assertEquals(0uL, handle.readAndCloseReaderFontData(8u).length)
         }
     }
 
@@ -74,13 +75,53 @@ class IOSReaderFontReadTest {
         val limit = 20 * 1024 * 1024
         withFile(ByteArray(limit + 64)) { path ->
             val handle = requireNotNull(NSFileHandle.fileHandleForReadingAtPath(path))
-            val data = assertNotNull(handle.readAndCloseReaderFontData((limit + 1).toULong()))
+            val data = handle.readAndCloseReaderFontData((limit + 1).toULong())
             assertEquals((limit + 1).toULong(), data.length)
         }
     }
 
+    @Test
+    fun missingPathIsAbsentForProbeAndRead() {
+        val url = NSURL.fileURLWithPath(temporaryPath())
+        assertFalse(url.readerFontExists())
+        assertNull(url.readReaderFontData(4u))
+    }
+
+    @Test
+    fun unresolvableParentReportsReadFailedForProbeAndRead() {
+        val path = temporaryPath()
+        val manager = NSFileManager.defaultManager
+        check(manager.createSymbolicLinkAtPath(path, path, null))
+        try {
+            val url = NSURL.fileURLWithPath("$path/font")
+            assertProblem(ReaderFontProblem.READ_FAILED) { url.readerFontExists() }
+            assertProblem(ReaderFontProblem.READ_FAILED) { url.readReaderFontData(4u) }
+        } finally {
+            check(manager.removeItemAtPath(path, null))
+        }
+    }
+
+    @Test
+    fun storedFileReadDistinguishesValidEmptyAndOversizedData() {
+        withFile(byteArrayOf(1, 2)) { path ->
+            val url = NSURL.fileURLWithPath(path)
+            assertTrue(url.readerFontExists())
+            assertEquals(2uL, url.readReaderFontData(2u)?.length)
+            assertProblem(ReaderFontProblem.TOO_LARGE) { url.readReaderFontData(1u) }
+        }
+        withFile(byteArrayOf()) { path ->
+            assertProblem(ReaderFontProblem.INVALID_FILE) { NSURL.fileURLWithPath(path).readReaderFontData(4u) }
+        }
+    }
+
+    private fun assertProblem(expected: ReaderFontProblem, block: () -> Unit) {
+        assertEquals(expected, assertFailsWith<ReaderFontException>(block = block).problem)
+    }
+
+    private fun temporaryPath(): String = NSTemporaryDirectory() + "ios-font-read-test-${Uuid.random()}.font"
+
     private fun withFile(bytes: ByteArray, block: (String) -> Unit) {
-        val path = NSTemporaryDirectory() + "ios-font-read-test-${Uuid.random()}.font"
+        val path = temporaryPath()
         val data = if (bytes.isEmpty()) {
             NSData()
         } else {

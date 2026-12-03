@@ -7,10 +7,6 @@ import kotlinx.coroutines.CoroutineScope
 
 const val MAX_READER_FONT_BYTES = 20 * 1024 * 1024
 
-enum class ReaderFontProblem { INVALID_FILE, TOO_LARGE, READ_FAILED, SAVE_FAILED, DELETE_FAILED }
-
-class ReaderFontException(val problem: ReaderFontProblem, cause: Throwable? = null) : Exception(problem.name, cause)
-
 class PickedReaderFont(val fileName: String, val bytes: ByteArray)
 
 sealed interface ReaderFontPickResult {
@@ -20,7 +16,10 @@ sealed interface ReaderFontPickResult {
 }
 
 interface ReaderFontFiles {
+    /** Returns false only when the file is known to be missing. */
     suspend fun exists(id: String): Boolean
+
+    /** Returns null only for a missing file. Read and validation failures throw [ReaderFontException]. */
     suspend fun read(id: String): ByteArray?
     suspend fun write(id: String, bytes: ByteArray)
     suspend fun delete(id: String)

@@ -39,7 +39,9 @@
 | `chapter_selected` | 출발·도착 챕터, 같은 챕터 여부, 목적 문단, `navigation_id` |
 | `comment_sheet_contents_shown`, `comment_panel_contents_shown` | 실제 인용문 글꼴, `quote_font_size=15`, `quote_line_height=24`, `quote_font_weight=regular`. 본문 글자 크기와 별개 |
 
-자동 글꼴 복구 사유는 사용 중인 글꼴 삭제 시 `deleted_current_font`, 저장된 글꼴을 읽거나 불러올 수 없을 때 `missing_or_unloadable`이다. 파일 부재와 파싱 실패를 확실히 구분할 수 없는 경우에는 추측하지 않는다.
+자동 글꼴 복구 사유는 사용 중인 글꼴 삭제 시 `deleted_current_font`, 저장된 글꼴의 부재가 확인되면 `missing_font`, 손상이나 용량 초과, 네이티브 파싱 실패가 확인되면 `invalid_font`이다. 일시적이거나 원인을 확정하지 못한 읽기 오류는 선택값을 저장하지 않고 임시 기본 글꼴로 표시하며 재시도를 제공한다.
+
+`reader_font`는 저장된 선택이다. 현재 화면에 표시하는 글꼴은 `displayed_font_key`, `displayed_font_source`, 추가 글꼴일 때 `displayed_custom_font_id`로 별도 기록한다. 일시적 읽기 오류 상태는 `font_read_failed=true`이며 기본 글꼴로 표시하더라도 `font_selection_origin`과 저장된 선택은 유지한다. 인용문 글꼴 속성도 실제 표시 글꼴을 따른다.
 
 ## 새 상세 이벤트
 

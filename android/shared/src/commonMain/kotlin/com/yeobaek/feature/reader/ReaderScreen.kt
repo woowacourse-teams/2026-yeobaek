@@ -75,6 +75,7 @@ import com.yeobaek.core.common.isLandscape
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
 import com.yeobaek.core.readerfonts.ReaderFontLibrary
+import com.yeobaek.core.readerfonts.ReaderFontLoadResult
 import com.yeobaek.core.readerfonts.rememberReaderFontLibrary
 import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderLayout
@@ -91,6 +92,7 @@ import com.yeobaek.feature.reader.component.PassageItem
 import com.yeobaek.feature.reader.component.ReaderChapterTitle
 import com.yeobaek.feature.reader.component.ReaderCommentPanel
 import com.yeobaek.feature.reader.component.ReaderCommentPanelReopenButton
+import com.yeobaek.feature.reader.component.ReaderFontReadErrorNotice
 import com.yeobaek.feature.reader.component.ReaderProgressBar
 import com.yeobaek.feature.reader.component.ReaderReturnButton
 import com.yeobaek.feature.reader.component.ReaderSettingsDialog
@@ -144,6 +146,15 @@ fun ReaderScreen(
     }
     val fonts by fontLibrary.state.collectAsState()
     val selectedFont = uiState.readerSettings.font
+    var fontLoadResult by remember(selectedFont, fontLibrary) { mutableStateOf<ReaderFontLoadResult?>(null) }
+    var fontRetry by remember(selectedFont, fontLibrary) { mutableIntStateOf(0) }
+    var isRetryingFont by remember(selectedFont, fontLibrary) { mutableStateOf(false) }
+    val temporaryFontReadFailure = fontLoadResult == ReaderFontLoadResult.ReadFailed
+    val displayedUiState = if (temporaryFontReadFailure) {
+        uiState.copy(readerSettings = uiState.readerSettings.copy(font = ReaderFont.Default))
+    } else {
+        uiState
+    }
     var displayedFamily by remember(selectedFont, fontLibrary) { mutableStateOf<FontFamily?>(null) }
     val loadedFamily = (selectedFont as? ReaderFont.Added)?.let { fonts.families[it.id] }
     SideEffect { if (loadedFamily != null) displayedFamily = loadedFamily }
@@ -153,7 +164,7 @@ fun ReaderScreen(
     } else {
         fonts.families
     }
-    val fontReady = selectedFont.isReady(displayedFonts.keys)
+    val fontReady = displayedUiState.readerSettings.font.isReady(displayedFonts.keys)
     val readerLoadState = if (fontReady) uiState.loadState else ReaderLoadState.Loading
     LaunchedEffect(fontLibrary) { fontLibrary.initialize() }
     ReaderAppearanceTheme(uiState.readerSettings.theme, addedFonts = displayedFonts) {
@@ -221,18 +232,45 @@ fun ReaderScreen(
         )
 
         val readerListState = rememberReaderListState(
-            uiState = if (fontReady) uiState else uiState.copy(loadState = ReaderLoadState.Loading),
+            uiState = if (fontReady) displayedUiState else displayedUiState.copy(loadState = ReaderLoadState.Loading),
             actions = actions,
         )
+        val currentDisplayedUiState by rememberUpdatedState(displayedUiState)
         fun prepareLayoutChange(target: ReaderSettings) {
-            if (target.layout != uiState.layout || readerListState.layoutRestoreRequest != null) {
-                readerListState.savePositionBeforeLayoutChange(uiState.passages, uiState.layout, target.layout)
+            val displayed = currentDisplayedUiState
+            if (target.layout != displayed.layout || readerListState.layoutRestoreRequest != null) {
+                readerListState.savePositionBeforeLayoutChange(displayed.passages, displayed.layout, target.layout)
             }
         }
-        LaunchedEffect(fontLibrary, selectedFont) {
-            if (selectedFont is ReaderFont.Added && fontLibrary.familyOrNull(selectedFont) == null) {
-                telemetry?.fallbackReason = "missing_or_unloadable"
-                actions.onReaderFontFallback(::prepareLayoutChange)
+        val currentSettings by rememberUpdatedState(uiState.readerSettings)
+        val currentOnFontFallback by rememberUpdatedState(actions.onReaderFontFallback)
+        LaunchedEffect(fontLibrary, selectedFont, fontRetry) {
+            if (selectedFont !is ReaderFont.Added) return@LaunchedEffect
+            isRetryingFont = true
+            try {
+                when (val result = fontLibrary.load(selectedFont)) {
+                    is ReaderFontLoadResult.Loaded -> {
+                        val recovering = fontLoadResult == ReaderFontLoadResult.ReadFailed
+                        if (recovering) prepareLayoutChange(currentSettings)
+                        fontLoadResult = result
+                        if (recovering) {
+                            snapshotFlow { readerListState.layoutRestoreRequest }.first { it == null }
+                            if (!currentDisplayedUiState.isTextSettingMenuExpanded) {
+                                readerListState.finishSettingsSession()
+                            }
+                        }
+                    }
+
+                    ReaderFontLoadResult.Missing, ReaderFontLoadResult.Invalid -> {
+                        telemetry?.fallbackReason =
+                            if (result == ReaderFontLoadResult.Missing) "missing_font" else "invalid_font"
+                        currentOnFontFallback(::prepareLayoutChange)
+                    }
+
+                    ReaderFontLoadResult.ReadFailed -> fontLoadResult = result
+                }
+            } finally {
+                isRetryingFont = false
             }
         }
         val layoutReady = readerListState.hasPositionedInitialPassage && readerListState.layoutRestoreRequest == null
@@ -245,6 +283,8 @@ fun ReaderScreen(
                         is ReaderLoadState.Failed -> "failed"
                     },
                     fontReady = fontReady, layoutReady = layoutReady,
+                    displayedFont = displayedUiState.readerSettings.font,
+                    fontReadFailed = temporaryFontReadFailure,
                     hasContents = uiState.totalPassageCount > 0,
                     settingsVisible = uiState.isTextSettingMenuExpanded,
                     contentsOverlay = isReaderOverlayVisible || progressSaveError != null,
@@ -263,7 +303,7 @@ fun ReaderScreen(
             telemetry,
             readingSessionId,
             telemetry?.rendering?.pendingId,
-            uiState.readerSettings,
+            displayedUiState.readerSettings,
             readerLoadState,
             foreground,
             contentsUnobstructed,
@@ -273,15 +313,15 @@ fun ReaderScreen(
                 snapshotFlow {
                     readerListState.hasPositionedInitialPassage &&
                         readerListState.layoutRestoreRequest == null &&
-                        readerListState.hasVisibleText(uiState.passages, uiState.layout)
+                        readerListState.hasVisibleText(uiState.passages, displayedUiState.layout)
                 }.first { it }
                 withFrameNanos { }
-                telemetry.rendered(uiState.readerSettings, readerListState.layoutRestoreOutcome)
+                telemetry.rendered(displayedUiState.readerSettings, readerListState.layoutRestoreOutcome)
             }
         }
         val commentPanelListState = rememberLazyListState()
         val visibleCommentedSentences = if (showCommentPanel) {
-            rememberVisibleCommentedSentences(readerListState, uiState)
+            rememberVisibleCommentedSentences(readerListState, displayedUiState)
         } else {
             emptyList()
         }
@@ -308,7 +348,10 @@ fun ReaderScreen(
                         actions.onReaderSettingChange(setting, value, ::prepareLayoutChange)
                     },
                     onThemeChange = actions.onReaderThemeChange,
-                    onFontChange = { font -> actions.onReaderFontChange(font, ::prepareLayoutChange) },
+                    onFontChange = { font ->
+                        actions.onReaderFontChange(font, ::prepareLayoutChange)
+                        if (font == selectedFont && fontLoadResult == ReaderFontLoadResult.ReadFailed) fontRetry++
+                    },
                     onSelectedFontRemoved = {
                         telemetry?.fallbackReason = "deleted_current_font"
                         actions.onReaderFontFallback(::prepareLayoutChange)
@@ -348,12 +391,12 @@ fun ReaderScreen(
                         ReaderContent(
                             passages = uiState.passages.items,
                             chapters = uiState.chapters,
-                            layout = uiState.layout,
+                            layout = displayedUiState.layout,
                             readerListState = readerListState,
                             contentPadding = PaddingValues(
-                                start = uiState.layout.horizontalMargin.dp,
+                                start = displayedUiState.layout.horizontalMargin.dp,
                                 top = topBarHeight + if (showReopenButton) 32.dp else 0.dp,
-                                end = uiState.layout.horizontalMargin.dp,
+                                end = displayedUiState.layout.horizontalMargin.dp,
                                 bottom = bottomBarHeight + if (showReopenButton) 32.dp else 0.dp,
                             ),
                             onBlankSpaceClick = { trigger, region ->
@@ -383,7 +426,7 @@ fun ReaderScreen(
                         )
                         if (showCommentPanel) {
                             ReaderCommentPanel(
-                                layout = uiState.layout,
+                                layout = displayedUiState.layout,
                                 sentences = panelSentences(
                                     visibleCommentedSentences,
                                     panelThread,
@@ -450,7 +493,7 @@ fun ReaderScreen(
             ) {
                 ReaderTopBar(
                     title = uiState.title,
-                    font = uiState.readerSettings.font,
+                    font = displayedUiState.readerSettings.font,
                     author = uiState.author,
                     isNewComment = uiState.isNewComment,
                     onBackClick = actions.onBackClick,
@@ -494,10 +537,20 @@ fun ReaderScreen(
                 )
             }
 
+            if (temporaryFontReadFailure && modalThread == null && !isReaderOverlayVisible) {
+                ReaderFontReadErrorNotice(
+                    retrying = isRetryingFont,
+                    onRetry = { fontRetry++ },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(start = 16.dp, end = 16.dp, bottom = bottomBarHeight + 12.dp)
+                        .zIndex(1f),
+                )
+            }
+
             if (uiState.isTableOfContentsVisible) {
                 ReaderTableOfContents(
                     chapters = uiState.chapters,
-                    font = uiState.readerSettings.font,
+                    font = displayedUiState.readerSettings.font,
                     readingPassageSequence = uiState.readingSequence,
                     onDismissRequest = actions.onTableOfContentsDismiss,
                     onChapterClick = actions.onChapterClick,
@@ -524,7 +577,7 @@ fun ReaderScreen(
         if (modalThread != null) {
             CommentBottomSheet(
                 uiState = modalThread,
-                layout = uiState.layout,
+                layout = displayedUiState.layout,
                 actions = commentSheetActions,
                 isLikeEnabled = isCommentLikeEnabled,
                 onGoToText = actions.onMoveToComment,

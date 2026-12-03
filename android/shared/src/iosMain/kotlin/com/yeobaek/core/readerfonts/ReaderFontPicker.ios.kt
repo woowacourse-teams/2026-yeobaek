@@ -48,7 +48,6 @@ actual fun rememberPlatformReaderFontPicker(
                             val handle = NSFileHandle.fileHandleForReadingAtPath(requireNotNull(url.path))
                                 ?: throw ReaderFontException(ReaderFontProblem.READ_FAILED)
                             val data = handle.readAndCloseReaderFontData((MAX_READER_FONT_BYTES + 1).toULong())
-                                ?: throw ReaderFontException(ReaderFontProblem.READ_FAILED)
                             if (data.length > MAX_READER_FONT_BYTES.toULong()) {
                                 throw ReaderFontException(ReaderFontProblem.TOO_LARGE)
                             }
