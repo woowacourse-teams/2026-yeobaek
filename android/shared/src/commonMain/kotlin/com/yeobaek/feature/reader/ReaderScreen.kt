@@ -49,10 +49,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -403,12 +400,6 @@ fun ReaderScreen(
                                 telemetry?.barsToggled(!areBarsVisible, trigger, region)
                                 areBarsVisible = !areBarsVisible
                             },
-                            titleExposureEnabled =
-                                foreground && contentsUnobstructed && telemetry?.externalUiVisible != true,
-                            exposureTopInset = if (areBarsVisible) topBarHeightPx else 0,
-                            exposureBottomInset = if (areBarsVisible) bottomBarHeightPx else 0,
-                            exposureSessionId = readingSessionId,
-                            onChapterTitleShown = { telemetry?.chapterTitleShown(it) },
                             toggleBarsLabel = stringResource(
                                 if (areBarsVisible) Res.string.reader_bars_hide else Res.string.reader_bars_show,
                             ),
@@ -745,17 +736,11 @@ private fun ReaderContent(
     readerListState: ReaderListState,
     contentPadding: PaddingValues,
     onBlankSpaceClick: (String, String) -> Unit,
-    titleExposureEnabled: Boolean,
-    exposureTopInset: Int,
-    exposureBottomInset: Int,
-    exposureSessionId: String?,
-    onChapterTitleShown: (ChapterUiModel) -> Unit,
     toggleBarsLabel: String,
     onSentenceClick: (SentenceUiModel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnBlankSpaceClick by rememberUpdatedState(onBlankSpaceClick)
-    var viewport by remember { mutableStateOf(Rect.Zero) }
     val chaptersByStartPassage = remember(chapters) { chapters.associateBy { it.startPassageSequence } }
     fun chapterFor(passage: PassageUiModel): ChapterUiModel? = chaptersByStartPassage[passage.sequence]
         ?.takeIf { it.chapterId == passage.chapterId && it.title.isNotBlank() }
@@ -773,11 +758,6 @@ private fun ReaderContent(
                     }
                     currentOnBlankSpaceClick("blank_tap", region)
                 })
-            }
-            .onGloballyPositioned {
-                val bounds = it.boundsInRoot()
-                viewport =
-                    Rect(bounds.left, bounds.top + exposureTopInset, bounds.right, bounds.bottom - exposureBottomInset)
             }
             .semantics {
                 customActions = listOf(
@@ -808,10 +788,6 @@ private fun ReaderContent(
                     ReaderChapterTitle(
                         title = chapter.title,
                         layout = layout,
-                        viewport = viewport,
-                        exposureEnabled = titleExposureEnabled,
-                        exposureSessionId = exposureSessionId,
-                        onShown = { onChapterTitleShown(chapter) },
                     )
                 }
                 PassageItem(

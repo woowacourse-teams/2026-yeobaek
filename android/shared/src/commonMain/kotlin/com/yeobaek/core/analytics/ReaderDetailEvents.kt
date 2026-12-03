@@ -23,7 +23,6 @@ enum class ReaderDetailAction(val eventName: String) {
     BARS_TOGGLED("reader_bars_toggled"),
     BARS_HIDDEN_PERIOD_ENDED("reader_bars_hidden_period_ended"),
     CHAPTER_NAVIGATION_RESULT("reader_chapter_navigation_result"),
-    CHAPTER_TITLE_SHOWN("reader_chapter_title_shown"),
 }
 
 class ReaderDetailEvent(

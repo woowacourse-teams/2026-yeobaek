@@ -243,7 +243,7 @@ class ReaderTelemetryTest {
         assertEquals(f.events.size, f.events.map { it.properties["event_id"] }.distinct().size)
     }
 
-    @Test fun chapterNavigationWaitsForItsActualTargetAndTitlesDeduplicatePerSession() {
+    @Test fun chapterNavigationWaitsForItsActualTarget() {
         val f = Fixture()
         f.foreground()
         val chapter = ChapterUiModel(7, 20, 2, 10, "Chapter")
@@ -252,11 +252,6 @@ class ReaderTelemetryTest {
         assertTrue(f.events(ReaderDetailAction.CHAPTER_NAVIGATION_RESULT).isEmpty())
         f.telemetry.navigation.reached(10)
         assertEquals(selected["navigation_id"], f.event(ReaderDetailAction.CHAPTER_NAVIGATION_RESULT)["navigation_id"])
-        f.telemetry.chapterTitleShown(chapter)
-        f.telemetry.chapterTitleShown(chapter)
-        f.foreground("reading-2")
-        f.telemetry.chapterTitleShown(chapter)
-        assertEquals(2, f.events(ReaderDetailAction.CHAPTER_TITLE_SHOWN).size)
     }
 
     @Test fun checkpointIntervalCountsForegroundTimeAndDuplicateLifecycleCallsAreHarmless() {

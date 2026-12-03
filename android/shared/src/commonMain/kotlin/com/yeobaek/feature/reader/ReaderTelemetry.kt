@@ -10,7 +10,6 @@ import com.yeobaek.core.analytics.analyticsProperties
 import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderFontSelectionOrigin
 import com.yeobaek.core.readersettings.ReaderSettings
-import com.yeobaek.feature.reader.model.ChapterUiModel
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
@@ -189,19 +188,6 @@ class ReaderTelemetry(
                 "end_reason" to reason,
             ),
         )
-    }
-
-    fun chapterTitleShown(chapter: ChapterUiModel) {
-        val id = sessionId ?: return
-        if (!engagement.foreground ||
-            engagement.surface.settingsVisible ||
-            engagement.surface.contentsOverlay ||
-            engagement.surface.modalCommentsVisible ||
-            engagement.externalUi
-        ) {
-            return
-        }
-        navigation.titleShown(id, chapter)
     }
 
     fun fontProperties(font: ReaderFont, prefix: String): Map<String, Any> = buildMap {

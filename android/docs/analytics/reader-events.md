@@ -88,7 +88,6 @@
 | `reader_bars_toggled` | 사용자가 상태를 실제 바꿀 때. `from_visible`, `to_visible`, `trigger=blank_tap/accessibility`, `tap_region`, `comment_panel_visible`, 방향 |
 | `reader_bars_hidden_period_ended` | 다시 표시·백그라운드·외부 UI·리더 종료 시. 해당 구간 `hidden_duration_ms`, `end_reason` |
 | `reader_chapter_navigation_result` | 실제 목적 문단 도달 시 `success`. 목적지 부재는 `failed`, 다른 탐색은 `superseded`, 리더 종료는 `cancelled`. `navigation_id`, 목적지, 포그라운드 `duration_ms` |
-| `reader_chapter_title_shown` | 제목 영역 50% 이상이 500ms 동안 보일 때, 세션·챕터당 1회. 설정·목차·댓글 모달·외부 UI가 가리면 제외. `chapter_id`, `chapter_sequence` |
 
 여백 터치 위치는 실제로 구분 가능한 `left_margin/right_margin/body_blank`다. `body_blank`를 문단 사이 터치라고 단정하지 않는다. 접근성 동작의 위치는 `unknown`이다. 밑줄 문장 터치가 소비한 이벤트에는 바 토글 이벤트를 발행하지 않는다.
 

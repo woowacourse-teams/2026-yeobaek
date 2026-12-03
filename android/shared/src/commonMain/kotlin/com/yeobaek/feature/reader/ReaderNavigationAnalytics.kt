@@ -23,7 +23,6 @@ internal class ReaderNavigationAnalytics(
     }
     private var tocOpenedAt: Long? = null
     private var navigation: Navigation? = null
-    private val shownTitles = mutableSetOf<Pair<String, Long>>()
 
     fun tocOpened(chapter: Int?, count: Int): Map<String, Any> {
         tocOpenedAt = activeNow()
@@ -81,17 +80,6 @@ internal class ReaderNavigationAnalytics(
                 put("duration_ms", activeNow() - operation.started)
                 error?.let { put("error_code", it) }
             },
-        )
-    }
-
-    fun titleShown(sessionId: String, chapter: ChapterUiModel) {
-        if (!shownTitles.add(sessionId to chapter.chapterId)) return
-        emit(
-            ReaderDetailAction.CHAPTER_TITLE_SHOWN,
-            mapOf(
-                "chapter_id" to chapter.chapterId,
-                "chapter_sequence" to chapter.sequence,
-            ),
         )
     }
 
