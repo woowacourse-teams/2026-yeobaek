@@ -18,10 +18,14 @@ import com.yeobaek.core.readingprogress.ReadingProgressStore
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.core.readingprogress.ReadingSpace
 import com.yeobaek.data.local.ReaderPreferences
+import com.yeobaek.data.model.PassagesModel
+import com.yeobaek.data.repository.ReaderRepository
 import com.yeobaek.feature.reader.ReaderLoadState
+import com.yeobaek.feature.reader.ReaderMode
 import com.yeobaek.feature.reader.ReaderProgressPersistence
 import com.yeobaek.feature.reader.ReaderTarget
 import com.yeobaek.feature.reader.ReaderViewModel
+import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.reader.ReaderTestRepositories
 import com.yeobaek.reader.ReaderTestSettings
 import com.yeobaek.reader.UnusedPublicRoomRepository
@@ -212,7 +216,43 @@ class ReaderViewModelSettingsTest {
         }
     }
 
-    private fun TestScope.withReader(block: (ReaderViewModel, ReaderPreferences, Events) -> Unit) {
+    @Test
+    fun missingChapterTargetRecordsFailureBeforeTheReaderCloses() = runTest {
+        val repositories = ReaderTestRepositories()
+        val readerRepository = object : ReaderRepository by repositories {
+            override suspend fun getPassages(groupId: Long, from: Int, to: Int): PassagesModel {
+                val response = repositories.getPassages(groupId, from, to)
+                return response.copy(passages = response.passages.filterNot { it.sequence == 90 })
+            }
+        }
+        withReader(readerRepository) { vm, _, analytics ->
+            assertFalse(vm.uiState.passages.containsSequence(90))
+            val originalPassages = vm.uiState.passages
+            val originalSequence = vm.uiState.readingSequence
+            vm.selectChapter(ChapterUiModel(2, 100, 2, 90, "다음 장"))
+            runCurrent()
+
+            val result = analytics.single("reader_chapter_navigation_result")
+            assertEquals("failed", result["result"])
+            assertEquals("target_not_found", result["error_code"])
+            assertEquals(90, result["target_passage_sequence"])
+            assertEquals(analytics.single("chapter_selected")["navigation_id"], result["navigation_id"])
+            assertIs<ReaderMode.Idle>(vm.uiState.mode)
+            assertEquals(originalPassages, vm.uiState.passages)
+            assertEquals(originalSequence, vm.uiState.readingSequence)
+
+            vm.onScreenStopped()
+            assertEquals(
+                listOf(result),
+                analytics.events.filter { it.first == "reader_chapter_navigation_result" }.map { it.second },
+            )
+        }
+    }
+
+    private fun TestScope.withReader(
+        readerRepository: ReaderRepository? = null,
+        block: (ReaderViewModel, ReaderPreferences, Events) -> Unit,
+    ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModels = ViewModelStore()
         try {
@@ -233,7 +273,7 @@ class ReaderViewModelSettingsTest {
                 bookRepository = repositories,
                 groupRepository = repositories,
                 publicRoomRepository = UnusedPublicRoomRepository,
-                readerRepository = repositories,
+                readerRepository = readerRepository ?: repositories,
                 readerPreferences = ReaderPreferences(settings),
                 commentRepository = repositories,
                 crashReporter = CrashReporter(isDebug = false, sink = TestCrashSink),

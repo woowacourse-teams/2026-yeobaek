@@ -767,6 +767,7 @@ class ReaderViewModel(
                 }
 
                 uiState = if (loadedTargetSequence == null) {
+                    readerTelemetry.navigation.failed()
                     track(
                         operation = CrashOperation.READER_SEEK_TARGET_MISSING,
                         level = CrashLogLevel.WARN,
