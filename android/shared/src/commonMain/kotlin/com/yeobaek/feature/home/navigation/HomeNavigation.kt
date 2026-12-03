@@ -83,6 +83,9 @@ fun NavGraphBuilder.homeNavGraph(
         HomeScreen(
             appName = appContainer.appName,
             uiState = homeViewModel.uiState,
+            onRetryRecent = homeViewModel::initCurrentlyBook,
+            onRetryGroups = homeViewModel::initGroups,
+            onRetryPublicRooms = homeViewModel::initPublicRooms,
             updatePublicRoomSearchTextValue = homeViewModel::updatePublicRoomSearchTextValue,
             onAnalyticsEvent = { event -> appContainer.analyticsTracker.track(event) },
             navigateToJoin = {

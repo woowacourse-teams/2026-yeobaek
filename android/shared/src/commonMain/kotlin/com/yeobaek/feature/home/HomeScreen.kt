@@ -45,9 +45,11 @@ import com.yeobaek.core.analytics.KeyboardDismissTrigger
 import com.yeobaek.core.analytics.KeyboardField
 import com.yeobaek.core.analytics.PublicRoomEntryPoint
 import com.yeobaek.core.analytics.PublicRoomListEnd
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.TrackBookSearch
 import com.yeobaek.core.common.rememberKeyboardDismissal
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.theme.YeobaekSerif
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.home.component.CurrentlyGroupSection
@@ -73,6 +75,9 @@ fun HomeScreen(
     updatePublicRoomSearchTextValue: (String) -> Unit,
     modifier: Modifier = Modifier,
     onAnalyticsEvent: (AnalyticsEvent) -> Unit = {},
+    onRetryRecent: () -> Unit = {},
+    onRetryGroups: () -> Unit = {},
+    onRetryPublicRooms: () -> Unit = {},
 ) {
     var selectedGroupTab by rememberSaveable(
         stateSaver = Saver(
@@ -179,6 +184,10 @@ fun HomeScreen(
                     ),
                 )
             }
+            val recentError = uiState.recentError ?: (uiState.currentlyBookState as? CurrentlyBookState.Error)?.let {
+                ApiErrorUi(it.message, it.recovery)
+            }
+            if (recentError != null) ApiErrorContent(recentError, onRetry = onRetryRecent)
             GroupTabBar(
                 selectedTab = selectedGroupTab,
                 onTabSelected = { tab ->
@@ -204,19 +213,32 @@ fun HomeScreen(
             )
             Spacer(modifier = Modifier.height(16.dp))
             when (selectedGroupTab) {
-                GroupTab.MyGroups -> CurrentlyGroupSection(
-                    groupUiModelList = uiState.groups,
-                    emptyMessage = "모임을 만들거나 참여해 보세요!",
-                    navigateToDetail = { groupId ->
-                        searchTracker.close(BookSearchEnd.NAVIGATION)
-                        listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
-                        navigateToDetail(groupId)
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+                GroupTab.MyGroups -> {
+                    if (uiState.screenState is ScreenState.Error) {
+                        ApiErrorContent(
+                            ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),
+                            onRetry = onRetryGroups,
+                        )
+                    } else if (uiState.screenState is ScreenState.Loading) {
+                        Text(uiState.screenState.message, Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    } else {
+                        uiState.groupsError?.let { ApiErrorContent(it, onRetry = onRetryGroups) }
+                        CurrentlyGroupSection(
+                            groupUiModelList = uiState.groups,
+                            emptyMessage = "모임을 만들거나 참여해 보세요!",
+                            navigateToDetail = { groupId ->
+                                searchTracker.close(BookSearchEnd.NAVIGATION)
+                                listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
+                                navigateToDetail(groupId)
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
 
                 GroupTab.PublicRooms -> PublicGroupSection(
                     uiState = uiState.publicRoomTab,
+                    onRetry = onRetryPublicRooms,
                     updateSearchTextValue = { value ->
                         if (value != uiState.publicRoomTab.searchTextValue) {
                             searchTracker.queryChanged(value.isNotBlank())
@@ -246,20 +268,6 @@ fun HomeScreen(
                     observationEpoch = observationEpoch,
                     recentListVisit = recentListVisit,
                     modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-            if (
-                selectedGroupTab == GroupTab.MyGroups &&
-                uiState.screenState != ScreenState.Success
-            ) {
-                Text(
-                    text = when (uiState.screenState) {
-                        is ScreenState.Error -> uiState.screenState.message
-                        is ScreenState.Loading -> uiState.screenState.message
-                        is ScreenState.Success -> ""
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
                 )
             }
         }

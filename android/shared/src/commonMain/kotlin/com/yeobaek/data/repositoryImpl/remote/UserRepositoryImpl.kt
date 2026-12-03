@@ -1,5 +1,6 @@
 package com.yeobaek.data.repositoryImpl.remote
 
+import com.yeobaek.core.network.requestApi
 import com.yeobaek.core.network.requestApiBody
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.data.api.UserApi
@@ -36,7 +37,7 @@ class UserRepositoryImpl(
     }
 
     override suspend fun getRecentReading(): RecentReadingModel? {
-        val response = userApi.getRecentReading()
+        val response = requestApi { userApi.getRecentReading() }
 
         return when (response.status) {
             OK -> response.body()?.toModel()
