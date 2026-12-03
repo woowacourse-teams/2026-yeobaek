@@ -1,8 +1,11 @@
 package com.yeobaek
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.UiAutomation
 import android.content.Context
 import android.content.ContentValues
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
@@ -108,23 +111,24 @@ class ReaderFontImportTest {
             put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
             put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/")
         }))
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val originalFlags = automation.serviceInfo.flags
         try {
+            automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS }
             resolver.openOutputStream(uri)!!.use { it.write(file.bytes) }
             val library = library()
             val events = mutableListOf<ReaderDetailEvent>()
             reader.showReader(fontLibrary = library, onReaderEvent = events::add)
             openFonts()
             click("파일 추가")
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.contains("documentsui") == true }
             automation.executeShellCommand("input keyevent KEYCODE_BACK").close()
             rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.toString() == context.packageName }
             rule.onNodeWithText("고운돋움").performScrollTo().assertIsSelected()
             click("파일 추가")
+            openDownloads(automation)
             rule.waitUntil(10_000) { findFileNode(automation.rootInActiveWindow, name) != null }
-            var node = requireNotNull(findFileNode(automation.rootInActiveWindow, name))
-            while (!node.isClickable && node.parent != null) node = node.parent
-            assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            clickPickerNode(requireNotNull(findFileNode(automation.rootInActiveWindow, name)))
             rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.toString() == context.packageName }
             rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.hasText("추가하고 사용하기")).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText(name).assertIsDisplayed()
@@ -138,13 +142,47 @@ class ReaderFontImportTest {
             assertEquals(1, events.mapNotNull { it.properties["settings_session_id"] }.distinct().size)
             assertEquals(1, events.count { it.action == ReaderDetailAction.SETTINGS_PAGE_VIEWED && it.properties["page"] == "font_list" })
             assertTrue(events.none { it.properties.toString().contains(name) })
-        } finally { resolver.delete(uri, null, null) }
+        } finally {
+            automation.serviceInfo = automation.serviceInfo.apply { flags = originalFlags }
+            resolver.delete(uri, null, null)
+        }
     }
 
-    private fun findFileNode(node: AccessibilityNodeInfo?, name: String): AccessibilityNodeInfo? {
+    private fun openDownloads(automation: UiAutomation) {
+        rule.waitUntil(10_000) { automation.rootInActiveWindow?.packageName?.contains("documentsui") == true }
+        val pickerPackage = requireNotNull(automation.rootInActiveWindow?.packageName).toString()
+        val rootsId = "$pickerPackage:id/roots_list"
+        val showRoots = pickerString(pickerPackage, "drawer_open")
+        val downloads = pickerString("com.android.providers.downloads", "root_downloads")
+        if (automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId(rootsId).isNullOrEmpty()) {
+            rule.waitUntil(10_000) { findPickerNode(automation.rootInActiveWindow) { it.contentDescription?.toString() == showRoots } != null }
+            clickPickerNode(requireNotNull(findPickerNode(automation.rootInActiveWindow) { it.contentDescription?.toString() == showRoots }))
+        }
+        rule.waitUntil(10_000) {
+            automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId(rootsId)?.any { findFileNode(it, downloads) != null } == true
+        }
+        val roots = automation.rootInActiveWindow.findAccessibilityNodeInfosByViewId(rootsId).first()
+        clickPickerNode(requireNotNull(findFileNode(roots, downloads)))
+        rule.waitUntil(10_000) { automation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId(rootsId).isNullOrEmpty() }
+    }
+
+    private fun pickerString(packageName: String, name: String): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cmd overlay lookup $packageName $packageName:string/$name")
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText().trim() }.also { assertTrue("Missing picker string: $packageName/$name", it.isNotEmpty()) }
+    }
+
+    private fun clickPickerNode(node: AccessibilityNodeInfo) {
+        var target = node
+        while (!target.isClickable && target.parent != null) target = target.parent
+        assertTrue(target.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    }
+
+    private fun findFileNode(node: AccessibilityNodeInfo?, name: String): AccessibilityNodeInfo? = findPickerNode(node) { it.text?.toString() == name }
+
+    private fun findPickerNode(node: AccessibilityNodeInfo?, matches: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         if (node == null) return null
-        if (node.text?.toString() == name) return node
-        for (index in 0 until node.childCount) findFileNode(node.getChild(index), name)?.let { return it }
+        if (matches(node)) return node
+        for (index in 0 until node.childCount) findPickerNode(node.getChild(index), matches)?.let { return it }
         return null
     }
 
