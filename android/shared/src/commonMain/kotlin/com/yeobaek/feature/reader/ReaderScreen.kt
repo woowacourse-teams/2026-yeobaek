@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,7 +57,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -68,7 +68,9 @@ import com.yeobaek.core.analytics.CommentPanelAction
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSentenceRevealTrigger
 import com.yeobaek.core.analytics.CommentSheetSource
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.isLandscape
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
 import com.yeobaek.core.readerfonts.ReaderFontLibrary
@@ -375,7 +377,9 @@ fun ReaderScreen(
                 )
 
                 is ReaderLoadState.Failed -> ReaderLoadError(
-                    message = loadState.message,
+                    error = ApiErrorUi(loadState.message, loadState.recovery),
+                    onRetry = actions.onRetryReader,
+                    onBack = actions.onBackClick,
                     modifier = Modifier.padding(top = topBarHeight, bottom = bottomBarHeight),
                 )
 
@@ -538,6 +542,23 @@ fun ReaderScreen(
                 )
             }
 
+            uiState.passageError?.takeIf { modalThread == null && !isReaderOverlayVisible }?.let { failure ->
+                Surface(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(start = 16.dp, end = 16.dp, bottom = bottomBarHeight + 12.dp)
+                        .zIndex(1f),
+                    shape = MaterialTheme.shapes.medium,
+                    tonalElevation = 6.dp,
+                ) {
+                    ApiErrorContent(
+                        failure.error,
+                        modifier = Modifier.padding(16.dp),
+                        onRetry = actions.onRetryPassageLoad,
+                        onBack = actions.onBackClick,
+                    )
+                }
+            }
+
             if (uiState.isTableOfContentsVisible) {
                 ReaderTableOfContents(
                     chapters = uiState.chapters,
@@ -673,6 +694,8 @@ class ReaderActions(
     val onReaderFontFallback: ((ReaderSettings) -> Unit) -> Unit = {},
     val onReaderSettingsReset: () -> Unit = {},
     val onReaderSettingFinished: () -> Unit = {},
+    val onRetryReader: () -> Unit = {},
+    val onRetryPassageLoad: () -> Unit = {},
     val onTelemetryTick: () -> Unit = {},
 )
 
@@ -690,7 +713,9 @@ private fun ReaderLoading(
 
 @Composable
 private fun ReaderLoadError(
-    message: String,
+    error: ApiErrorUi,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -699,12 +724,7 @@ private fun ReaderLoadError(
             .padding(horizontal = 32.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = message,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        ApiErrorContent(error, onRetry = onRetry, onBack = onBack)
     }
 }
 

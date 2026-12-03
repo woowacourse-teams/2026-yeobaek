@@ -1,5 +1,7 @@
 package com.yeobaek.feature.reader
 
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.layout
@@ -18,6 +20,7 @@ data class ReaderUiState(
     val readerSettings: ReaderSettings = ReaderSettings(),
     val loadState: ReaderLoadState = ReaderLoadState.Loading,
     val isLoadingMorePassages: Boolean = false,
+    val passageError: PassageLoadError? = null,
     val mode: ReaderMode = ReaderMode.Idle,
     val isTableOfContentsVisible: Boolean = false,
     val isTextSettingMenuExpanded: Boolean = false,
@@ -65,6 +68,7 @@ sealed interface ReaderLoadState {
 
     data class Failed(
         val message: String,
+        val recovery: ApiRecovery = ApiRecovery.RETRY,
     ) : ReaderLoadState
 }
 
@@ -89,3 +93,11 @@ sealed interface CommentedSentenceMode {
         val message: String,
     ) : CommentedSentenceMode
 }
+
+sealed interface PassageLoadRequest {
+    data object Previous : PassageLoadRequest
+    data object Next : PassageLoadRequest
+    data class Seek(val sequence: Int, val isReturn: Boolean) : PassageLoadRequest
+}
+
+data class PassageLoadError(val request: PassageLoadRequest, val error: ApiErrorUi)

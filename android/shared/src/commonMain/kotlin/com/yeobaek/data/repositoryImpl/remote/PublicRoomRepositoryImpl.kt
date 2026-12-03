@@ -29,33 +29,11 @@ class PublicRoomRepositoryImpl(
         requestApi { publicRoomApi.visitPublicRoom(publicRoomId) }
     }
 
-    override suspend fun getPassages(
-        publicRoomId: Long,
-        from: Int,
-        to: Int,
-    ): PassagesModel {
-        val response = publicRoomApi.getPassages(publicRoomId, from, to)
+    override suspend fun getPassages(publicRoomId: Long, from: Int, to: Int): PassagesModel =
+        requestApiBody { publicRoomApi.getPassages(publicRoomId, from, to) }.toModel()
 
-        return if (response.isSuccessful) {
-            response.body()?.toModel() ?: throw IllegalArgumentException("문단 정보가 없네요")
-        } else {
-            throw IllegalArgumentException("문단 정보를 가져오는데 실패했습니다 ${response.status}")
-        }
-    }
-
-    override suspend fun updatePassage(
-        publicRoomId: Long,
-        passageId: Long,
-    ): MyProgressModel {
-        val response = publicRoomApi.updatePassage(
-            publicRoomId = publicRoomId,
-            request = UpdatePassageRequest(passageId = passageId),
-        )
-
-        return if (response.isSuccessful) {
-            response.body()?.toModel() ?: throw IllegalArgumentException("문단 정보가 없네요")
-        } else {
-            throw IllegalArgumentException("문단 정보를 가져오는데 실패했습니다 ${response.status}")
-        }
-    }
+    override suspend fun updatePassage(publicRoomId: Long, passageId: Long): MyProgressModel =
+        requestApiBody {
+            publicRoomApi.updatePassage(publicRoomId, UpdatePassageRequest(passageId = passageId))
+        }.toModel()
 }
