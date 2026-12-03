@@ -3,6 +3,7 @@ package com.yeobaek.feature.home
 import android.shared.generated.resources.Res
 import android.shared.generated.resources.ic_person_circle
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,11 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -50,6 +51,7 @@ import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.TrackBookSearch
 import com.yeobaek.core.common.rememberKeyboardDismissal
 import com.yeobaek.core.designsystem.component.ApiErrorContent
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekSerif
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.home.component.CurrentlyGroupSection
@@ -138,138 +140,147 @@ fun HomeScreen(
     } else {
         Modifier
     }
-    Scaffold(
-        modifier = modifier.fillMaxSize().then(dismissKeyboardOnTap),
-        topBar = {
-            AppTitle(
-                title = appName,
-                navigateToMyPage = {
-                    searchTracker.close(BookSearchEnd.NAVIGATION)
-                    listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
-                    navigateToMyPage()
-                },
-            )
-        },
-        floatingActionButton = {
-            GroupFabMenu(
-                navigateToJoin = {
-                    searchTracker.close(BookSearchEnd.NAVIGATION)
-                    listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
-                    navigateToJoin()
-                },
-                navigateToCreate = {
-                    searchTracker.close(BookSearchEnd.NAVIGATION)
-                    listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
-                    navigateToCreate()
-                },
-            )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier.padding(innerPadding).fillMaxSize(),
-        ) {
-            uiState.currentlyReadingBookUiModel?.let { book ->
-                CurrentlyReadingBookSection(
-                    bookUiModel = book,
-                    navigateToReader = { target ->
+    val isSelectedTabLoading = when (selectedGroupTab) {
+        GroupTab.MyGroups -> uiState.screenState is ScreenState.Loading
+        GroupTab.PublicRooms -> uiState.publicRoomTab.screenState is ScreenState.Loading
+    }
+    Box(modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().then(dismissKeyboardOnTap),
+            topBar = {
+                AppTitle(
+                    title = appName,
+                    navigateToMyPage = {
                         searchTracker.close(BookSearchEnd.NAVIGATION)
                         listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
-                        navigateToReader(target)
+                        navigateToMyPage()
                     },
-                    modifier = Modifier.padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = 16.dp,
-                    ),
                 )
-            }
-            val recentError = uiState.recentError ?: (uiState.currentlyBookState as? CurrentlyBookState.Error)?.let {
-                ApiErrorUi(it.message, it.recovery)
-            }
-            if (recentError != null) ApiErrorContent(recentError, onRetry = onRetryRecent)
-            GroupTabBar(
-                selectedTab = selectedGroupTab,
-                onTabSelected = { tab ->
-                    if (tab != selectedGroupTab) {
-                        if (selectedGroupTab == GroupTab.PublicRooms) {
-                            searchTracker.close(BookSearchEnd.TAB_SWITCH)
-                            listVisitTracker.close(PublicRoomListEnd.TAB_SWITCH)
-                            recentListVisit.close()
-                        }
-                        selectedGroupTab = tab
-                        onAnalyticsEvent(
-                            HomeReadingTabSelected(
-                                if (tab == GroupTab.PublicRooms) {
-                                    HomeReadingSpace.PUBLIC_ROOM
-                                } else {
-                                    HomeReadingSpace.GROUP
-                                },
-                            ),
-                        )
-                    }
-                },
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            when (selectedGroupTab) {
-                GroupTab.MyGroups -> {
-                    if (uiState.screenState is ScreenState.Error) {
-                        ApiErrorContent(
-                            ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),
-                            onRetry = onRetryGroups,
-                        )
-                    } else if (uiState.screenState is ScreenState.Loading) {
-                        Text(uiState.screenState.message, Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                    } else {
-                        uiState.groupsError?.let { ApiErrorContent(it, onRetry = onRetryGroups) }
-                        CurrentlyGroupSection(
-                            groupUiModelList = uiState.groups,
-                            emptyMessage = "모임을 만들거나 참여해 보세요!",
-                            navigateToDetail = { groupId ->
-                                searchTracker.close(BookSearchEnd.NAVIGATION)
-                                listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
-                                navigateToDetail(groupId)
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                }
-
-                GroupTab.PublicRooms -> PublicGroupSection(
-                    uiState = uiState.publicRoomTab,
-                    onRetry = onRetryPublicRooms,
-                    updateSearchTextValue = { value ->
-                        if (value != uiState.publicRoomTab.searchTextValue) {
-                            searchTracker.queryChanged(value.isNotBlank())
-                            updatePublicRoomSearchTextValue(value)
-                        }
+            },
+            floatingActionButton = {
+                GroupFabMenu(
+                    navigateToJoin = {
+                        searchTracker.close(BookSearchEnd.NAVIGATION)
+                        listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
+                        navigateToJoin()
                     },
-                    onPublicRoomClick = { publicRoom, entryPoint ->
-                        searchTracker.resultsShown(
-                            searchTracker.queryVersion,
-                            uiState.publicRoomTab.visiblePublicRooms.size +
-                                uiState.publicRoomTab.visibleVisitedPublicRooms.size,
-                        )
-                        searchTracker.bookSelected()
-                        val listVisitId = if (entryPoint == PublicRoomEntryPoint.ROOM_LIST) {
-                            val rooms = uiState.publicRoomTab.visiblePublicRooms
-                            val selectedPosition = rooms.indexOfFirst { it.publicRoomId == publicRoom.publicRoomId } + 1
-                            listVisitTracker.observe(rooms.size, selectedPosition.takeIf { it > 0 })
-                            listVisitTracker.selectRoom()
-                        } else {
+                    navigateToCreate = {
+                        searchTracker.close(BookSearchEnd.NAVIGATION)
+                        listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
+                        navigateToCreate()
+                    },
+                )
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier.padding(innerPadding).fillMaxSize(),
+            ) {
+                uiState.currentlyReadingBookUiModel?.let { book ->
+                    CurrentlyReadingBookSection(
+                        bookUiModel = book,
+                        navigateToReader = { target ->
+                            searchTracker.close(BookSearchEnd.NAVIGATION)
                             listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
-                            recentListVisit.id
+                            navigateToReader(target)
+                        },
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = 16.dp,
+                        ),
+                    )
+                }
+                val recentError =
+                    uiState.recentError ?: (uiState.currentlyBookState as? CurrentlyBookState.Error)?.let {
+                        ApiErrorUi(it.message, it.recovery)
+                    }
+                if (recentError != null) ApiErrorContent(recentError, onRetry = onRetryRecent)
+                GroupTabBar(
+                    selectedTab = selectedGroupTab,
+                    onTabSelected = { tab ->
+                        if (tab != selectedGroupTab) {
+                            if (selectedGroupTab == GroupTab.PublicRooms) {
+                                searchTracker.close(BookSearchEnd.TAB_SWITCH)
+                                listVisitTracker.close(PublicRoomListEnd.TAB_SWITCH)
+                                recentListVisit.close()
+                            }
+                            selectedGroupTab = tab
+                            onAnalyticsEvent(
+                                HomeReadingTabSelected(
+                                    if (tab == GroupTab.PublicRooms) {
+                                        HomeReadingSpace.PUBLIC_ROOM
+                                    } else {
+                                        HomeReadingSpace.GROUP
+                                    },
+                                ),
+                            )
                         }
-                        onPublicRoomClick(publicRoom, entryPoint, listVisitId)
                     },
-                    onListObserved = listVisitTracker::observe,
-                    onListUserScrolled = listVisitTracker::onUserScrolled,
-                    observationEpoch = observationEpoch,
-                    recentListVisit = recentListVisit,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
+                Spacer(modifier = Modifier.height(16.dp))
+                when (selectedGroupTab) {
+                    GroupTab.MyGroups -> {
+                        if (uiState.screenState is ScreenState.Error) {
+                            ApiErrorContent(
+                                ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),
+                                onRetry = onRetryGroups,
+                            )
+                        } else if (uiState.screenState !is ScreenState.Loading) {
+                            uiState.groupsError?.let { ApiErrorContent(it, onRetry = onRetryGroups) }
+                            CurrentlyGroupSection(
+                                groupUiModelList = uiState.groups,
+                                emptyMessage = "모임을 만들거나 참여해 보세요!",
+                                navigateToDetail = { groupId ->
+                                    searchTracker.close(BookSearchEnd.NAVIGATION)
+                                    listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
+                                    navigateToDetail(groupId)
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                    }
+
+                    GroupTab.PublicRooms -> PublicGroupSection(
+                        uiState = uiState.publicRoomTab,
+                        onRetry = onRetryPublicRooms,
+                        updateSearchTextValue = { value ->
+                            if (value != uiState.publicRoomTab.searchTextValue) {
+                                searchTracker.queryChanged(value.isNotBlank())
+                                updatePublicRoomSearchTextValue(value)
+                            }
+                        },
+                        onPublicRoomClick = { publicRoom, entryPoint ->
+                            searchTracker.resultsShown(
+                                searchTracker.queryVersion,
+                                uiState.publicRoomTab.visiblePublicRooms.size +
+                                    uiState.publicRoomTab.visibleVisitedPublicRooms.size,
+                            )
+                            searchTracker.bookSelected()
+                            val listVisitId = if (entryPoint == PublicRoomEntryPoint.ROOM_LIST) {
+                                val rooms = uiState.publicRoomTab.visiblePublicRooms
+                                val selectedPosition =
+                                    rooms.indexOfFirst { it.publicRoomId == publicRoom.publicRoomId } + 1
+                                listVisitTracker.observe(rooms.size, selectedPosition.takeIf { it > 0 })
+                                listVisitTracker.selectRoom()
+                            } else {
+                                listVisitTracker.close(PublicRoomListEnd.NAVIGATION)
+                                recentListVisit.id
+                            }
+                            onPublicRoomClick(publicRoom, entryPoint, listVisitId)
+                        },
+                        onListObserved = listVisitTracker::observe,
+                        onListUserScrolled = listVisitTracker::onUserScrolled,
+                        observationEpoch = observationEpoch,
+                        recentListVisit = recentListVisit,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
             }
+        }
+        if (isSelectedTabLoading) {
+            LoadingContent(Modifier.align(Alignment.Center))
         }
     }
 }

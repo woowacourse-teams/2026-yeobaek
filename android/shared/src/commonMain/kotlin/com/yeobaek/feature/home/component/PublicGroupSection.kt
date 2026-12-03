@@ -84,10 +84,7 @@ fun PublicGroupSection(
             }
         }
         when (uiState.screenState) {
-            is ScreenState.Loading -> PublicRoomStatusMessage(
-                message = uiState.screenState.message,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+            is ScreenState.Loading -> Unit
 
             is ScreenState.Error -> ApiErrorContent(
                 ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),

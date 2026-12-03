@@ -68,7 +68,12 @@ fun App(
             appContainer.onForeground()
         }
 
-        if (!isReady) {
+        val startDestination = rememberAppStartDestination(
+            userPreferences = appContainer.userPreferences,
+            guideOnboardingPreferences = appContainer.guideOnboardingPreferences,
+        )
+
+        if (!isReady && startDestination != Home) {
             Surface(modifier = Modifier.fillMaxSize()) {
                 Box(contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -83,10 +88,6 @@ fun App(
                 appContainer.trackDebugEvent(NavigationBackIgnored)
             }
         }
-        val startDestination = rememberAppStartDestination(
-            userPreferences = appContainer.userPreferences,
-            guideOnboardingPreferences = appContainer.guideOnboardingPreferences,
-        )
 
         NavHost(
             navController = navController,
@@ -304,17 +305,19 @@ fun App(
             )
         }
 
-        InvitationEffects(
-            navController = navController,
-            invitations = invitations,
-            userId = appContainer.userPreferences.userId,
-            isGuideFinished = appContainer.guideOnboardingPreferences::getGuideState,
-        )
-        NotificationEffects(
-            navController = navController,
-            notifications = appContainer.notifications,
-            userId = appContainer.userPreferences.userId,
-        )
+        if (isReady) {
+            InvitationEffects(
+                navController = navController,
+                invitations = invitations,
+                userId = appContainer.userPreferences.userId,
+                isGuideFinished = appContainer.guideOnboardingPreferences::getGuideState,
+            )
+            NotificationEffects(
+                navController = navController,
+                notifications = appContainer.notifications,
+                userId = appContainer.userPreferences.userId,
+            )
+        }
     }
 }
 
