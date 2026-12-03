@@ -135,6 +135,35 @@ class ReaderTelemetryUiTest {
         assertEquals(1L, captured(ReaderDetailAction.CHAPTER_TITLE_SHOWN).single()["chapter_id"])
     }
 
+    @Test fun chapterExposureDoesNotCountAClippedQuarterOfTheTitleAsFullyVisible() {
+        rule.mainClock.autoAdvance = false
+        try {
+            val title = "첫 장"
+            reader.showReader(chapters = listOf(ChapterUiModel(1, 1, 1, 1, title)), onReaderEvent = events::add)
+            val list = rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+            val toggleBars = list.fetchSemanticsNode().config[SemanticsActions.CustomActions].single().action
+            rule.runOnIdle { assertTrue(toggleBars()) }
+            rule.mainClock.advanceTimeByFrame()
+            val heading = rule.onNodeWithText(title).fetchSemanticsNode()
+            val viewport = list.fetchSemanticsNode().boundsInRoot
+            val distance = heading.positionInRoot.y + heading.size.height * 0.75f - viewport.top
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, distance)) }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
+            val clipped = rule.onNodeWithText(title).fetchSemanticsNode()
+            assertTrue("Some of the title must remain visible", clipped.boundsInRoot.height > 0f)
+            assertTrue("Less than half of the full title must be visible", clipped.boundsInRoot.height < clipped.size.height / 2f)
+            rule.runOnIdle { assertTrue("A clipped title must not produce an exposure event", captured(ReaderDetailAction.CHAPTER_TITLE_SHOWN).isEmpty()) }
+
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, -distance)) }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.waitForIdle()
+            rule.runOnIdle { assertEquals(1, captured(ReaderDetailAction.CHAPTER_TITLE_SHOWN).size) }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun sliderDragProducesOneOperationWithSeveralPreviewChanges() {
         reader.showReader(onReaderEvent = events::add)
         rule.onNodeWithContentDescription("뷰어 설정 열기").performClick()
