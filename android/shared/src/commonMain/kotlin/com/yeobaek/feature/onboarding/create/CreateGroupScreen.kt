@@ -35,7 +35,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.component.YeobaekButton
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
@@ -53,6 +55,7 @@ fun CreateGroupScreen(
     onClickCreateGroup: () -> Unit,
     navigateToHome: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryBook: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var isLoading by remember { mutableStateOf(false) }
@@ -77,9 +80,6 @@ fun CreateGroupScreen(
 
             is InitSelectBookState.Failure -> {
                 isLoading = false
-                snackbarHostState.showSnackbar(
-                    message = uiState.initSelectBookState.message,
-                )
             }
 
             is InitSelectBookState.Loading -> {
@@ -144,46 +144,57 @@ fun CreateGroupScreen(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        Column(
-            modifier = Modifier.padding(innerPadding).padding(16.dp).fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
+        val bookError = uiState.initSelectBookState as? InitSelectBookState.Failure
+        if (bookError != null) {
+            Box(Modifier.padding(innerPadding).fillMaxSize(), contentAlignment = Alignment.Center) {
+                ApiErrorContent(
+                    ApiErrorUi(bookError.message, bookError.recovery),
+                    onRetry = onRetryBook,
+                    onBack = selectOtherBook,
+                )
+            }
+        } else {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(32.dp),
+                modifier = Modifier.padding(innerPadding).padding(16.dp).fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(32.dp),
                 ) {
-                    Text("모임 이름을 정해주세요", style = MaterialTheme.typography.titleLarge)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        "선택한 \"${uiState.selectBookUiModel.title}\"(으)로 함께 읽을 모임을 만들어요.",
-                        style = MaterialTheme.typography.bodyMedium,
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("모임 이름을 정해주세요", style = MaterialTheme.typography.titleLarge)
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            "선택한 \"${uiState.selectBookUiModel.title}\"(으)로 함께 읽을 모임을 만들어요.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    SelectBookCard(
+                        title = uiState.selectBookUiModel.title,
+                        authors = uiState.selectBookUiModel.authors,
+                        coverUrl = uiState.selectBookUiModel.coverUrl,
+                        selectOtherBook = selectOtherBook,
+                        enabled = !isLoading,
+                    )
+                    GroupNameTextField(
+                        value = uiState.groupName,
+                        onValueChange = onValueChangeGroupName,
+                        isError = !uiState.isGroupNameValid,
+                        enabled = !isLoading,
                     )
                 }
-                SelectBookCard(
-                    title = uiState.selectBookUiModel.title,
-                    authors = uiState.selectBookUiModel.authors,
-                    coverUrl = uiState.selectBookUiModel.coverUrl,
-                    selectOtherBook = selectOtherBook,
-                    enabled = !isLoading,
-                )
-                GroupNameTextField(
-                    value = uiState.groupName,
-                    onValueChange = onValueChangeGroupName,
-                    isError = !uiState.isGroupNameValid,
-                    enabled = !isLoading,
+                YeobaekButton(
+                    text = if (checkResult) "목록에서 확인" else "모임 만들기",
+                    onClick = if (checkResult) navigateToHome else onClickCreateGroup,
+                    enabled =
+                        !isLoading &&
+                            uiState.createGroupState !is CreateGroupState.Success &&
+                            (checkResult || (uiState.isGroupNameValid && createRecovery != ApiRecovery.EDIT_INPUT)),
                 )
             }
-            YeobaekButton(
-                text = if (checkResult) "목록에서 확인" else "모임 만들기",
-                onClick = if (checkResult) navigateToHome else onClickCreateGroup,
-                enabled =
-                    !isLoading &&
-                        uiState.createGroupState !is CreateGroupState.Success &&
-                        (checkResult || (uiState.isGroupNameValid && createRecovery != ApiRecovery.EDIT_INPUT)),
-            )
         }
     }
     if (isLoading) {

@@ -52,6 +52,7 @@ fun CreateScreen(
     onMetadataViewed: (BookMetadataSection) -> Unit = {},
     onFullyVisibleBooks: ((List<Long>) -> Unit)? = null,
     onAnalyticsEvent: (AnalyticsEvent) -> Unit = {},
+    onRetryBooks: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val bookGridState = rememberLazyGridState()
@@ -145,6 +146,7 @@ fun CreateScreen(
             when (uiState.step) {
                 CreateStep.BookSelection -> CreateBookSelectionContent(
                     books = uiState.bookList,
+                    onRetry = onRetryBooks,
                     searchTextValue = uiState.searchTextValue,
                     updateSearchTextValue = updateSearchTextValue,
                     bookState = uiState.bookState,

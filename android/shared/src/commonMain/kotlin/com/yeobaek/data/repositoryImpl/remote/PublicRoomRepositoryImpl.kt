@@ -1,5 +1,6 @@
 package com.yeobaek.data.repositoryImpl.remote
 
+import com.yeobaek.core.network.requestApi
 import com.yeobaek.core.network.requestApiBody
 import com.yeobaek.data.api.PublicRoomApi
 import com.yeobaek.data.dto.UpdatePassageRequest
@@ -25,11 +26,7 @@ class PublicRoomRepositoryImpl(
         requestApiBody { publicRoomApi.getPublicRoomDetail(publicRoomId) }.toModel()
 
     override suspend fun visitPublicRoom(publicRoomId: Long) {
-        val response = publicRoomApi.visitPublicRoom(publicRoomId)
-
-        if (!response.isSuccessful) {
-            throw IllegalArgumentException("공개방 방문에 실패했습니다 ${response.status}")
-        }
+        requestApi { publicRoomApi.visitPublicRoom(publicRoomId) }
     }
 
     override suspend fun getPassages(

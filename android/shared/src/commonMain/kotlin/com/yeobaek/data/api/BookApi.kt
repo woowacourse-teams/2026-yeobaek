@@ -16,5 +16,5 @@ interface BookApi {
     @GET("api/books/{bookId}")
     suspend fun getBookDetail(
         @Path("bookId") bookId: Long,
-    ): BookDetailResponse
+    ): Response<BookDetailResponse>
 }

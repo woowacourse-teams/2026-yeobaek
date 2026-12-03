@@ -38,6 +38,7 @@ class CreateGroupViewModel(
         private set
 
     fun initSelectBook(bookId: Long) {
+        if (uiState.initSelectBookState is InitSelectBookState.Loading) return
         uiState = uiState.copy(
             initSelectBookState = InitSelectBookState.Loading,
         )
@@ -55,7 +56,12 @@ class CreateGroupViewModel(
                     throwable = e,
                     context = createContext(CrashOperation.ONBOARDING_SELECTED_BOOK_LOAD_FAILED),
                 )
-                uiState = uiState.copy(initSelectBookState = InitSelectBookState.Failure(e.message ?: "알 수 없는 오류"))
+                uiState =
+                    uiState.copy(
+                        initSelectBookState = e.apiError("선택한 책을 불러오지 못했어요. 다시 시도해 주세요.").let {
+                            InitSelectBookState.Failure(it.message, it.recovery)
+                        },
+                    )
             }
         }
     }
@@ -136,7 +142,7 @@ class CreateGroupViewModel(
                 analyticsTracker.track(
                     ReadingOnboardingGroupCreateSubmitted(bookId, attemptId, EventResult.FAILURE),
                 )
-                val error = e.apiError("모임을 만들지 못했어요. 다시 시도해 주세요.", checkCreationResult = true)
+                val error = e.apiError("모임을 만들지 못했어요. 다시 시도해 주세요.", checkCreationResult = true, inputRequest = true)
                 uiState = uiState.copy(createGroupState = CreateGroupState.Failure(error.message, error.recovery))
             }
         }
@@ -183,7 +189,7 @@ sealed class InitSelectBookState {
     data object Idle : InitSelectBookState()
     data object Loading : InitSelectBookState()
     data object Success : InitSelectBookState()
-    data class Failure(val message: String) : InitSelectBookState()
+    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : InitSelectBookState()
 }
 
 sealed class CreateGroupState {

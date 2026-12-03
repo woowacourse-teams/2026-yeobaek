@@ -81,6 +81,7 @@ class CreateViewModel(
     }
 
     fun initBookList() {
+        if (initJob?.isActive == true) return
         uiState = uiState.copy(
             bookState = BookState.Loading,
         )
@@ -123,7 +124,9 @@ class CreateViewModel(
                     context = crashContext(CrashOperation.GROUP_BOOKS_FAILED),
                 )
                 uiState = uiState.copy(
-                    bookState = BookState.Failure(e.message ?: "책 목록을 가져오는데 실패했습니다."),
+                    bookState = e.apiError("책 목록을 불러오지 못했어요. 다시 시도해 주세요.").let {
+                        BookState.Failure(it.message, it.recovery)
+                    },
                     bookList = emptyList(),
                 )
             }
@@ -139,7 +142,19 @@ class CreateViewModel(
             searchTextValue = value,
             searchState = SearchState.Loading,
         )
+        searchBooks(value, searchVersion)
+    }
 
+    fun retryBooks() {
+        if (uiState.bookState is BookState.Failure) {
+            initBookList()
+        } else if (uiState.searchState is SearchState.Failure) {
+            searchBooks(uiState.searchTextValue, bookSearchTracker.queryVersion)
+        }
+    }
+
+    private fun searchBooks(value: String, searchVersion: Long) {
+        uiState = uiState.copy(searchState = SearchState.Loading)
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             try {
@@ -157,7 +172,9 @@ class CreateViewModel(
                 throw e
             } catch (e: Exception) {
                 uiState = uiState.copy(
-                    searchState = SearchState.Failure(e.message ?: "책 목록을 가져오는데 실패했습니다."),
+                    searchState = e.apiError("책을 검색하지 못했어요. 다시 시도해 주세요.", inputRequest = true).let {
+                        SearchState.Failure(it.message, it.recovery)
+                    },
                 )
             }
         }
@@ -251,7 +268,9 @@ class CreateViewModel(
             } catch (e: Exception) {
                 if (uiState.selectedBook?.id == bookId && uiState.step == CreateStep.BookDetail) {
                     uiState = uiState.copy(
-                        bookDetailState = BookDetailState.Failure(e.message ?: "책 정보를 불러오지 못했습니다."),
+                        bookDetailState = e.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.").let {
+                            BookDetailState.Failure(it.message, it.recovery)
+                        },
                     )
                 }
             }
@@ -411,7 +430,7 @@ class CreateViewModel(
                         bookList = bookListExposure(),
                     ),
                 )
-                val error = e.apiError("모임을 만들지 못했어요. 다시 시도해 주세요.", checkCreationResult = true)
+                val error = e.apiError("모임을 만들지 못했어요. 다시 시도해 주세요.", checkCreationResult = true, inputRequest = true)
                 uiState = uiState.copy(createState = CreateState.Failure(error.message, error.recovery))
             }
         }
@@ -468,7 +487,7 @@ sealed class BookState {
     data object Idle : BookState()
     data object Loading : BookState()
     data object Success : BookState()
-    data class Failure(val message: String) : BookState()
+    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : BookState()
 }
 
 sealed class CreateState {
@@ -482,5 +501,5 @@ sealed class SearchState {
     data object Idle : SearchState()
     data object Loading : SearchState()
     data object Success : SearchState()
-    data class Failure(val message: String) : SearchState()
+    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : SearchState()
 }

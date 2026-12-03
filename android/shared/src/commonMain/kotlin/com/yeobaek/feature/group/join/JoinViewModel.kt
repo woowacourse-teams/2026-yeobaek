@@ -98,7 +98,7 @@ class JoinViewModel(
                     context = crashContext(CrashOperation.GROUP_JOIN_FAILED),
                 )
                 analyticsTracker.track(GroupJoinSubmitted(EventResult.FAILURE, visit, codeChanged = codeChanged))
-                input.finishJoin(success = false, error = e.apiError("모임에 참여하지 못했어요. 다시 시도해 주세요."))
+                input.finishJoin(success = false, error = e.apiError("모임에 참여하지 못했어요. 다시 시도해 주세요.", inputRequest = true))
             } finally {
                 if (!uiState.successJoin) onJoiningChanged(false)
             }

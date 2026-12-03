@@ -36,8 +36,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.BookListVisitTracker
 import com.yeobaek.core.analytics.BookMetadataSection
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackBookList
 import com.yeobaek.core.common.getGridCount
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
 import com.yeobaek.feature.book.detail.BookDetailContent
@@ -68,6 +70,7 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
     bookListTracker: BookListVisitTracker? = null,
     onMetadataViewed: (BookMetadataSection) -> Unit = {},
+    onRetryBooks: () -> Unit = {},
 ) {
     var isLoading by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -190,10 +193,13 @@ fun OnboardingScreen(
                 val initialFailure = uiState.initBookState as? InitBookState.Failure
                 val searchFailure = uiState.searchState as? SearchState.Failure
                 when {
-                    initialFailure != null -> BookListStatus(
-                        message = initialFailure.message,
-                        modifier = Modifier.weight(1f),
-                        isError = true,
+                    initialFailure != null -> ApiErrorContent(
+                        ApiErrorUi(initialFailure.message, initialFailure.recovery),
+                        onRetry = onRetryBooks,
+                        onBack = {
+                            onClickSkip()
+                            navigateToHome()
+                        },
                     )
 
                     uiState.initBookState !is InitBookState.Success -> BookListStatus(
@@ -201,10 +207,13 @@ fun OnboardingScreen(
                         modifier = Modifier.weight(1f),
                     )
 
-                    searchFailure != null -> BookListStatus(
-                        message = searchFailure.message,
-                        modifier = Modifier.weight(1f),
-                        isError = true,
+                    searchFailure != null -> ApiErrorContent(
+                        ApiErrorUi(searchFailure.message, searchFailure.recovery),
+                        onRetry = onRetryBooks,
+                        onBack = {
+                            onClickSkip()
+                            navigateToHome()
+                        },
                     )
 
                     uiState.searchState is SearchState.Loading -> BookListStatus(

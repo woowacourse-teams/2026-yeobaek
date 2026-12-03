@@ -39,4 +39,11 @@ class ApiErrorUiTest {
         assertEquals("목록을 불러오지 못했어요.", error.message)
         assertFalse(error.message.contains("private"))
     }
+
+    @Test
+    fun invalidRequestRequiresEditingOnlyWhenTheRequestHasEditableInput() {
+        val failure = ApiException(ApiFailureKind.REJECTED, 400, "INVALID_REQUEST")
+        assertEquals(ApiRecovery.EDIT_INPUT, failure.apiError(inputRequest = true).recovery)
+        assertEquals(ApiRecovery.GO_BACK, failure.apiError().recovery)
+    }
 }

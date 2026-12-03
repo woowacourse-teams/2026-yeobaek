@@ -15,6 +15,7 @@ data class ApiErrorUi(
 fun Throwable.apiError(
     fallback: String = "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
     checkCreationResult: Boolean = false,
+    inputRequest: Boolean = false,
 ): ApiErrorUi {
     val failure = asApiFailure()
     if (checkCreationResult &&
@@ -29,7 +30,11 @@ fun Throwable.apiError(
         return ApiErrorUi("처리 결과를 확인하지 못했어요. 목록에서 결과를 확인해 주세요.", ApiRecovery.CHECK_RESULT)
     }
     return when (failure.code) {
-        "INVALID_REQUEST" -> ApiErrorUi("입력한 내용을 확인해 주세요.", ApiRecovery.EDIT_INPUT)
+        "INVALID_REQUEST" -> if (inputRequest) {
+            ApiErrorUi("입력한 내용을 확인해 주세요.", ApiRecovery.EDIT_INPUT)
+        } else {
+            ApiErrorUi("요청을 처리할 수 없어요. 이전 화면에서 다시 확인해 주세요.", ApiRecovery.GO_BACK)
+        }
 
         "DUPLICATE_NICKNAME" -> ApiErrorUi("이미 사용 중인 닉네임이에요. 다른 닉네임을 입력해 주세요.", ApiRecovery.EDIT_INPUT)
 

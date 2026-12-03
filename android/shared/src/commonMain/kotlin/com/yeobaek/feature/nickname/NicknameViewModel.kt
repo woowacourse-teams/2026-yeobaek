@@ -175,7 +175,7 @@ class NicknameViewModel(
         if (exception is InvalidNicknameException) {
             ApiErrorUi("허용하지 않는 닉네임입니다. 다시 입력해주세요.", ApiRecovery.EDIT_INPUT)
         } else {
-            exception.apiError(fallback)
+            exception.apiError(fallback, inputRequest = true)
         }
 
     fun abandonChange() {
