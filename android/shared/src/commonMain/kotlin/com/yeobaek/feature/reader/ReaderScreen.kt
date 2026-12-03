@@ -550,12 +550,20 @@ fun ReaderScreen(
                     shape = MaterialTheme.shapes.medium,
                     tonalElevation = 6.dp,
                 ) {
-                    ApiErrorContent(
-                        failure.error,
-                        modifier = Modifier.padding(16.dp),
-                        onRetry = actions.onRetryPassageLoad,
-                        onBack = actions.onBackClick,
-                    )
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            failure.error.message,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        val retry = failure.error.canRetry
+                        TextButton(onClick = if (retry) actions.onRetryPassageLoad else actions.onBackClick) {
+                            Text(if (retry) "다시 시도" else "돌아가기")
+                        }
+                    }
                 }
             }
 
