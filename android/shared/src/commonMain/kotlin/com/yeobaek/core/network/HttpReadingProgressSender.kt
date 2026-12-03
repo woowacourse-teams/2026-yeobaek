@@ -16,7 +16,6 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.CancellationException
-import kotlinx.io.IOException
 
 internal val ReadingProgressMemberId = AttributeKey<Int>("ReadingProgressMemberId")
 
@@ -52,8 +51,15 @@ internal class HttpReadingProgressSender(
             return response.body<MyProgress>().lastReadPassageSequence
         } catch (exception: CancellationException) {
             throw exception
-        } catch (exception: IOException) {
-            throw ReadingProgressSyncException(true, "Reading progress transport failed", exception)
+        } catch (exception: ReadingProgressSyncException) {
+            throw exception
+        } catch (exception: Exception) {
+            val failure = exception.asApiFailure()
+            throw ReadingProgressSyncException(
+                retryable = failure.kind == ApiFailureKind.CONNECTION || failure.kind == ApiFailureKind.TIMEOUT,
+                message = "Reading progress request failed",
+                cause = failure,
+            )
         }
     }
 }

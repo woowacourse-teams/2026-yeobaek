@@ -3,6 +3,7 @@ package com.yeobaek.core.network
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.serialization.JsonConvertException
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.IOException
 import kotlinx.serialization.SerializationException
@@ -47,7 +48,7 @@ fun Throwable.asApiFailure(): ApiException = when (this) {
 
     is IOException -> ApiException(ApiFailureKind.CONNECTION, cause = this)
 
-    is SerializationException -> ApiException(ApiFailureKind.INVALID_RESPONSE, cause = this)
+    is SerializationException, is JsonConvertException -> ApiException(ApiFailureKind.INVALID_RESPONSE, cause = this)
 
     else -> ApiException(ApiFailureKind.UNKNOWN, cause = this)
 }

@@ -1,5 +1,7 @@
 package com.yeobaek.data.repositoryImpl.remote
 
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.network.requestApi
 import com.yeobaek.core.network.requestApiBody
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
@@ -41,11 +43,11 @@ class UserRepositoryImpl(
 
         return when (response.status) {
             OK -> response.body()?.toModel()
-                ?: throw IllegalArgumentException("최근에 읽은 책 정보가 없네요")
+                ?: throw ApiException(ApiFailureKind.INVALID_RESPONSE, response.status.value)
 
             NoContent -> null
 
-            else -> throw IllegalArgumentException("최근에 읽은 책 정보를 가져오는데 실패했습니다. ${response.status}")
+            else -> throw ApiException(ApiFailureKind.INVALID_RESPONSE, response.status.value)
         }
     }
 

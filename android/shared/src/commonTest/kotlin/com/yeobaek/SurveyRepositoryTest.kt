@@ -1,5 +1,7 @@
 package com.yeobaek
 
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.data.api.createSurveyApi
 import com.yeobaek.data.repositoryImpl.remote.SurveyRepositoryImpl
 import de.jensklingenberg.ktorfit.Ktorfit
@@ -13,7 +15,6 @@ import io.ktor.client.request.header
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import io.ktor.serialization.JsonConvertException
 import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,21 +34,22 @@ class SurveyRepositoryTest {
     @Test
     fun failedRequestDoesNotBecomeAnEligibilityResult() = runTest {
         withRepository("""{"code":"MEMBER_NOT_FOUND"}""", HttpStatusCode.BadRequest) { repository ->
-            assertFailsWith<IllegalStateException> { repository.isSurveyRequired() }
+            assertFailsWith<ApiException> { repository.isSurveyRequired() }
         }
     }
 
     @Test
     fun missingResponseBodyDoesNotBecomeAnEligibilityResult() = runTest {
         withRepository("", HttpStatusCode.NoContent) { repository ->
-            assertFailsWith<IllegalStateException> { repository.isSurveyRequired() }
+            assertFailsWith<ApiException> { repository.isSurveyRequired() }
         }
     }
 
     @Test
     fun missingRequiredFieldIsNotTreatedAsFalse() = runTest {
         withRepository("{}") { repository ->
-            assertFailsWith<JsonConvertException> { repository.isSurveyRequired() }
+            val failure = assertFailsWith<ApiException> { repository.isSurveyRequired() }
+            assertEquals(ApiFailureKind.INVALID_RESPONSE, failure.kind)
         }
     }
 

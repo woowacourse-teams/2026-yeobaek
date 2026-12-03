@@ -9,6 +9,7 @@ import com.yeobaek.core.readingprogress.ReadingSpace
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
@@ -102,6 +103,19 @@ class HttpReadingProgressSenderTest {
             assertFalse(failure is ReadingProgressSyncException && failure.retryable)
         } finally {
             malformed.close()
+        }
+    }
+
+    @Test
+    fun requestTimeoutIsRetryableWithoutAcknowledgingProgress() = runTest {
+        val client = client(MockEngine { throw HttpRequestTimeoutException("https://example.test", 1000) }) { 7 }
+        try {
+            val failure = assertFailsWith<ReadingProgressSyncException> {
+                HttpReadingProgressSender(client, "https://example.test").save(progress())
+            }
+            assertTrue(failure.retryable)
+        } finally {
+            client.close()
         }
     }
 
