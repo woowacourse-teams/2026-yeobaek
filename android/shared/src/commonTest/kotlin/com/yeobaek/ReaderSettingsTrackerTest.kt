@@ -3,6 +3,7 @@ package com.yeobaek
 import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.ReaderSettingsChangeTrigger
 import com.yeobaek.core.analytics.ReaderSettingsChanged
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.feature.reader.ReaderSettingsTracker
@@ -12,6 +13,36 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ReaderSettingsTrackerTest {
+    @Test
+    fun fontChangesRecordBothChoicesAndTheirSource() {
+        val events = mutableListOf<AnalyticsEvent>()
+        val tracker = ReaderSettingsTracker(ReaderSettings(), events::add)
+        tracker.commit(
+            ReaderSettings(font = ReaderFont.BuiltIn.RIDIBATANG),
+            ReaderSettingsChangeTrigger.FONT,
+            42,
+            "session",
+        )
+        val event = assertIs<ReaderSettingsChanged>(events.single())
+        assertEquals("gowun_dodum", event.properties["from_reader_font"])
+        assertEquals("ridibatang", event.properties["reader_font"])
+        assertEquals("provided", event.properties["reader_font_source"])
+        assertEquals(listOf("reader_font"), event.properties["changed_fields"])
+    }
+
+    @Test
+    fun switchingCustomFontsRemainsAFontChangeWhenNoIdentityResolverIsProvided() {
+        val event = ReaderSettingsChanged(
+            ReaderSettings(font = ReaderFont.Added("a".repeat(64))),
+            ReaderSettings(font = ReaderFont.Added("b".repeat(64))),
+            ReaderSettingsChangeTrigger.FONT,
+            null,
+            null,
+        )
+        assertEquals(listOf("reader_font"), event.properties["changed_fields"])
+        assertEquals("custom", event.properties["reader_font"])
+    }
+
     @Test
     fun repeatedCommitEmitsOneChangeWithSessionIdentityAndPreviousValues() {
         val events = mutableListOf<AnalyticsEvent>()
@@ -24,7 +55,7 @@ class ReaderSettingsTrackerTest {
         val event = assertIs<ReaderSettingsChanged>(events.single())
         assertEquals(42L, event.properties["book_id"])
         assertEquals("session-1", event.properties["reading_session_id"])
-        assertEquals(200, event.properties["from_line_spacing_percent"])
+        assertEquals(180, event.properties["from_line_spacing_percent"])
         assertEquals(160, event.properties["line_spacing_percent"])
         assertEquals(listOf("line_spacing_percent"), event.properties["changed_fields"])
     }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,9 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.core.designsystem.theme.readerFontFamily
+import com.yeobaek.core.readersettings.ReaderFont
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -44,9 +45,13 @@ fun ReaderTopBar(
     onTextSettingClick: () -> Unit,
     onCommentCollectionsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    font: ReaderFont = ReaderFont.Default,
 ) {
+    val fontFamily = readerFontFamily(font)
     CenterAlignedTopAppBar(
         modifier = modifier,
+        windowInsets = windowInsets,
         title = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -55,9 +60,8 @@ fun ReaderTopBar(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = YeobaekMaruBuri,
+                        fontFamily = fontFamily,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.sp,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -65,7 +69,7 @@ fun ReaderTopBar(
 
                 Text(
                     text = author,
-                    fontFamily = YeobaekMaruBuri,
+                    fontFamily = fontFamily,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

@@ -8,6 +8,7 @@ import com.yeobaek.core.analytics.NoOpAnalyticsClient
 import com.yeobaek.core.crashlytics.CrashSink
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.ReaderTheme
@@ -17,10 +18,14 @@ import com.yeobaek.core.readingprogress.ReadingProgressStore
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.core.readingprogress.ReadingSpace
 import com.yeobaek.data.local.ReaderPreferences
+import com.yeobaek.data.model.PassagesModel
+import com.yeobaek.data.repository.ReaderRepository
 import com.yeobaek.feature.reader.ReaderLoadState
+import com.yeobaek.feature.reader.ReaderMode
 import com.yeobaek.feature.reader.ReaderProgressPersistence
 import com.yeobaek.feature.reader.ReaderTarget
 import com.yeobaek.feature.reader.ReaderViewModel
+import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.reader.ReaderTestRepositories
 import com.yeobaek.reader.ReaderTestSettings
 import com.yeobaek.reader.UnusedPublicRoomRepository
@@ -128,7 +133,126 @@ class ReaderViewModelSettingsTest {
         }
     }
 
-    private fun TestScope.withReader(block: (ReaderViewModel, ReaderPreferences, Events) -> Unit) {
+    @Test
+    fun fontChoicePersistsImmediatelyAndEmitsOneSessionLinkedChange() = runTest {
+        withReader { vm, preferences, analytics ->
+            var prepared: ReaderSettings? = null
+            vm.selectReaderFont(ReaderFont.BuiltIn.RIDIBATANG) { prepared = it }
+            vm.selectReaderFont(ReaderFont.BuiltIn.RIDIBATANG)
+            assertEquals(stored.copy(font = ReaderFont.BuiltIn.RIDIBATANG), prepared)
+            assertEquals(prepared, preferences.getSettings())
+            val event = analytics.single("reader_settings_changed")
+            assertEquals("font_selected", event["trigger"])
+            assertEquals("ridibatang", event["reader_font"])
+            assertEquals(analytics.single("reader_loaded")["reading_session_id"], event["reading_session_id"])
+        }
+    }
+
+    @Test
+    fun fontFallbackPersistsGowunDodumWithoutChangingTheOtherViewerSettings() = runTest {
+        withReader { vm, preferences, analytics ->
+            vm.selectReaderFont(ReaderFont.Added("a".repeat(64)))
+            vm.fallbackReaderFont()
+            vm.fallbackReaderFont()
+            assertEquals(stored, vm.uiState.readerSettings)
+            assertEquals(stored, preferences.getSettings())
+            val fallback = analytics.events.filter {
+                it.first == "reader_settings_changed" &&
+                    it.second["trigger"] == "font_fallback"
+            }
+            assertEquals(1, fallback.size)
+        }
+    }
+
+    @Test
+    fun settingsFlowSurvivesBackgroundAndNewEventsKeepTheirOwnSessionIdentity() = runTest {
+        withReader { vm, _, analytics ->
+            vm.toggleTextSettingMenu()
+            vm.readerTelemetry.settings.pageShown("font_list")
+            val settingsId = analytics.single("text_setting_opened")["settings_session_id"]
+            val firstSession = analytics.single("reader_loaded")["reading_session_id"]
+            vm.onScreenStopped()
+            assertTrue(vm.uiState.isTextSettingMenuExpanded)
+            vm.onScreenStarted()
+            vm.readerTelemetry.settings.pageShown("font_list")
+            vm.dismissTextSettingMenu()
+            val loaded = analytics.events.filter { it.first == "reader_loaded" }
+            assertEquals(2, loaded.size)
+            val nextSession = loaded.last().second["reading_session_id"]
+            assertTrue(firstSession != nextSession)
+            assertEquals(settingsId, analytics.single("text_setting_closed")["settings_session_id"])
+            assertEquals(nextSession, analytics.single("text_setting_closed")["reading_session_id"])
+            assertEquals(1, analytics.events.count { it.first == "reader_settings_page_viewed" })
+        }
+    }
+
+    @Test
+    fun fontApplyResultKeepsTheChangeAndSettingsSessionAfterClosingTheDialog() = runTest {
+        withReader { vm, _, analytics ->
+            vm.toggleTextSettingMenu()
+            vm.selectReaderFont(ReaderFont.BuiltIn.RIDIBATANG)
+            val change = analytics.single("reader_settings_changed")
+            vm.dismissTextSettingMenu()
+            vm.readerTelemetry.rendered(vm.uiState.readerSettings, "preserved")
+            val applied = analytics.single("reader_settings_apply_result")
+            assertEquals(change["settings_change_id"], applied["settings_change_id"])
+            assertEquals(change["settings_session_id"], applied["settings_session_id"])
+            assertEquals("preserved", applied["position_restore_result"])
+            assertEquals("ridibatang", applied["target_reader_font"])
+            assertEquals("user", change["font_selection_origin"])
+        }
+    }
+
+    @Test
+    fun repeatedResetRecordsIntentWithoutDuplicatingTheActualChange() = runTest {
+        withReader { vm, _, analytics ->
+            vm.toggleTextSettingMenu()
+            vm.resetReaderSettings()
+            vm.resetReaderSettings()
+            val reset = analytics.events.filter { it.first == "reader_settings_reset_clicked" }
+            assertEquals(listOf(false, true), reset.map { it.second["was_already_default"] })
+            assertEquals(1, analytics.events.count { it.first == "reader_settings_changed" })
+            assertEquals("reset", analytics.single("reader_settings_changed")["font_selection_origin"])
+        }
+    }
+
+    @Test
+    fun missingChapterTargetRecordsFailureBeforeTheReaderCloses() = runTest {
+        val repositories = ReaderTestRepositories()
+        val readerRepository = object : ReaderRepository by repositories {
+            override suspend fun getPassages(groupId: Long, from: Int, to: Int): PassagesModel {
+                val response = repositories.getPassages(groupId, from, to)
+                return response.copy(passages = response.passages.filterNot { it.sequence == 90 })
+            }
+        }
+        withReader(readerRepository) { vm, _, analytics ->
+            assertFalse(vm.uiState.passages.containsSequence(90))
+            val originalPassages = vm.uiState.passages
+            val originalSequence = vm.uiState.readingSequence
+            vm.selectChapter(ChapterUiModel(2, 100, 2, 90, "다음 장"))
+            runCurrent()
+
+            val result = analytics.single("reader_chapter_navigation_result")
+            assertEquals("failed", result["result"])
+            assertEquals("target_not_found", result["error_code"])
+            assertEquals(90, result["target_passage_sequence"])
+            assertEquals(analytics.single("chapter_selected")["navigation_id"], result["navigation_id"])
+            assertIs<ReaderMode.Idle>(vm.uiState.mode)
+            assertEquals(originalPassages, vm.uiState.passages)
+            assertEquals(originalSequence, vm.uiState.readingSequence)
+
+            vm.onScreenStopped()
+            assertEquals(
+                listOf(result),
+                analytics.events.filter { it.first == "reader_chapter_navigation_result" }.map { it.second },
+            )
+        }
+    }
+
+    private fun TestScope.withReader(
+        readerRepository: ReaderRepository? = null,
+        block: (ReaderViewModel, ReaderPreferences, Events) -> Unit,
+    ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val viewModels = ViewModelStore()
         try {
@@ -149,7 +273,7 @@ class ReaderViewModelSettingsTest {
                 bookRepository = repositories,
                 groupRepository = repositories,
                 publicRoomRepository = UnusedPublicRoomRepository,
-                readerRepository = repositories,
+                readerRepository = readerRepository ?: repositories,
                 readerPreferences = ReaderPreferences(settings),
                 commentRepository = repositories,
                 crashReporter = CrashReporter(isDebug = false, sink = TestCrashSink),
@@ -170,7 +294,7 @@ class ReaderViewModelSettingsTest {
     }
 
     private class Events : AnalyticsClient by NoOpAnalyticsClient {
-        private val events = mutableListOf<Pair<String, Map<String, Any>>>()
+        val events = mutableListOf<Pair<String, Map<String, Any>>>()
 
         override fun capture(eventName: String, properties: Map<String, Any>) {
             events.add(eventName to properties)

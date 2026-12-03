@@ -22,6 +22,7 @@ import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -33,20 +34,23 @@ class ReaderListState(
     var hasPositionedInitialPassage by mutableStateOf(false)
     internal var layoutRestoreRequest by mutableStateOf<LayoutRestoreRequest?>(null)
         private set
+    internal var layoutRestoreOutcome by mutableStateOf("not_required")
+        private set
     private val textLayouts = mutableStateMapOf<Long, PassageTextLayout>()
     private var nextRestoreId = 0L
-    private var layoutAnchor: ReaderTextPosition? = null
+    private var layoutAnchor: ReaderLayoutAnchor? = null
 
     fun savePositionBeforeLayoutChange(
         passages: LoadedPassages,
         currentLayout: ReaderLayout,
         targetLayout: ReaderLayout,
     ) {
-        val anchor = layoutAnchor ?: firstVisibleCharacter(passages, currentLayout)
+        val anchor = layoutAnchor ?: firstVisibleAnchor(passages, currentLayout)
         layoutAnchor = anchor
         layoutRestoreRequest = anchor?.let {
-            LayoutRestoreRequest(++nextRestoreId, it, targetLayout)
+            LayoutRestoreRequest(++nextRestoreId, it.position, targetLayout, it.showChapterTitle)
         }
+        layoutRestoreOutcome = if (layoutRestoreRequest == null) "not_required" else "pending"
     }
 
     fun updateTextLayout(
@@ -54,8 +58,9 @@ class ReaderListState(
         layout: ReaderLayout,
         text: ReaderPassageText,
         result: TextLayoutResult,
+        textTop: Int,
     ) {
-        textLayouts[passageId] = PassageTextLayout(layout, result, text)
+        textLayouts[passageId] = PassageTextLayout(layout, result, text, textTop)
     }
 
     fun removeTextLayout(passageId: Long) {
@@ -63,6 +68,7 @@ class ReaderListState(
     }
 
     fun cancelLayoutRestore() {
+        if (layoutRestoreRequest != null) layoutRestoreOutcome = "cancelled"
         layoutAnchor = null
         layoutRestoreRequest = null
     }
@@ -80,17 +86,26 @@ class ReaderListState(
 
     internal fun lineTopFor(passage: PassageUiModel, request: LayoutRestoreRequest): Float? {
         val cached = textLayoutFor(passage, request.layout) ?: return null
+        if (request.showChapterTitle) return 0f
         val offset = cached.text.displayOffsetOf(request.anchor) ?: return null
-        return cached.result.getLineTop(cached.result.getLineForOffset(offset))
+        return cached.textTop + cached.result.getLineTop(cached.result.getLineForOffset(offset))
     }
 
-    internal fun finishLayoutRestore(request: LayoutRestoreRequest) {
-        if (layoutRestoreRequest == request) layoutRestoreRequest = null
+    internal fun finishLayoutRestore(request: LayoutRestoreRequest, outcome: String) {
+        if (layoutRestoreRequest == request) {
+            layoutRestoreOutcome = outcome
+            layoutRestoreRequest = null
+        }
     }
 
-    private fun firstVisibleCharacter(passages: LoadedPassages, layout: ReaderLayout): ReaderTextPosition? =
-        visiblePassageText(passages, layout).firstNotNullOfOrNull { (_, text, range) ->
-            text.firstCharacterIn(range.start, range.end)
+    internal fun hasVisibleText(passages: LoadedPassages, layout: ReaderLayout): Boolean =
+        visiblePassageText(passages, layout).any()
+
+    private fun firstVisibleAnchor(passages: LoadedPassages, layout: ReaderLayout): ReaderLayoutAnchor? =
+        visiblePassageText(passages, layout).firstNotNullOfOrNull { visible ->
+            visible.text.firstCharacterIn(visible.range.start, visible.range.end)?.let { position ->
+                ReaderLayoutAnchor(position, visible.isChapterTitleVisible)
+            }
         }
 
     fun visibleCommentedSentences(
@@ -111,10 +126,12 @@ class ReaderListState(
                 ?: continue
             val cached = textLayoutFor(passage, layout) ?: continue
             val range = cached.result.visibleTextRange(
-                viewportStart = viewport.viewportStartOffset - item.offset,
-                viewportEnd = viewport.viewportEndOffset - item.offset,
+                viewportStart = viewport.viewportStartOffset - item.offset - cached.textTop,
+                viewportEnd = viewport.viewportEndOffset - item.offset - cached.textTop,
             ) ?: continue
-            yield(VisiblePassageText(passage, cached.text, range))
+            val isChapterTitleVisible = cached.textTop > 0 &&
+                item.offset + cached.textTop > viewport.viewportStartOffset
+            yield(VisiblePassageText(passage, cached.text, range, isChapterTitleVisible))
         }
     }
 }
@@ -133,18 +150,26 @@ internal data class LayoutRestoreRequest(
     val id: Long,
     val anchor: ReaderTextPosition,
     val layout: ReaderLayout,
+    val showChapterTitle: Boolean,
+)
+
+private data class ReaderLayoutAnchor(
+    val position: ReaderTextPosition,
+    val showChapterTitle: Boolean,
 )
 
 private data class PassageTextLayout(
     val layout: ReaderLayout,
     val result: TextLayoutResult,
     val text: ReaderPassageText,
+    val textTop: Int,
 )
 
 private data class VisiblePassageText(
     val passage: PassageUiModel,
     val text: ReaderPassageText,
     val range: TextRange,
+    val isChapterTitleVisible: Boolean,
 )
 
 @Composable
@@ -273,6 +298,7 @@ private fun RestorePositionAfterLayoutChangeEffect(
 
     LaunchedEffect(request, uiState.layout, uiState.mode, targetPassageId) {
         if (request == null) return@LaunchedEffect
+        var outcome = "failed"
         try {
             if (request.layout != uiState.layout) return@LaunchedEffect
             if (uiState.mode != ReaderMode.Idle || targetPassageId == null) return@LaunchedEffect
@@ -294,8 +320,18 @@ private fun RestorePositionAfterLayoutChangeEffect(
                 (lineTop - state.listState.layoutInfo.viewportStartOffset).roundToInt()
             }
             state.listState.scrollToItem(index, scrollOffset)
+            outcome = if (state.listState.firstVisibleItemIndex == index &&
+                state.listState.firstVisibleItemScrollOffset == scrollOffset.coerceAtLeast(0)
+            ) {
+                "preserved"
+            } else {
+                "clamped"
+            }
+        } catch (cancelled: CancellationException) {
+            outcome = "cancelled"
+            throw cancelled
         } finally {
-            state.finishLayoutRestore(request)
+            state.finishLayoutRestore(request, outcome)
         }
     }
 }

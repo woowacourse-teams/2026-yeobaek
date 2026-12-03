@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,9 +23,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yeobaek.core.designsystem.theme.YeobaekLightColorScheme
 import com.yeobaek.core.readersettings.ReaderSetting
 import com.yeobaek.feature.reader.ReaderPassageText
+import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import org.junit.Assert.assertEquals
@@ -46,6 +50,30 @@ class ReaderViewerSettingsTest {
         ReaderSetting.PARAGRAPH_SPACING to "문단 간격",
         ReaderSetting.HORIZONTAL_MARGIN to "좌우 여백",
     )
+
+    @Test
+    fun bodyAndChapterTextFollowTheSelectedReaderTheme() {
+        val chapterTitle = "테마 확인"
+        reader.showReader(chapters = listOf(ChapterUiModel(1, 1, 1, 1, chapterTitle)))
+        val themes = listOf(
+            "다크 테마" to Color(0xFFEAEAEA),
+            "화이트 테마" to YeobaekLightColorScheme.onBackground,
+            "기본 테마" to YeobaekLightColorScheme.onBackground,
+        )
+        for ((label, expectedColor) in themes) {
+            openSettings()
+            rule.onNodeWithContentDescription(label).performScrollTo().performClick().assertIsSelected()
+            closeSettings()
+            captureScreen("text-$label")
+            for (text in listOf(reader.body, chapterTitle)) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                rule.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                    assertTrue(action(layouts))
+                }
+                assertEquals("Text color after selecting $label", expectedColor, layouts.single().layoutInput.style.color)
+            }
+        }
+    }
 
     @Test
     fun themesAndAllFourSteppedSlidersCanBeChangedThenReset() {
@@ -71,7 +99,8 @@ class ReaderViewerSettingsTest {
         val secondBounds = rule.onNodeWithText(ReaderPassageText(second.sentences).text).getUnclippedBoundsInRoot()
         val viewport = rule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
         assertEquals(64f, (firstBounds.left - viewport.left).value, 1f)
-        assertEquals(0f, (firstBounds.top - viewport.top).value, 1f)
+        val topBarButton = rule.onNodeWithContentDescription("뷰어 설정 열기").getUnclippedBoundsInRoot()
+        assertTrue(firstBounds.top >= topBarButton.bottom)
         assertEquals(64f, (secondBounds.top - firstBounds.bottom).value, 1f)
         openSettings()
         rule.onNodeWithText("초기화").performScrollTo().assertIsDisplayed().performClick()

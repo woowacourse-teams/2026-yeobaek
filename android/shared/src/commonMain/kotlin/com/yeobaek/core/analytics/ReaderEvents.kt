@@ -91,29 +91,38 @@ data class ProgressSeeked(
 
 data class TableOfContentsOpened(
     val bookId: Long?,
+    val details: Map<String, Any> = emptyMap(),
 ) : AnalyticsEvent {
     override val name = "table_of_contents_opened"
     override val properties = buildMap {
         bookId?.let { put(KEY_BOOK_ID, it) }
+        putAll(details)
     }
 }
 
 data class ChapterSelected(
     val bookId: Long?,
     val chapterSequence: Int,
+    val details: Map<String, Any> = emptyMap(),
 ) : AnalyticsEvent {
     override val name = "chapter_selected"
     override val properties = buildMap {
         bookId?.let { put(KEY_BOOK_ID, it) }
         put(KEY_CHAPTER_SEQUENCE, chapterSequence)
+        putAll(details)
     }
 }
 
-data class TableOfContentsClosed(val bookId: Long?, val chapterSelected: Boolean) : AnalyticsEvent {
+data class TableOfContentsClosed(
+    val bookId: Long?,
+    val chapterSelected: Boolean,
+    val details: Map<String, Any> = emptyMap(),
+) : AnalyticsEvent {
     override val name = "table_of_contents_closed"
     override val properties = buildMap {
         bookId?.let { put(KEY_BOOK_ID, it) }
         put("chapter_selected", chapterSelected)
+        putAll(details)
     }
 }
 
@@ -122,11 +131,16 @@ data object TextSettingOpened : AnalyticsEvent {
     override val properties = emptyMap<String, Any>()
 }
 
-data class TextSettingClosed(val bookId: Long?, val fontSizeChanged: Boolean) : AnalyticsEvent {
+data class TextSettingClosed(
+    val bookId: Long?,
+    val fontSizeChanged: Boolean,
+    val details: Map<String, Any> = emptyMap(),
+) : AnalyticsEvent {
     override val name = "text_setting_closed"
     override val properties = buildMap {
         bookId?.let { put(KEY_BOOK_ID, it) }
         put("font_size_changed", fontSizeChanged)
+        putAll(details)
     }
 }
 

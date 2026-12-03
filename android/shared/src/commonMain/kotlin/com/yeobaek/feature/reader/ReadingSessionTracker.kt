@@ -25,7 +25,7 @@ class ReadingSessionTracker(
 ) {
     private var startMark by mutableStateOf<TimeMark?>(null)
     private var hasStarted = false
-    private var readingSessionId = ""
+    private var readingSessionId by mutableStateOf("")
     private var bookId = 0L
     private var maxReachedSequence = 0
     private var passagesRead = 0
@@ -105,6 +105,12 @@ class ReadingSessionTracker(
     fun onNewCommentBadgeShown() {
         if (isActive) newCommentBadgeShown = true
     }
+
+    fun engagementProperties(): Map<String, Any> = mapOf(
+        "passages_read" to passagesRead,
+        "passages_seeked" to passagesSeeked,
+        "comments_written" to commentsWritten,
+    )
 
     fun end(
         progress: Float,

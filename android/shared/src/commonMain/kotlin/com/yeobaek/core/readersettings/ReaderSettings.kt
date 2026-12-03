@@ -8,7 +8,7 @@ enum class ReaderTheme(val value: String) {
 
 enum class ReaderSetting(val key: String, val options: List<Int>, val defaultValue: Int) {
     FONT_SIZE("readerFontSize", (14..26 step 2).toList(), 18),
-    LINE_SPACING("readerLineSpacingPercent", (120..240 step 20).toList(), 200),
+    LINE_SPACING("readerLineSpacingPercent", (120..240 step 20).toList(), 180),
     PARAGRAPH_SPACING("readerParagraphSpacing", (0..64 step 4).toList(), 32),
     HORIZONTAL_MARGIN("readerHorizontalMargin", (12..64 step 4).toList(), 36),
 }
@@ -19,6 +19,7 @@ data class ReaderSettings(
     val paragraphSpacing: Int = ReaderSetting.PARAGRAPH_SPACING.defaultValue,
     val horizontalMargin: Int = ReaderSetting.HORIZONTAL_MARGIN.defaultValue,
     val theme: ReaderTheme = ReaderTheme.DEFAULT,
+    val font: ReaderFont = ReaderFont.Default,
 ) {
     operator fun get(setting: ReaderSetting): Int = when (setting) {
         ReaderSetting.FONT_SIZE -> fontSize

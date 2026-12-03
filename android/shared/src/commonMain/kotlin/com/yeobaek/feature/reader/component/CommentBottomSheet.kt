@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 
@@ -23,6 +24,7 @@ import com.yeobaek.feature.reader.CommentSheetUiState
 @Composable
 fun CommentBottomSheet(
     uiState: CommentSheetUiState,
+    layout: ReaderLayout,
     actions: CommentSheetActions,
     isLikeEnabled: Boolean,
     onGoToText: () -> Unit,
@@ -57,6 +59,7 @@ fun CommentBottomSheet(
     ) {
         CommentThreadContent(
             uiState = uiState,
+            layout = layout,
             actions = actions,
             isLikeEnabled = isLikeEnabled,
             onGoToText = onGoToText,
