@@ -138,7 +138,7 @@ class DetailViewModel(
     fun exitGroup(
         groupId: Long,
     ) {
-        if (uiState.exitState is ExitState.Loading) return
+        if (uiState.exitState is ExitState.Loading || uiState.exitState is ExitState.Success) return
 
         uiState = uiState.copy(
             exitState = ExitState.Loading,
@@ -164,14 +164,14 @@ class DetailViewModel(
                 )
                 analyticsTracker.track(GroupExited(groupId = groupId, result = EventResult.FAILURE))
                 uiState = uiState.copy(
-                    exitState = ExitState.Failure("모임 탈퇴에 실패했습니다."),
+                    exitState = ExitState.Failure(e.apiError("모임에서 나가지 못했어요. 다시 시도해 주세요.").message),
                 )
             }
         }
     }
 
     fun blockUser(otherUserId: Int) {
-        if (uiState.blockState is BlockState.Loading) return
+        if (uiState.blockState is BlockState.Loading || uiState.unBlockState is UnBlockState.Loading) return
 
         uiState = uiState.copy(
             blockState = BlockState.Loading,
@@ -196,14 +196,14 @@ class DetailViewModel(
                     MemberBlocked(groupId = uiState.groupUiModel.id, result = EventResult.FAILURE),
                 )
                 uiState = uiState.copy(
-                    blockState = BlockState.Failure(e.message ?: "알 수 없는 오류가 발생했습니다."),
+                    blockState = BlockState.Failure(e.apiError("사용자를 차단하지 못했어요. 다시 시도해 주세요.").message),
                 )
             }
         }
     }
 
     fun unBlockUser(otherUserId: Int) {
-        if (uiState.unBlockState is UnBlockState.Loading) return
+        if (uiState.unBlockState is UnBlockState.Loading || uiState.blockState is BlockState.Loading) return
 
         uiState = uiState.copy(
             unBlockState = UnBlockState.Loading,
@@ -229,7 +229,7 @@ class DetailViewModel(
                     MemberUnblocked(groupId = uiState.groupUiModel.id, result = EventResult.FAILURE),
                 )
                 uiState = uiState.copy(
-                    unBlockState = UnBlockState.Failure(e.message ?: "알 수 없는 오류가 발생했습니다."),
+                    unBlockState = UnBlockState.Failure(e.apiError("차단을 해제하지 못했어요. 다시 시도해 주세요.").message),
                 )
             }
         }

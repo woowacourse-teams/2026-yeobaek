@@ -58,15 +58,10 @@ class UserRepositoryImpl(
 
     override suspend fun deleteAccount() {
         val deletedMemberId = getUserId()
-        val response = userApi.deleteAccount()
-
-        if (response.isSuccessful) {
-            userPreferences.markReadingProgressForDeletion(deletedMemberId)
-            if (userPreferences.getUserId() == deletedMemberId) userPreferences.clearUser()
-            retryPendingReadingProgressCleanup()
-        } else {
-            throw IllegalArgumentException("회원 탈퇴 실패 ${response.status}")
-        }
+        requestApi { userApi.deleteAccount() }
+        userPreferences.markReadingProgressForDeletion(deletedMemberId)
+        if (userPreferences.getUserId() == deletedMemberId) userPreferences.clearUser()
+        retryPendingReadingProgressCleanup()
     }
 
     suspend fun retryPendingReadingProgressCleanup() {
@@ -89,14 +84,10 @@ class UserRepositoryImpl(
     }
 
     override suspend fun blockUser(userId: Int) {
-        val response = userApi.blockUser(userId)
-
-        if (!response.isSuccessful) throw IllegalArgumentException("회원 차단 실패 ${response.status}")
+        requestApi { userApi.blockUser(userId) }
     }
 
     override suspend fun unBlockUser(userId: Int) {
-        val response = userApi.unBlockUser(userId)
-
-        if (!response.isSuccessful) throw IllegalArgumentException("회원 차단 해제 실패 ${response.status}")
+        requestApi { userApi.unBlockUser(userId) }
     }
 }

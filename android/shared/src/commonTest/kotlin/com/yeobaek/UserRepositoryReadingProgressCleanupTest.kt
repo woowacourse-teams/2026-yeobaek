@@ -1,5 +1,7 @@
 package com.yeobaek
 
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.readingprogress.ReadingProgress
 import com.yeobaek.core.readingprogress.ReadingProgressAccountChangedException
 import com.yeobaek.core.readingprogress.ReadingProgressKey
@@ -62,7 +64,9 @@ class UserRepositoryReadingProgressCleanupTest {
         withFixture(status = HttpStatusCode.InternalServerError) { fixture ->
             val original = fixture.store.checkpoint(KEY, 170, 17)
 
-            assertFailsWith<IllegalArgumentException> { fixture.repository.deleteAccount() }
+            val failure = assertFailsWith<ApiException> { fixture.repository.deleteAccount() }
+            assertEquals(ApiFailureKind.SERVER, failure.kind)
+            assertEquals(500, failure.statusCode)
 
             assertEquals(7, fixture.preferences.getUserId())
             assertEquals(original, fixture.store.get(KEY))

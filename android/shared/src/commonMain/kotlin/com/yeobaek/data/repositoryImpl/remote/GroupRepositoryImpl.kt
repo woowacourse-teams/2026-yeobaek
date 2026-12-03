@@ -30,10 +30,6 @@ class GroupRepositoryImpl(
         requestApiBody { clubApi.getClubDetail(clubId = groupId) }.toModel()
 
     override suspend fun exitGroup(groupId: Long) {
-        val response = clubApi.exitClub(clubId = groupId)
-
-        if (!response.isSuccessful) {
-            throw IllegalArgumentException("모임 탈퇴에 실패했습니다 ${response.status}")
-        }
+        requestApi { clubApi.exitClub(clubId = groupId) }
     }
 }
