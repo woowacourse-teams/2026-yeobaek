@@ -39,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.theme.SettingsTokens
 import com.yeobaek.core.designsystem.theme.YeobaekTextSecondary
 import com.yeobaek.core.designsystem.theme.YeobaekTextStrong
@@ -102,8 +104,11 @@ fun NotificationSettingsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(uiState.loadError ?: "알림 설정을 가져오지 못했습니다.")
-                TextButton(onClick = onRetry) { Text("다시 시도") }
+                ApiErrorContent(
+                    ApiErrorUi(uiState.loadError ?: "알림 설정을 가져오지 못했어요.", uiState.loadRecovery),
+                    onRetry = onRetry,
+                    onBack = onBackClick,
+                )
             }
 
             else -> Column(

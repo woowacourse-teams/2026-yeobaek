@@ -65,6 +65,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.analytics.CommentPresentation
+import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
@@ -445,7 +447,7 @@ private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
     val active = group.activeThread
     val isLoading = active?.isLoading ?: (group.preview == null)
     val error = if (active == null) {
-        "댓글을 불러오지 못했습니다.".takeIf { group.preview == ReaderPanelThread.Failed }
+        (group.preview as? ReaderPanelThread.Failed)?.error?.message
     } else {
         active.loadErrorMessage
     }
@@ -454,8 +456,19 @@ private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         when {
-            isLoading -> CommentListMessage("댓글을 불러오는 중이에요.")
-            error != null -> CommentListError(error, onRetry, Modifier.fillMaxWidth())
+            isLoading -> LoadingContent(Modifier.fillMaxWidth())
+
+            error != null -> CommentListError(
+                error,
+                onRetry,
+                Modifier.fillMaxWidth(),
+                canRetry = if (active == null) {
+                    (group.preview as? ReaderPanelThread.Failed)?.error?.canRetry == true
+                } else {
+                    active.loadRecovery == ApiRecovery.RETRY
+                },
+            )
+
             else -> CommentListMessage(stringResource(Res.string.reader_comment_list_empty_message))
         }
     }

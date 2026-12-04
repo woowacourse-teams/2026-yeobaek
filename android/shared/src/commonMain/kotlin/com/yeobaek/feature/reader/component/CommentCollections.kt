@@ -26,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.CommentCollectionAction
 import com.yeobaek.core.analytics.CommentSentenceRevealTrigger
+import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.CommentedSentenceMode
 import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
@@ -110,10 +111,8 @@ fun CommentCollectionContents(
             },
         ) { innerPadding ->
             when (mode) {
-                CommentedSentenceMode.Loading -> CommentCollectionMessage(
-                    text = "댓글을 불러오는 중이에요.",
-                    showProgress = true,
-                    modifier = Modifier.padding(innerPadding),
+                CommentedSentenceMode.Loading -> LoadingContent(
+                    modifier = Modifier.padding(innerPadding).fillMaxSize(),
                 )
 
                 CommentedSentenceMode.None -> if (isNewCommentsTab) {
@@ -130,7 +129,7 @@ fun CommentCollectionContents(
 
                 is CommentedSentenceMode.Failed -> CommentCollectionMessage(
                     text = mode.message,
-                    onRetry = onRetry,
+                    onRetry = onRetry.takeIf { mode.recovery == ApiRecovery.RETRY },
                     modifier = Modifier.padding(innerPadding),
                 )
 
@@ -273,7 +272,6 @@ private fun NewCommentsEmptyContent(
 private fun CommentCollectionMessage(
     text: String,
     modifier: Modifier = Modifier,
-    showProgress: Boolean = false,
     onRetry: (() -> Unit)? = null,
 ) {
     Column(
@@ -281,9 +279,6 @@ private fun CommentCollectionMessage(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (showProgress) {
-            CircularProgressIndicator()
-        }
         Text(text)
         if (onRetry != null) {
             TextButton(onClick = onRetry) {

@@ -1,5 +1,9 @@
 package com.yeobaek.data.repositoryImpl.remote
 
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
+import com.yeobaek.core.network.requestApi
+import com.yeobaek.core.network.requestApiBody
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.data.api.UserApi
 import com.yeobaek.data.dto.UserRequest
@@ -7,18 +11,12 @@ import com.yeobaek.data.dto.toModel
 import com.yeobaek.data.local.UserPreferences
 import com.yeobaek.data.model.RecentReadingModel
 import com.yeobaek.data.model.UserModel
-import com.yeobaek.data.repository.InvalidNicknameException
 import com.yeobaek.data.repository.UserRepository
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.HttpStatusCode.Companion.BadRequest
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.OK
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 class UserRepositoryImpl(
     private val userApi: UserApi,
@@ -29,55 +27,27 @@ class UserRepositoryImpl(
     private val cleanupMutex = Mutex()
 
     override suspend fun setUserData(nickname: String): UserModel {
-        val response = userApi.createUser(UserRequest(nickname = nickname))
-
-        return if (response.isSuccessful) {
-            val setUser = response.body()?.toModel() ?: throw IllegalArgumentException("유저 정보가 없네요")
-
-            userPreferences.saveUser(
-                setUser.id,
-                setUser.name,
-            )
-            setUser
-        } else {
-            throw IllegalArgumentException("회원 생성 실패 ${response.status}")
-        }
+        val user = requestApiBody { userApi.createUser(UserRequest(nickname = nickname)) }.toModel()
+        userPreferences.saveUser(user.id, user.name)
+        return user
     }
 
     override suspend fun updateNickname(nickname: String): UserModel {
-        val response = userApi.updateNickname(UserRequest(nickname = nickname))
-
-        if (!response.isSuccessful) {
-            if (response.status == BadRequest) {
-                val errorBody = response.raw().bodyAsText()
-                val error = runCatching { Json.parseToJsonElement(errorBody) }.getOrNull() as? JsonObject
-                if ((error?.get("code") as? JsonPrimitive)?.content == "INVALID_REQUEST") {
-                    throw InvalidNicknameException()
-                }
-            }
-            throw IllegalArgumentException("닉네임 변경 실패 ${response.status}")
-        }
-
-        val updatedUser = response.body()?.toModel()
-            ?: throw IllegalArgumentException("닉네임 변경 응답에 유저 정보가 없습니다.")
-
-        userPreferences.saveUser(
-            updatedUser.id,
-            updatedUser.name,
-        )
-        return updatedUser
+        val user = requestApiBody { userApi.updateNickname(UserRequest(nickname = nickname)) }.toModel()
+        userPreferences.saveUser(user.id, user.name)
+        return user
     }
 
     override suspend fun getRecentReading(): RecentReadingModel? {
-        val response = userApi.getRecentReading()
+        val response = requestApi { userApi.getRecentReading() }
 
         return when (response.status) {
             OK -> response.body()?.toModel()
-                ?: throw IllegalArgumentException("최근에 읽은 책 정보가 없네요")
+                ?: throw ApiException(ApiFailureKind.INVALID_RESPONSE, response.status.value)
 
             NoContent -> null
 
-            else -> throw IllegalArgumentException("최근에 읽은 책 정보를 가져오는데 실패했습니다. ${response.status}")
+            else -> throw ApiException(ApiFailureKind.INVALID_RESPONSE, response.status.value)
         }
     }
 
@@ -90,15 +60,10 @@ class UserRepositoryImpl(
 
     override suspend fun deleteAccount() {
         val deletedMemberId = getUserId()
-        val response = userApi.deleteAccount()
-
-        if (response.isSuccessful) {
-            userPreferences.markReadingProgressForDeletion(deletedMemberId)
-            if (userPreferences.getUserId() == deletedMemberId) userPreferences.clearUser()
-            retryPendingReadingProgressCleanup()
-        } else {
-            throw IllegalArgumentException("회원 탈퇴 실패 ${response.status}")
-        }
+        requestApi { userApi.deleteAccount() }
+        userPreferences.markReadingProgressForDeletion(deletedMemberId)
+        if (userPreferences.getUserId() == deletedMemberId) userPreferences.clearUser()
+        retryPendingReadingProgressCleanup()
     }
 
     suspend fun retryPendingReadingProgressCleanup() {
@@ -121,14 +86,10 @@ class UserRepositoryImpl(
     }
 
     override suspend fun blockUser(userId: Int) {
-        val response = userApi.blockUser(userId)
-
-        if (!response.isSuccessful) throw IllegalArgumentException("회원 차단 실패 ${response.status}")
+        requestApi { userApi.blockUser(userId) }
     }
 
     override suspend fun unBlockUser(userId: Int) {
-        val response = userApi.unBlockUser(userId)
-
-        if (!response.isSuccessful) throw IllegalArgumentException("회원 차단 해제 실패 ${response.status}")
+        requestApi { userApi.unBlockUser(userId) }
     }
 }

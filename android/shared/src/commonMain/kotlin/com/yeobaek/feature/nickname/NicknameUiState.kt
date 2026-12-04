@@ -1,6 +1,9 @@
 package com.yeobaek.feature.nickname
 
+import com.yeobaek.core.common.ApiErrorUi
+
 data class NicknameUiState(
+    val error: ApiErrorUi? = null,
     val nicknameValue: String = "",
     val nicknameState: Boolean = true,
     val isEnabled: Boolean = true,

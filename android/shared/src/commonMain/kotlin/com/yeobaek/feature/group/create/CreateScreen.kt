@@ -24,6 +24,7 @@ import com.yeobaek.core.analytics.BookListVisitTracker
 import com.yeobaek.core.analytics.BookMetadataSection
 import com.yeobaek.core.analytics.KeyboardDismissTrigger
 import com.yeobaek.core.analytics.KeyboardField
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.TrackBookList
 import com.yeobaek.core.common.rememberKeyboardDismissal
 import com.yeobaek.core.designsystem.component.YeobaekButton
@@ -51,6 +52,7 @@ fun CreateScreen(
     onMetadataViewed: (BookMetadataSection) -> Unit = {},
     onFullyVisibleBooks: ((List<Long>) -> Unit)? = null,
     onAnalyticsEvent: (AnalyticsEvent) -> Unit = {},
+    onRetryBooks: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val bookGridState = rememberLazyGridState()
@@ -65,7 +67,10 @@ fun CreateScreen(
         onAnalyticsEvent,
     )
 
-    PlatformBackHandler(onBack = onBackClick)
+    val createRecovery = (uiState.createState as? CreateState.Failure)?.recovery
+    val checkResult = createRecovery == ApiRecovery.CHECK_RESULT || createRecovery == ApiRecovery.GO_BACK
+    val back = { if (uiState.createState !is CreateState.Loading) onBackClick() }
+    PlatformBackHandler(onBack = back)
 
     LaunchedEffect(uiState.createState) {
         when (uiState.createState) {
@@ -87,7 +92,7 @@ fun CreateScreen(
     if (uiState.step == CreateStep.BookDetail) {
         BookDetailContent(
             state = uiState.bookDetailState,
-            onBackClick = onBackClick,
+            onBackClick = back,
             onReadClick = onNextStep,
             onRetry = onRetryBookDetail,
             modifier = modifier,
@@ -116,16 +121,17 @@ fun CreateScreen(
         topBar = {
             YeobaekTopAppBar(
                 title = "모임 만들기",
-                onBackClick = onBackClick,
+                onBackClick = back,
             )
         },
         bottomBar = {
             if (uiState.step == CreateStep.GroupName) {
                 YeobaekButton(
-                    text = "모임 만들기",
-                    onClick = onCreateGroup,
+                    text = if (checkResult) "목록에서 확인" else "모임 만들기",
+                    onClick = if (checkResult) navigateToHome else onCreateGroup,
                     enabled = uiState.createState !is CreateState.Loading &&
-                        uiState.createState !is CreateState.Success,
+                        uiState.createState !is CreateState.Success &&
+                        createRecovery != ApiRecovery.EDIT_INPUT,
                     modifier = Modifier.navigationBarsPadding().padding(16.dp),
                 )
             }
@@ -140,6 +146,7 @@ fun CreateScreen(
             when (uiState.step) {
                 CreateStep.BookSelection -> CreateBookSelectionContent(
                     books = uiState.bookList,
+                    onRetry = onRetryBooks,
                     searchTextValue = uiState.searchTextValue,
                     updateSearchTextValue = updateSearchTextValue,
                     bookState = uiState.bookState,
@@ -154,6 +161,7 @@ fun CreateScreen(
                 CreateStep.GroupName -> CreateGroupContent(
                     selectedBook = requireNotNull(uiState.selectedBook),
                     groupName = uiState.groupNameValue,
+                    enabled = uiState.createState !is CreateState.Loading,
                     isGroupNameValid = uiState.isGroupNameValid,
                     selectOtherBook = onSelectOtherBook,
                     onValueChangeGroupName = updateGroupNameValue,

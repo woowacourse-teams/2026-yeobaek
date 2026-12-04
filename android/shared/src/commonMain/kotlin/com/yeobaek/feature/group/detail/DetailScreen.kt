@@ -14,8 +14,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,9 +27,11 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.EventResult
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.shouldCopySnackbar
 import com.yeobaek.core.common.toClipEntry
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.component.YeobaekButton
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.invitation.InviteLink
@@ -63,6 +63,7 @@ fun DetailScreen(
     notificationState: GroupNotificationUiState? = null,
     onNotificationClick: () -> Unit = {},
     onNotificationErrorShown: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val shareSheet = rememberInviteShareSheet()
     val clipboard = LocalClipboard.current
@@ -71,6 +72,13 @@ fun DetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showBlockDialog by remember { mutableStateOf(false) }
     var chooseOtherInfo by remember { mutableStateOf(UserUiModel()) }
+
+    LaunchedEffect(uiState.refreshError) {
+        uiState.refreshError?.let { error ->
+            val result = snackbarHostState.showSnackbar(error.message, actionLabel = "다시 시도")
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) onRetry()
+        }
+    }
 
     val notificationError = notificationState?.error.takeIf { uiState.screenState == ScreenState.Success }
     LaunchedEffect(notificationError) {
@@ -182,10 +190,11 @@ fun DetailScreen(
                 when (uiState.screenState) {
                     is ScreenState.Loading -> CircularProgressIndicator()
 
-                    is ScreenState.Error -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("모임에 접근할 수 없거나 정보를 불러오지 못했습니다.")
-                        TextButton(onClick = navigateToHome) { Text("홈으로 돌아가기") }
-                    }
+                    is ScreenState.Error -> ApiErrorContent(
+                        ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),
+                        onRetry = onRetry,
+                        onBack = navigateToHome,
+                    )
 
                     ScreenState.Success -> Unit
                 }

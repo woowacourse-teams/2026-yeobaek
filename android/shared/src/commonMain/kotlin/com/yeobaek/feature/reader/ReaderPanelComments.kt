@@ -1,6 +1,8 @@
 package com.yeobaek.feature.reader
 
 import androidx.compose.runtime.mutableStateMapOf
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.apiError
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.feature.reader.model.CommentUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
@@ -18,7 +20,7 @@ import kotlinx.coroutines.sync.withPermit
 
 sealed interface ReaderPanelThread {
     data class Loaded(val comments: List<CommentUiModel>) : ReaderPanelThread
-    data object Failed : ReaderPanelThread
+    data class Failed(val error: ApiErrorUi) : ReaderPanelThread
 }
 
 enum class ReaderPanelCommentAction {
@@ -47,7 +49,9 @@ class ReaderPanelComments(
 
         (requests.keys - visibleCounts.keys).forEach(::cancel)
         visibleCounts.forEach { (id, count) ->
-            if (cachedCounts[id] != count || (id !in previouslyVisible && entries[id] == ReaderPanelThread.Failed)) {
+            if (cachedCounts[id] != count ||
+                (id !in previouslyVisible && (entries[id] as? ReaderPanelThread.Failed)?.error?.canRetry == true)
+            ) {
                 load(id, count)
             }
         }
@@ -105,7 +109,7 @@ class ReaderPanelComments(
     private fun load(sentenceId: Long, expectedCount: Int) {
         if (requests[sentenceId]?.expectedCount == expectedCount) return
         cancel(sentenceId)
-        if (entries[sentenceId] == ReaderPanelThread.Failed) entries.remove(sentenceId)
+        if (entries[sentenceId] is ReaderPanelThread.Failed) entries.remove(sentenceId)
 
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val ownJob = currentCoroutineContext()[Job]
@@ -116,9 +120,9 @@ class ReaderPanelComments(
                 onCommentsViewed(sentenceId)
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (_: Exception) {
+            } catch (exception: Exception) {
                 currentCoroutineContext().ensureActive()
-                save(sentenceId, expectedCount, ReaderPanelThread.Failed)
+                save(sentenceId, expectedCount, ReaderPanelThread.Failed(exception.apiError("댓글을 불러오지 못했어요.")))
             } finally {
                 if (requests[sentenceId]?.job === ownJob) requests.remove(sentenceId)
             }

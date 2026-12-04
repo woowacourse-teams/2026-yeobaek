@@ -36,8 +36,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.getGridCount
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.component.BookItem
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.component.YeobaekTextField
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.group.create.model.SelectBookUiModel
@@ -58,6 +61,7 @@ fun CreateBookSelectionContent(
     onLastVisibleBookChanged: (lastVisibleIndex: Int) -> Unit,
     modifier: Modifier = Modifier,
     onImeSearch: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val currentOnLastVisibleBookChanged by rememberUpdatedState(onLastVisibleBookChanged)
 
@@ -92,6 +96,7 @@ fun CreateBookSelectionContent(
             selectedBookId = selectedBookId,
             gridState = gridState,
             onClickBook = onClickBook,
+            onRetry = onRetry,
         )
     }
 }
@@ -157,7 +162,16 @@ private fun BookSelectionContent(
     gridState: LazyGridState,
     onClickBook: (SelectBookUiModel) -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit,
 ) {
+    if (bookState is BookState.Failure) {
+        ApiErrorContent(ApiErrorUi(bookState.message, bookState.recovery), onRetry = onRetry)
+        return
+    }
+    if (bookState !is BookState.Success) {
+        LoadingContent(modifier.fillMaxSize())
+        return
+    }
     when (searchState) {
         is SearchState.Idle, SearchState.Success -> {
             if (books.isEmpty()) {
@@ -176,15 +190,14 @@ private fun BookSelectionContent(
             }
         }
 
-        is SearchState.Failure -> BookSelectionStatus(
-            message = searchState.message,
+        is SearchState.Failure -> ApiErrorContent(
+            ApiErrorUi(searchState.message, searchState.recovery),
             modifier = modifier,
-            isError = true,
+            onRetry = onRetry,
         )
 
-        is SearchState.Loading -> BookSelectionStatus(
-            message = "책 검색중...",
-            modifier = modifier,
+        is SearchState.Loading -> LoadingContent(
+            modifier = modifier.fillMaxSize(),
         )
     }
 }
@@ -251,9 +264,8 @@ private fun CreateBookSelectionContent(
             isError = true,
         )
 
-        is BookState.Idle, BookState.Loading -> BookSelectionStatus(
-            message = "책 로딩중...",
-            modifier = modifier,
+        is BookState.Idle, BookState.Loading -> LoadingContent(
+            modifier = modifier.fillMaxSize(),
         )
     }
 }

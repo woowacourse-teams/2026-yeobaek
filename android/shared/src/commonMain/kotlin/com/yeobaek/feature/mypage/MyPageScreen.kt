@@ -89,14 +89,14 @@ fun MyPageScreen(
     }
 
     LaunchedEffect(uiState.deleteState) {
-        when (uiState.deleteState) {
+        when (val deleteState = uiState.deleteState) {
             is DeleteState.Success -> {
                 navigateToNickname()
             }
 
             is DeleteState.Failure -> {
                 snackbarHostState.showSnackbar(
-                    message = "회원 탈퇴에 실패했습니다.",
+                    message = deleteState.message,
                     duration = SnackbarDuration.Short,
                 )
             }

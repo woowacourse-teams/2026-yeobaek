@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.model.CommentUiModel
@@ -36,9 +38,22 @@ fun CommentList(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
+    if (uiState.loadErrorMessage != null && uiState.comments.isNotEmpty()) {
+        Column(modifier) {
+            CommentListError(
+                uiState.loadErrorMessage,
+                onRetry,
+                canRetry = uiState.loadRecovery == ApiRecovery.RETRY,
+            )
+            CommentList(
+                uiState.copy(loadErrorMessage = null), isLikeEnabled, onEdit, onDelete, onReport, onLike, onRetry,
+                modifier = Modifier.weight(1f), listState = listState,
+            )
+        }
+        return
+    }
     when {
-        uiState.isLoading -> CommentListMessage(
-            text = "댓글을 불러오는 중이에요.",
+        uiState.isLoading -> LoadingContent(
             modifier = modifier,
         )
 
@@ -46,6 +61,7 @@ fun CommentList(
             message = uiState.loadErrorMessage,
             onRetry = onRetry,
             modifier = modifier,
+            canRetry = uiState.loadRecovery == ApiRecovery.RETRY,
         )
 
         uiState.comments.isEmpty() -> CommentListMessage(
@@ -87,6 +103,7 @@ fun CommentListError(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    canRetry: Boolean = true,
 ) {
     Column(
         modifier = modifier,
@@ -98,8 +115,8 @@ fun CommentListError(
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
-        TextButton(onClick = onRetry) {
-            Text("다시 시도")
+        if (canRetry) {
+            TextButton(onClick = onRetry) { Text("다시 시도") }
         }
     }
 }

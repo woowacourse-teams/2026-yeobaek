@@ -25,10 +25,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,8 +33,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.BookListVisitTracker
 import com.yeobaek.core.analytics.BookMetadataSection
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackBookList
 import com.yeobaek.core.common.getGridCount
+import com.yeobaek.core.designsystem.component.ApiErrorContent
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
 import com.yeobaek.feature.book.detail.BookDetailContent
@@ -68,8 +68,9 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
     bookListTracker: BookListVisitTracker? = null,
     onMetadataViewed: (BookMetadataSection) -> Unit = {},
+    onRetryBooks: () -> Unit = {},
 ) {
-    var isLoading by remember { mutableStateOf(false) }
+    val isLoading = uiState.publicRoomState is PublicRoomState.Loading
     val snackbarHostState = remember { SnackbarHostState() }
     val sheetState = rememberModalBottomSheetState()
     val bookGridState = rememberLazyGridState()
@@ -84,40 +85,20 @@ fun OnboardingScreen(
     }
 
     LaunchedEffect(uiState.initBookState) {
-        when (uiState.initBookState) {
-            is InitBookState.Loading -> {
-                isLoading = true
-            }
-
-            is InitBookState.Success -> {
-                isLoading = false
-            }
-
-            is InitBookState.Failure -> {
-                isLoading = false
-                snackbarHostState.showSnackbar(
-                    message = (uiState.initBookState).message,
-                )
-            }
-
-            is InitBookState.Idle -> return@LaunchedEffect
-        }
+        val failure = uiState.initBookState as? InitBookState.Failure ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message = failure.message)
     }
 
     LaunchedEffect(uiState.publicRoomState) {
         when (uiState.publicRoomState) {
-            is PublicRoomState.Loading -> {
-                isLoading = true
-            }
+            is PublicRoomState.Loading -> Unit
 
             is PublicRoomState.Success -> {
-                isLoading = false
                 closeBottomSheet()
                 navigateToHome()
             }
 
             is PublicRoomState.Failure -> {
-                isLoading = false
                 snackbarHostState.showSnackbar(
                     message = (uiState.publicRoomState).message,
                 )
@@ -190,26 +171,30 @@ fun OnboardingScreen(
                 val initialFailure = uiState.initBookState as? InitBookState.Failure
                 val searchFailure = uiState.searchState as? SearchState.Failure
                 when {
-                    initialFailure != null -> BookListStatus(
-                        message = initialFailure.message,
-                        modifier = Modifier.weight(1f),
-                        isError = true,
+                    initialFailure != null -> ApiErrorContent(
+                        ApiErrorUi(initialFailure.message, initialFailure.recovery),
+                        onRetry = onRetryBooks,
+                        onBack = {
+                            onClickSkip()
+                            navigateToHome()
+                        },
                     )
 
-                    uiState.initBookState !is InitBookState.Success -> BookListStatus(
-                        message = "책 로딩중...",
-                        modifier = Modifier.weight(1f),
+                    uiState.initBookState !is InitBookState.Success -> LoadingContent(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     )
 
-                    searchFailure != null -> BookListStatus(
-                        message = searchFailure.message,
-                        modifier = Modifier.weight(1f),
-                        isError = true,
+                    searchFailure != null -> ApiErrorContent(
+                        ApiErrorUi(searchFailure.message, searchFailure.recovery),
+                        onRetry = onRetryBooks,
+                        onBack = {
+                            onClickSkip()
+                            navigateToHome()
+                        },
                     )
 
-                    uiState.searchState is SearchState.Loading -> BookListStatus(
-                        message = "책 검색중...",
-                        modifier = Modifier.weight(1f),
+                    uiState.searchState is SearchState.Loading -> LoadingContent(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     )
 
                     uiState.bookUiModelList.isEmpty() -> BookListStatus(

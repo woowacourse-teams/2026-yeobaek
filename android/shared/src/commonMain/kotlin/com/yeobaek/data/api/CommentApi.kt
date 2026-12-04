@@ -21,7 +21,7 @@ interface CommentApi {
     suspend fun getGroupComments(
         @Path("clubId") clubId: Long,
         @Path("sentenceId") sentenceId: Long,
-    ): CommentsResponse
+    ): Response<CommentsResponse>
 
     @Headers("Content-Type: application/json")
     @POST("api/clubs/{clubId}/sentences/{sentenceId}/comments")
@@ -29,19 +29,19 @@ interface CommentApi {
         @Path("clubId") clubId: Long,
         @Path("sentenceId") sentenceId: Long,
         @Body request: CommentRequest,
-    ): CommentResponse
+    ): Response<CommentResponse>
 
     @Headers("Content-Type: application/json")
     @PUT("api/comments/{commentId}")
     suspend fun updateComment(
         @Path("commentId") commentId: Long,
         @Body request: CommentRequest,
-    ): CommentResponse
+    ): Response<CommentResponse>
 
     @DELETE("api/comments/{commentId}")
     suspend fun deleteComment(
         @Path("commentId") commentId: Long,
-    )
+    ): Response<Unit>
 
     @PUT("api/comments/{commentId}/likes")
     suspend fun likeComment(
@@ -75,7 +75,7 @@ interface CommentApi {
     suspend fun getPublicRoomComments(
         @Path("publicRoomId") publicRoomId: Long,
         @Path("sentenceId") sentenceId: Long,
-    ): CommentsResponse
+    ): Response<CommentsResponse>
 
     @Headers("Content-Type: application/json")
     @POST("api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comments")
@@ -83,7 +83,7 @@ interface CommentApi {
         @Path("publicRoomId") publicRoomId: Long,
         @Path("sentenceId") sentenceId: Long,
         @Body request: CommentRequest,
-    ): CommentResponse
+    ): Response<CommentResponse>
 
     @GET("api/public-rooms/{publicRoomId}/comments/new-count")
     suspend fun getPublicRoomNewCommentCount(

@@ -85,6 +85,7 @@ fun NavGraphBuilder.createNavGraph(
             onFullyVisibleBooks = createViewModel::onFullyVisibleBooks,
             onAnalyticsEvent = { appContainer.analyticsTracker.track(it) },
             onRetryBookDetail = createViewModel::retryBookDetail,
+            onRetryBooks = createViewModel::retryBooks,
             onSelectOtherBook = createViewModel::moveToBookSelection,
             onBackClick = back@{
                 if (uiState.step != createViewModel.uiState.step) return@back

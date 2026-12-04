@@ -67,6 +67,7 @@ fun NavGraphBuilder.onboardingCreateNavGraph(
         }
         CreateGroupScreen(
             uiState = createGroupViewModel.uiState,
+            onRetryBook = { createGroupViewModel.initSelectBook(route.bookId) },
             onClickBack = navigateBack,
             selectOtherBook = navigateBack,
             onValueChangeGroupName = createGroupViewModel::updateGroupNameValue,

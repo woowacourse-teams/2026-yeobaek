@@ -28,13 +28,16 @@ import com.yeobaek.data.repository.PublicRoomRepository
 import com.yeobaek.data.repository.ReaderRepository
 
 internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderRepository, CommentRepository {
+    var passageCount = 100
+    var beforePassages: suspend (Int, Int) -> Unit = { _, _ -> }
+
     override suspend fun getBooks(keyword: String): List<BookModel> = error("Not used")
     override suspend fun getBook(bookId: Long): BookModel = error("Not used")
     override suspend fun getBookDetail(bookId: Long) = BookDetailModel(
         authors = listOf("Author"),
         bookId = 11,
         chapters = listOf(ChapterModel(1, 100, 1, 1, "Chapter")),
-        passageCount = 100,
+        passageCount = passageCount,
         title = "Test book",
         coverImageUrl = null,
         description = null,
@@ -46,7 +49,7 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
     override suspend fun joinGroup(joinCode: String): Unit = error("Not used")
     override suspend fun exitGroup(groupId: Long): Unit = error("Not used")
     override suspend fun getGroupDetail(groupId: Long) = GroupDetailModel(
-        book = BookSummaryModel(listOf("Author"), 11, 100, "Test book", null),
+        book = BookSummaryModel(listOf("Author"), 11, passageCount, "Test book", null),
         groupId = groupId,
         joinCode = "",
         members = emptyList(),
@@ -54,16 +57,19 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
         name = "Test group",
     )
 
-    override suspend fun getPassages(groupId: Long, from: Int, to: Int) = PassagesModel(
-        (from..to).map { sequence ->
-            PassageModel(
-                chapterId = 1,
-                passageId = sequence.toLong(),
-                sequence = sequence,
-                sentences = listOf(SentenceModel(sequence.toLong(), 1, "Passage $sequence", 0)),
-            )
-        },
-    )
+    override suspend fun getPassages(groupId: Long, from: Int, to: Int): PassagesModel {
+        beforePassages(from, to)
+        return PassagesModel(
+            (from..to).map { sequence ->
+                PassageModel(
+                    chapterId = 1,
+                    passageId = sequence.toLong(),
+                    sequence = sequence,
+                    sentences = listOf(SentenceModel(sequence.toLong(), 1, "Passage $sequence", 0)),
+                )
+            },
+        )
+    }
 
     override suspend fun updatePassage(clubId: Long, passageId: Long): MyProgressModel =
         error("ViewModel must not save directly through ReaderRepository")

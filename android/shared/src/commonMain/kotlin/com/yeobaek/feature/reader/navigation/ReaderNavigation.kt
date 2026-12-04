@@ -156,6 +156,8 @@ private fun ReaderRoute(
     val commentSheet = readerViewModel.commentSheet
     val actions = remember(readerViewModel, onBackClick) {
         ReaderActions(
+            onRetryReader = readerViewModel::retryReader,
+            onRetryPassageLoad = readerViewModel::retryPassageLoad,
             onBackClick = {
                 readerViewModel.finishReadingSession()
                 readerViewModel.saveReadingProgress(ReaderSessionEnd.BACK, onComplete = onBackClick)
