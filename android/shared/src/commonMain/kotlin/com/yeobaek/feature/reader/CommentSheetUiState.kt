@@ -16,19 +16,18 @@ data class CommentSheetUiState(
     val editingCommentId: Long? = null,
     val deletingCommentId: Long? = null,
     val isLoading: Boolean = false,
-    val isSubmitting: Boolean = false,
+    val submission: CommentSubmissionState = CommentSubmissionState.Idle,
     val isDeleting: Boolean = false,
     val loadErrorMessage: String? = null,
     val loadRecovery: ApiRecovery = ApiRecovery.RETRY,
-    val submitRecovery: ApiRecovery = ApiRecovery.RETRY,
-    val uncertainContent: String? = null,
-    val submitErrorMessage: String? = null,
     val deleteErrorMessage: String? = null,
     val likeErrorMessage: String? = null,
     val reportState: ReportState = ReportState.Idle,
     val openedInPanel: Boolean = false,
     val isPanelDeleteOnly: Boolean = false,
 ) {
+    val isSubmitting: Boolean get() = submission is CommentSubmissionState.Submitting
+
     val canSwitchSentence: Boolean
         get() = input.isEmpty() && editingCommentId == null && deletingCommentId == null && !isSubmitting && !isDeleting
 }
@@ -38,6 +37,20 @@ sealed class ReportState {
     data object Loading : ReportState()
     data object Success : ReportState()
     data class Failure(val message: String) : ReportState()
+}
+
+internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiModel>): CommentSheetUiState {
+    val pending = submission as? CommentSubmissionState.AwaitingResult
+    val savedDraft = pending != null && input.trim() == pending.content && comments.any {
+        it.isMine && it.content == pending.content && it.commentId !in pending.previousCommentIds
+    }
+    return copy(
+        comments = comments,
+        input = if (savedDraft) "" else input,
+        isLoading = false,
+        loadErrorMessage = null,
+        submission = CommentSubmissionState.Idle,
+    )
 }
 
 class CommentSheetActions(

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -24,10 +25,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,11 +34,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.common.ApiErrorUi
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.component.ApiErrorContent
-import com.yeobaek.core.designsystem.component.YeobaekButton
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
+import com.yeobaek.feature.group.create.CreateState
+import com.yeobaek.feature.group.create.GroupCreationButton
 import com.yeobaek.feature.onboarding.create.component.GroupNameTextField
 import com.yeobaek.feature.onboarding.create.component.SelectBookCard
 import com.yeobaek.feature.onboarding.create.model.SelectBookUiModel
@@ -53,15 +51,15 @@ fun CreateGroupScreen(
     selectOtherBook: () -> Unit,
     onValueChangeGroupName: (String) -> Unit,
     onClickCreateGroup: () -> Unit,
-    navigateToHome: () -> Unit,
+    onCreated: () -> Unit,
+    onCheckResult: () -> Unit,
     modifier: Modifier = Modifier,
     onRetryBook: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    var isLoading by remember { mutableStateOf(false) }
+    val isLoading = uiState.initSelectBookState == InitSelectBookState.Loading ||
+        uiState.createGroupState == CreateState.Loading
     val focusManager = LocalFocusManager.current
-    val createRecovery = (uiState.createGroupState as? CreateGroupState.Failure)?.recovery
-    val checkResult = createRecovery == ApiRecovery.CHECK_RESULT || createRecovery == ApiRecovery.GO_BACK
 
     PlatformBackHandler(
         enabled = true,
@@ -72,43 +70,11 @@ fun CreateGroupScreen(
         },
     )
 
-    LaunchedEffect(uiState.initSelectBookState) {
-        when (uiState.initSelectBookState) {
-            is InitSelectBookState.Success -> {
-                isLoading = false
-            }
-
-            is InitSelectBookState.Failure -> {
-                isLoading = false
-            }
-
-            is InitSelectBookState.Loading -> {
-                isLoading = true
-            }
-
-            else -> return@LaunchedEffect
-        }
-    }
-
     LaunchedEffect(uiState.createGroupState) {
-        when (uiState.createGroupState) {
-            is CreateGroupState.Success -> {
-                isLoading = false
-                navigateToHome()
-            }
-
-            is CreateGroupState.Failure -> {
-                isLoading = false
-                snackbarHostState.showSnackbar(
-                    message = uiState.createGroupState.message,
-                )
-            }
-
-            is CreateGroupState.Loading -> {
-                isLoading = true
-            }
-
-            else -> return@LaunchedEffect
+        when (val state = uiState.createGroupState) {
+            CreateState.Success -> onCreated()
+            is CreateState.Failure -> snackbarHostState.showSnackbar(state.error.message)
+            CreateState.Loading, CreateState.Idle -> Unit
         }
     }
 
@@ -142,6 +108,18 @@ fun CreateGroupScreen(
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState)
         },
+        bottomBar = {
+            if (uiState.initSelectBookState !is InitSelectBookState.Failure) {
+                GroupCreationButton(
+                    state = uiState.createGroupState,
+                    onSubmit = onClickCreateGroup,
+                    onCheckResult = onCheckResult,
+                    onBack = onClickBack,
+                    inputValid = uiState.isGroupNameValid && !isLoading,
+                    modifier = Modifier.navigationBarsPadding().padding(16.dp),
+                )
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
         val bookError = uiState.initSelectBookState as? InitSelectBookState.Failure
@@ -156,43 +134,30 @@ fun CreateGroupScreen(
         } else {
             Column(
                 modifier = Modifier.padding(innerPadding).padding(16.dp).fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(32.dp),
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(32.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("모임 이름을 정해주세요", style = MaterialTheme.typography.titleLarge)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            "선택한 \"${uiState.selectBookUiModel.title}\"(으)로 함께 읽을 모임을 만들어요.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    SelectBookCard(
-                        title = uiState.selectBookUiModel.title,
-                        authors = uiState.selectBookUiModel.authors,
-                        coverUrl = uiState.selectBookUiModel.coverUrl,
-                        selectOtherBook = selectOtherBook,
-                        enabled = !isLoading,
-                    )
-                    GroupNameTextField(
-                        value = uiState.groupName,
-                        onValueChange = onValueChangeGroupName,
-                        isError = !uiState.isGroupNameValid,
-                        enabled = !isLoading,
+                    Text("모임 이름을 정해주세요", style = MaterialTheme.typography.titleLarge)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        "선택한 \"${uiState.selectBookUiModel.title}\"(으)로 함께 읽을 모임을 만들어요.",
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                YeobaekButton(
-                    text = if (checkResult) "목록에서 확인" else "모임 만들기",
-                    onClick = if (checkResult) navigateToHome else onClickCreateGroup,
-                    enabled =
-                        !isLoading &&
-                            uiState.createGroupState !is CreateGroupState.Success &&
-                            (checkResult || (uiState.isGroupNameValid && createRecovery != ApiRecovery.EDIT_INPUT)),
+                SelectBookCard(
+                    title = uiState.selectBookUiModel.title,
+                    authors = uiState.selectBookUiModel.authors,
+                    coverUrl = uiState.selectBookUiModel.coverUrl,
+                    selectOtherBook = selectOtherBook,
+                    enabled = !isLoading,
+                )
+                GroupNameTextField(
+                    value = uiState.groupName,
+                    onValueChange = onValueChangeGroupName,
+                    isError = !uiState.isGroupNameValid,
+                    enabled = !isLoading,
                 )
             }
         }
@@ -228,7 +193,8 @@ private fun CreateGroupScreenPreview() {
             selectOtherBook = {},
             onValueChangeGroupName = {},
             onClickCreateGroup = {},
-            navigateToHome = {},
+            onCreated = {},
+            onCheckResult = {},
         )
     }
 }

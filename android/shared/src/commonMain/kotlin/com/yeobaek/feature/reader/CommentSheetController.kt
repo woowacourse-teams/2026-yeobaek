@@ -57,6 +57,7 @@ class CommentSheetController(
     private var sheetVersion = 0L
     private val composeStarts = mutableSetOf<Pair<String?, CommentPresentation>>()
     private val likeRequests = mutableSetOf<Long>()
+    private val submissionSavedState = CommentSubmissionSavedState(savedStateHandle)
 
     val pendingRestoreSentenceId: Long?
         get() = savedStateHandle[SHEET_SENTENCE_ID_KEY]
@@ -121,14 +122,7 @@ class CommentSheetController(
                     ?: sheetSourceOf(savedStateHandle[SHEET_TARGET_PASSAGE_SEQUENCE_KEY]),
             targetPassageSequence = savedStateHandle[SHEET_TARGET_PASSAGE_SEQUENCE_KEY],
             input = savedStateHandle.get<String>(SHEET_INPUT_KEY).orEmpty(),
-            uncertainContent = savedStateHandle[SHEET_UNCERTAIN_CONTENT_KEY],
-            submitRecovery = if (savedStateHandle.get<String>(SHEET_UNCERTAIN_CONTENT_KEY) !=
-                null
-            ) {
-                ApiRecovery.CHECK_RESULT
-            } else {
-                ApiRecovery.RETRY
-            },
+            submission = submissionSavedState.restore(),
             editingCommentId = savedStateHandle[SHEET_EDITING_COMMENT_ID_KEY],
             scrollToLatestPending = savedStateHandle[SHEET_SCROLL_TO_LATEST_KEY] ?: false,
             isLoading = true,
@@ -257,22 +251,7 @@ class CommentSheetController(
                     sentenceId = sentenceId,
                     isWaiting = { sheet -> isRefresh || sheet.isLoading },
                 ) { sheet ->
-                    sheet.copy(
-                        comments = comments,
-                        input = if (sheet.uncertainContent != null &&
-                            sheet.input.trim() == sheet.uncertainContent &&
-                            comments.any { it.isMine && it.content == sheet.uncertainContent }
-                        ) {
-                            ""
-                        } else {
-                            sheet.input
-                        },
-                        isLoading = false,
-                        loadErrorMessage = null,
-                        submitErrorMessage = null,
-                        submitRecovery = ApiRecovery.RETRY,
-                        uncertainContent = null,
-                    )
+                    sheet.withCommentsLoaded(comments)
                 }
                 if (isRefresh) onCommentCountChanged(sentenceId, comments.size)
                 onCommentsViewed(sentenceId)
@@ -342,24 +321,18 @@ class CommentSheetController(
         savedStateHandle.remove<Int>(SHEET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<Int>(SHEET_TARGET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<String>(SHEET_INPUT_KEY)
-        savedStateHandle.remove<String>(SHEET_UNCERTAIN_CONTENT_KEY)
+        submissionSavedState.clear()
         savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         savedStateHandle.remove<Boolean>(SHEET_SCROLL_TO_LATEST_KEY)
     }
 
     fun updateInput(input: String) {
         val sheet = uiState ?: return
+        if (sheet.isSubmitting) return
 
         uiState = sheet.copy(
             input = input,
-            submitErrorMessage = sheet.submitErrorMessage.takeIf { sheet.submitRecovery == ApiRecovery.CHECK_RESULT },
-            submitRecovery = if (sheet.submitRecovery ==
-                ApiRecovery.CHECK_RESULT
-            ) {
-                ApiRecovery.CHECK_RESULT
-            } else {
-                ApiRecovery.RETRY
-            },
+            submission = sheet.submission.afterInputChanged(),
         )
         persistDraft()
     }
@@ -373,7 +346,7 @@ class CommentSheetController(
 
     fun startEditing(commentId: Long) {
         val sheet = uiState ?: return
-        if (sheet.isSubmitting || sheet.isDeleting || sheet.submitRecovery == ApiRecovery.CHECK_RESULT) return
+        if (sheet.isSubmitting || sheet.isDeleting || sheet.submission is CommentSubmissionState.AwaitingResult) return
         val comment = sheet.findMyComment(commentId) ?: return
 
         track(
@@ -385,7 +358,7 @@ class CommentSheetController(
             input = comment.content,
             editingCommentId = comment.commentId,
             deletingCommentId = null,
-            submitErrorMessage = null,
+            submission = CommentSubmissionState.Idle,
             deleteErrorMessage = null,
         )
         persistDraft()
@@ -401,7 +374,7 @@ class CommentSheetController(
         uiState = sheet.copy(
             input = "",
             editingCommentId = null,
-            submitErrorMessage = null,
+            submission = sheet.submission.afterInputChanged(),
         )
         persistDraft()
     }
@@ -523,8 +496,7 @@ class CommentSheetController(
             content.isEmpty() ||
             sheet.isLoading ||
             sheet.loadErrorMessage != null ||
-            sheet.submitRecovery in setOf(ApiRecovery.CHECK_RESULT, ApiRecovery.GO_BACK, ApiRecovery.EDIT_INPUT) ||
-            sheet.isSubmitting ||
+            !sheet.submission.canSubmit ||
             sheet.isDeleting
         ) {
             return
@@ -532,13 +504,14 @@ class CommentSheetController(
         val editingCommentId = sheet.editingCommentId
         val requestSheetVersion = sheetVersion
         val readingSessionId = analytics.activeReadingSessionId
+        val submission = CommentSubmissionState.Submitting(content, sheet.comments.map { it.commentId }, editingCommentId)
 
         prepareMutation()
 
         uiState = sheet.copy(
-            isSubmitting = true,
-            submitErrorMessage = null,
+            submission = submission,
         )
+        persistDraft()
         track(
             operation = CrashOperation.COMMENT_SAVE_STARTED,
             sentenceId = sheet.sentenceId,
@@ -619,10 +592,7 @@ class CommentSheetController(
                     isWaiting = { currentSheet -> sheetVersion == requestSheetVersion && currentSheet.isSubmitting },
                 ) { currentSheet ->
                     currentSheet.copy(
-                        isSubmitting = false,
-                        submitErrorMessage = error.message,
-                        submitRecovery = error.recovery,
-                        uncertainContent = content.takeIf { error.recovery == ApiRecovery.CHECK_RESULT },
+                        submission = submission.failed(error),
                     )
                 }
             } finally {
@@ -830,7 +800,7 @@ class CommentSheetController(
     private fun persistDraft() {
         val sheet = uiState?.takeUnless { it.isPanelDeleteOnly } ?: return
         savedStateHandle[SHEET_INPUT_KEY] = sheet.input
-        savedStateHandle[SHEET_UNCERTAIN_CONTENT_KEY] = sheet.uncertainContent
+        submissionSavedState.save(sheet.submission)
         if (sheet.editingCommentId == null) {
             savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         } else {
@@ -888,7 +858,6 @@ class CommentSheetController(
         const val SHEET_COMMENTS_SHOWN_KEY = "commentSheetCommentsShown"
         const val SHEET_PASSAGE_SEQUENCE_KEY = "commentSheetPassageSequence"
         const val SHEET_TARGET_PASSAGE_SEQUENCE_KEY = "commentSheetTargetPassageSequence"
-        const val SHEET_UNCERTAIN_CONTENT_KEY = "commentSheetUncertainContent"
         const val SHEET_INPUT_KEY = "commentSheetInput"
         const val SHEET_EDITING_COMMENT_ID_KEY = "commentSheetEditingCommentId"
         const val SHEET_SCROLL_TO_LATEST_KEY = "commentSheetScrollToLatest"
@@ -911,7 +880,7 @@ private fun CommentSheetUiState.withCommentDeleted(commentId: Long): CommentShee
         editingCommentId = if (wasEditingDeletedComment) null else editingCommentId,
         deletingCommentId = null,
         isDeleting = false,
-        submitErrorMessage = null,
+        submission = submission.afterInputChanged(),
         deleteErrorMessage = null,
     )
 }
@@ -937,6 +906,5 @@ internal fun CommentSheetUiState.withCommentSaved(
     },
     input = "",
     editingCommentId = null,
-    isSubmitting = false,
-    submitErrorMessage = null,
+    submission = CommentSubmissionState.Idle,
 )

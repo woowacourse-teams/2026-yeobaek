@@ -12,6 +12,9 @@ data class ApiErrorUi(
     val canRetry: Boolean get() = recovery == ApiRecovery.RETRY
 }
 
+internal fun creationResultUncertainError(): ApiErrorUi =
+    ApiErrorUi("처리 결과를 확인하지 못했어요. 목록에서 결과를 확인해 주세요.", ApiRecovery.CHECK_RESULT)
+
 fun Throwable.apiError(
     fallback: String = "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.",
     checkCreationResult: Boolean = false,
@@ -27,7 +30,7 @@ fun Throwable.apiError(
             ApiFailureKind.UNKNOWN,
         )
     ) {
-        return ApiErrorUi("처리 결과를 확인하지 못했어요. 목록에서 결과를 확인해 주세요.", ApiRecovery.CHECK_RESULT)
+        return creationResultUncertainError()
     }
     return when (failure.code) {
         "INVALID_REQUEST" -> if (inputRequest) {

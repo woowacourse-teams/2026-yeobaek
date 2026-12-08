@@ -28,13 +28,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.CommentPresentation
-import com.yeobaek.core.common.ApiErrorUi
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.ReportState
+import com.yeobaek.feature.reader.canSubmit
+import com.yeobaek.feature.reader.error
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -165,9 +165,9 @@ fun CommentThreadInput(
     onBeforeSubmit: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
-    uiState.submitErrorMessage?.let { message ->
+    uiState.submission.error?.let { error ->
         ApiErrorContent(
-            ApiErrorUi(message, uiState.submitRecovery),
+            error,
             modifier = Modifier.padding(horizontal = 24.dp),
             onCheckResult = actions.onRetry,
             onBack = actions.onDismiss,
@@ -177,7 +177,7 @@ fun CommentThreadInput(
         value = uiState.input,
         enabled = !uiState.isSubmitting && !uiState.isDeleting,
         submitEnabled =
-            !uiState.isLoading && uiState.loadErrorMessage == null && uiState.submitRecovery == ApiRecovery.RETRY,
+            !uiState.isLoading && uiState.loadErrorMessage == null && uiState.submission.canSubmit,
         isEditing = uiState.editingCommentId != null,
         onValueChange = actions.onInputChange,
         onSubmit = {

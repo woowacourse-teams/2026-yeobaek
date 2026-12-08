@@ -13,13 +13,13 @@ import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.common.ApiErrorUi
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.group.create.BookState
 import com.yeobaek.feature.group.create.CreateBookSelectionContent
 import com.yeobaek.feature.group.create.SearchState
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
+import com.yeobaek.feature.reader.CommentSubmissionState
 import com.yeobaek.feature.reader.PassageLoadError
 import com.yeobaek.feature.reader.PassageLoadRequest
 import com.yeobaek.feature.reader.ReaderPassageText
@@ -108,8 +108,7 @@ class ApiFailureUiTest {
             YeobaekTheme {
                 CommentThreadInput(
                     CommentSheetUiState(1, "문장", input = "보존할 초안",
-                        submitErrorMessage = "처리 결과를 확인하지 못했어요. 목록에서 결과를 확인해 주세요.",
-                        submitRecovery = ApiRecovery.CHECK_RESULT),
+                        submission = CommentSubmissionState.AwaitingResult("보존할 초안", emptyList())),
                     commentActions(onRetry = { reads++ }, onSubmit = { submissions++ }),
                     CommentPresentation.BOTTOM_SHEET,
                 )

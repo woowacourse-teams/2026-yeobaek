@@ -1,5 +1,6 @@
 package com.yeobaek
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.yeobaek.core.analytics.AnalyticsTracker
 import com.yeobaek.core.analytics.NoOpAnalyticsClient
@@ -9,7 +10,7 @@ import com.yeobaek.core.network.ApiException
 import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.data.repository.GroupRepository
-import com.yeobaek.feature.onboarding.create.CreateGroupState
+import com.yeobaek.feature.group.create.CreateState
 import com.yeobaek.feature.onboarding.create.CreateGroupViewModel
 import com.yeobaek.reader.ReaderTestRepositories
 import kotlin.test.Test
@@ -26,7 +27,7 @@ import kotlinx.coroutines.test.setMain
 @OptIn(ExperimentalCoroutinesApi::class)
 class GroupCreationFailureTest {
     @Test
-    fun uncertainCreationKeepsInputAndCannotBeSilentlySubmittedAgain() = runTest {
+    fun onboardingRestoresInputAndPreventsResubmissionAfterUncertainCreation() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         var requests = 0
@@ -37,15 +38,18 @@ class GroupCreationFailureTest {
                 throw ApiException(ApiFailureKind.TIMEOUT)
             }
         }
+        val saved = SavedStateHandle()
+        fun newModel(handle: SavedStateHandle) = CreateGroupViewModel(
+            bookId = 11,
+            attemptId = "creation-test",
+            groupRepository = repository,
+            bookRepository = repositories,
+            analyticsTracker = AnalyticsTracker(NoOpAnalyticsClient),
+            crashReporter = CrashReporter(true, sink = QuietCrashSink),
+            savedStateHandle = handle,
+        )
         try {
-            val vm = CreateGroupViewModel(
-                bookId = 11,
-                attemptId = "creation-test",
-                groupRepository = repository,
-                bookRepository = repositories,
-                analyticsTracker = AnalyticsTracker(NoOpAnalyticsClient),
-                crashReporter = CrashReporter(true, sink = QuietCrashSink),
-            )
+            val vm = newModel(saved)
             store.put("create", vm)
             vm.updateGroupNameValue("독서 모임")
             vm.createGroup()
@@ -55,10 +59,19 @@ class GroupCreationFailureTest {
             assertEquals("독서 모임", vm.uiState.groupName)
             assertEquals(
                 ApiRecovery.CHECK_RESULT,
-                assertIs<CreateGroupState.Failure>(vm.uiState.createGroupState).recovery,
+                assertIs<CreateState.Failure>(vm.uiState.createGroupState).error.recovery,
             )
-            vm.updateGroupNameValue("수정한 모임")
-            vm.createGroup()
+            val snapshot = SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) })
+            store.clear()
+            val restored = newModel(snapshot)
+            store.put("create", restored)
+            assertEquals("독서 모임", restored.uiState.groupName)
+            assertEquals(
+                ApiRecovery.CHECK_RESULT,
+                assertIs<CreateState.Failure>(restored.uiState.createGroupState).error.recovery,
+            )
+            restored.updateGroupNameValue("수정한 모임")
+            restored.createGroup()
             runCurrent()
             assertEquals(1, requests)
         } finally {

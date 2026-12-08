@@ -24,10 +24,8 @@ import com.yeobaek.core.analytics.BookListVisitTracker
 import com.yeobaek.core.analytics.BookMetadataSection
 import com.yeobaek.core.analytics.KeyboardDismissTrigger
 import com.yeobaek.core.analytics.KeyboardField
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.TrackBookList
 import com.yeobaek.core.common.rememberKeyboardDismissal
-import com.yeobaek.core.designsystem.component.YeobaekButton
 import com.yeobaek.core.designsystem.component.YeobaekTopAppBar
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
@@ -67,8 +65,6 @@ fun CreateScreen(
         onAnalyticsEvent,
     )
 
-    val createRecovery = (uiState.createState as? CreateState.Failure)?.recovery
-    val checkResult = createRecovery == ApiRecovery.CHECK_RESULT || createRecovery == ApiRecovery.GO_BACK
     val back = { if (uiState.createState !is CreateState.Loading) onBackClick() }
     PlatformBackHandler(onBack = back)
 
@@ -77,7 +73,7 @@ fun CreateScreen(
             is CreateState.Success -> navigateToHome()
 
             is CreateState.Failure -> snackbarHostState.showSnackbar(
-                message = uiState.createState.message,
+                message = uiState.createState.error.message,
                 duration = SnackbarDuration.Short,
             )
 
@@ -126,12 +122,11 @@ fun CreateScreen(
         },
         bottomBar = {
             if (uiState.step == CreateStep.GroupName) {
-                YeobaekButton(
-                    text = if (checkResult) "목록에서 확인" else "모임 만들기",
-                    onClick = if (checkResult) navigateToHome else onCreateGroup,
-                    enabled = uiState.createState !is CreateState.Loading &&
-                        uiState.createState !is CreateState.Success &&
-                        createRecovery != ApiRecovery.EDIT_INPUT,
+                GroupCreationButton(
+                    state = uiState.createState,
+                    onSubmit = onCreateGroup,
+                    onCheckResult = navigateToHome,
+                    onBack = onBackClick,
                     modifier = Modifier.navigationBarsPadding().padding(16.dp),
                 )
             }
