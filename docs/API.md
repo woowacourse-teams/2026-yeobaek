@@ -747,16 +747,6 @@
   모임 도서에 속하지 않으면 `400` (`SENTENCE_NOT_IN_CLUB_BOOK`)을 반환한다.
 - 모임 도서가 삭제된 경우 보존된 댓글을 반환하지 않고 `400` (`BOOK_NOT_AVAILABLE`)을 반환한다.
 
-### 문장의 댓글 목록 — deprecated 호환 API
-`GET /api/clubs/{clubId}/sentences/{sentenceId}/comments`
-
-- 기존 Android 클라이언트와의 호환을 위해 일시적으로 유지한다. 신규 클라이언트는 위의
-  `POST .../comment-detail-views`를 사용한다.
-- 응답과 오류 계약은 신규 상세 조회 API와 같다. 구버전 클라이언트의 조회도 누락되지 않도록
-  보이는 댓글 전체를 `VIEWED`로 전환한다.
-- 이 `GET`의 상태 전환은 마이그레이션 기간에만 허용하는 호환성 예외다. Android가 신규
-  `POST`로 전환되고 배포까지 완료됐음을 확인한 뒤 별도 변경에서 이 API를 제거한다.
-
 ### 댓글 작성
 `POST /api/clubs/{clubId}/sentences/{sentenceId}/comments`
 
@@ -1282,7 +1272,6 @@
 | GET | /api/clubs/{clubId}/commented-sentences?currentPassageId={passageId} | 댓글 문장 목록 전체 조회 (deprecated 호환) |
 | GET | /api/v2/clubs/{clubId}/commented-sentences?currentPassageId={passageId}&filter={ALL 또는 NEW} | 댓글 문장 목록 탭별 조회 |
 | POST | /api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views | 댓글 상세 조회 + 직접 확인 |
-| GET | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 댓글 상세 조회 + 직접 확인 (deprecated 호환) |
 | POST | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 댓글 작성 |
 | PUT | /api/comments/{commentId} | 댓글 수정 |
 | DELETE | /api/comments/{commentId} | 댓글 삭제 |

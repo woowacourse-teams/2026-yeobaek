@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -52,8 +54,8 @@ class CommentControllerTest extends ControllerTest {
     private AnalyticsTracker analyticsTracker;
 
     @Test
-    @DisplayName("댓글 목록 요청을 서비스에 전달하고 nullable 필드를 포함한 전체 계약을 반환한다")
-    void findComments() throws Exception {
+    @DisplayName("댓글 상세 조회 요청을 서비스에 전달하고 nullable 필드를 포함한 전체 계약을 반환한다")
+    void findCommentDetails() throws Exception {
         givenValidMember(1L);
         var createdAt = LocalDateTime.of(2026, 8, 5, 14, 30);
         var updatedAt = LocalDateTime.of(2026, 8, 5, 15, 0);
@@ -62,7 +64,7 @@ class CommentControllerTest extends ControllerTest {
                 new CommentResponse(8L, 1L, "민서", "수정된 댓글", createdAt, updatedAt, true, 0, false)));
         given(commentService.findComments(1L, 10L, 1042L)).willReturn(response);
 
-        mockMvc.perform(get("/api/clubs/{clubId}/sentences/{sentenceId}/comments", 10L, 1042L)
+        mockMvc.perform(post("/api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views", 10L, 1042L)
                         .header("X-Member-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -89,36 +91,7 @@ class CommentControllerTest extends ControllerTest {
 
         verify(commentService, times(1)).findComments(1L, 10L, 1042L);
         verify(analyticsTracker, times(1))
-                .track(1L, AnalyticsEvent.commentsViewFromDeprecatedGet(10L, 1042L, 2));
-    }
-
-    @Test
-    @DisplayName("댓글 상세 조회 요청을 서비스에 전달하고 보이는 댓글을 분석 이벤트로 기록한다")
-    void findCommentDetails() throws Exception {
-        givenValidMember(1L);
-        var createdAt = LocalDateTime.of(2026, 8, 5, 14, 30);
-        var response = new CommentsResponse(List.of(
-                new CommentResponse(7L, 2L, "지수", "첫 댓글", createdAt, null, false, 2, false)));
-        given(commentService.findComments(1L, 10L, 1042L)).willReturn(response);
-
-        mockMvc.perform(post("/api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views", 10L, 1042L)
-                        .header("X-Member-Id", "1"))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.comments.length()").value(1))
-                .andExpect(jsonPath("$.comments[0].commentId").value(7))
-                .andExpect(jsonPath("$.comments[0].memberId").value(2))
-                .andExpect(jsonPath("$.comments[0].nickname").value("지수"))
-                .andExpect(jsonPath("$.comments[0].content").value("첫 댓글"))
-                .andExpect(jsonPath("$.comments[0].createdAt").value("2026-08-05T14:30:00"))
-                .andExpect(jsonPath("$.comments[0].updatedAt").value((Object) null))
-                .andExpect(jsonPath("$.comments[0].mine").value(false))
-                .andExpect(jsonPath("$.comments[0].likeCount").value(2))
-                .andExpect(jsonPath("$.comments[0].likedByMe").value(false));
-
-        verify(commentService, times(1)).findComments(1L, 10L, 1042L);
-        verify(analyticsTracker, times(1))
-                .track(1L, AnalyticsEvent.commentsViewFromExplicitPost(10L, 1042L, 1));
+                .track(1L, AnalyticsEvent.commentsViewFromExplicitPost(10L, 1042L, 2));
     }
 
     @Test
@@ -303,22 +276,19 @@ class CommentControllerTest extends ControllerTest {
     }
 
     @Test
-    @DisplayName("댓글이 없는 목록 조회도 개수 0과 deprecated 경로를 기록한다")
-    void trackEmptyComments() throws Exception {
+    @DisplayName("제거된 GET 댓글 상세 경로는 POST 허용 헤더와 JSON 오류를 반환한다")
+    void rejectRemovedGetComments() throws Exception {
         givenValidMember(8L);
-        given(commentService.findComments(8L, 10L, 1042L))
-                .willReturn(new CommentsResponse(List.of()));
 
         mockMvc.perform(get("/api/clubs/{clubId}/sentences/{sentenceId}/comments", 10L, 1042L)
                         .header("X-Member-Id", "8"))
-                .andExpect(status().isOk())
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(HttpHeaders.ALLOW, "POST"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.comments").isArray())
-                .andExpect(jsonPath("$.comments").isEmpty());
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("지원하지 않는 HTTP 메서드입니다."));
 
-        verify(commentService, times(1)).findComments(8L, 10L, 1042L);
-        verify(analyticsTracker).track(8L,
-                AnalyticsEvent.commentsViewFromDeprecatedGet(10L, 1042L, 0));
+        verifyNoInteractions(commentService, analyticsTracker);
     }
 
     @Test
@@ -484,7 +454,7 @@ class CommentControllerTest extends ControllerTest {
                 "댓글이 존재하지 않습니다: commentId=1042");
         given(commentService.findComments(7L, 999L, 1042L)).willThrow(serviceException);
 
-        var result = mockMvc.perform(get("/api/clubs/{clubId}/sentences/{sentenceId}/comments", 999L, 1042L)
+        var result = mockMvc.perform(post("/api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views", 999L, 1042L)
                         .header("X-Member-Id", "7"))
                 .andReturn();
 

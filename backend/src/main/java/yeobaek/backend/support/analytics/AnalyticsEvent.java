@@ -41,7 +41,6 @@ public record AnalyticsEvent(
     private static final String PROGRESS_RATE = "progress_rate";
     private static final String LAST_READ_PASSAGE_SEQUENCE = "last_read_passage_sequence";
     private static final String API_VARIANT = "api_variant";
-    private static final String DEPRECATED_GET = "deprecated_get";
     private static final String EXPLICIT_POST = "explicit_post";
 
     public AnalyticsEvent {
@@ -181,11 +180,6 @@ public record AnalyticsEvent(
                 "api_version", apiVersion,
                 "filter", filter.toLowerCase(Locale.ROOT)
         ));
-    }
-
-    public static AnalyticsEvent commentsViewFromDeprecatedGet(Long clubId, Long sentenceId,
-                                                               int commentCount) {
-        return commentsView(clubId, sentenceId, commentCount, DEPRECATED_GET);
     }
 
     public static AnalyticsEvent commentsViewFromExplicitPost(Long clubId, Long sentenceId,
