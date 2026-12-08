@@ -136,7 +136,26 @@
     <div id="upload-result" class="result" aria-live="polite"></div>
 </section>
 
+<section>
+    <h2>AI 페르소나 관리</h2>
+    <button type="button" id="load-ai-personas">페르소나 목록 불러오기</button>
+    <label for="ai-persona-select">수정할 페르소나</label>
+    <select id="ai-persona-select"><option value="">새 페르소나</option></select>
+    <form id="ai-persona-form">
+        <label for="ai-persona-name">이름</label>
+        <input id="ai-persona-name" type="text" required maxlength="100">
+        <label for="ai-persona-instructions">지침</label>
+        <textarea id="ai-persona-instructions" required></textarea>
+        <label for="ai-persona-image">프로필 이미지 (JPEG/PNG/WebP, 최대 5 MiB)</label>
+        <input id="ai-persona-image" type="file" accept="image/jpeg,image/png,image/webp">
+        <img id="ai-persona-preview" width="64" height="64" alt="선택한 페르소나의 프로필" hidden>
+        <button id="save-ai-persona" type="submit">저장</button>
+    </form>
+    <div id="ai-persona-result" class="result" aria-live="polite"></div>
+</section>
+
 <script src="/admin-book-inventory.js"></script>
+<script src="/admin-ai-personas.js"></script>
 <script>
     function adminToken() {
         return document.getElementById('admin-token').value.trim();

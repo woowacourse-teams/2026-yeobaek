@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Public S3 storage and upload permission for Yeobaek book covers
+Description: Public S3 storage and upload permission for Yeobaek book covers and AI profiles
 
 Parameters:
   AdminOrigin:
@@ -17,7 +17,7 @@ Parameters:
     Default: yeobaek
     MaxLength: 26
     AllowedPattern: '^[^/]+(?:/[^/]+)*$'
-    Description: Object key prefix used before book-covers
+    Description: Object key prefix for book-covers and profiles/ai-personas
     ConstraintDescription: Must not start or end with a slash or contain an empty path segment
 
 Resources:
@@ -61,11 +61,13 @@ Resources:
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Sid: AllowAnonymousReadOnlyForBookCovers
+          - Sid: AllowAnonymousReadOnlyForPublicImages
             Effect: Allow
             Principal: '*'
             Action: s3:GetObject
-            Resource: !Sub '${CoverBucket.Arn}/${StoragePrefix}/book-covers/*'
+            Resource:
+              - !Sub '${CoverBucket.Arn}/${StoragePrefix}/book-covers/*'
+              - !Sub '${CoverBucket.Arn}/${StoragePrefix}/profiles/ai-personas/*'
 
   PresignBookCoverPut:
     Type: AWS::IAM::RolePolicy
@@ -75,10 +77,12 @@ Resources:
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Sid: AllowPresignedBookCoverUpload
+          - Sid: AllowPresignedImageUpload
             Effect: Allow
             Action: s3:PutObject
-            Resource: !Sub '${CoverBucket.Arn}/${StoragePrefix}/book-covers/*'
+            Resource:
+              - !Sub '${CoverBucket.Arn}/${StoragePrefix}/book-covers/*'
+              - !Sub '${CoverBucket.Arn}/${StoragePrefix}/profiles/ai-personas/*'
 
 Outputs:
   CoverBucketName:

@@ -31,7 +31,8 @@ public class PassageController {
     private final PassageService passageService;
     private final AnalyticsTracker analyticsTracker;
 
-    @Operation(summary = "본문 범위 조회",
+    @Deprecated
+    @Operation(summary = "본문 범위 조회 (구버전 호환)", deprecated = true,
             description = "전체 순서 기준 범위(양 끝 포함)의 본문을 조회한다. 범위는 최대 100개, 모임 미소속은 403.")
     @GetMapping("/api/clubs/{clubId}/passages")
     public PassagesResponse findPassages(@AuthMember Long memberId,
@@ -40,10 +41,29 @@ public class PassageController {
                                          @RequestParam int from,
                                          @Parameter(description = "끝 본문의 전체 순서 (양 끝 포함, to-from+1 ≤ 100)")
                                          @RequestParam int to) {
+        return findPassages(memberId, clubId, from, to, false);
+    }
+
+    @Operation(summary = "본문 범위 조회 v2",
+            description = "전체 순서 기준 범위(양 끝 포함)의 본문을 조회한다. 문장의 댓글 수에 AI 답변을 포함한다. "
+                    + "범위는 최대 100개, 모임 미소속은 403이다.")
+    @GetMapping("/api/v2/clubs/{clubId}/passages")
+    public PassagesResponse findPassagesWithAi(@AuthMember Long memberId,
+                                               @Parameter(description = "모임 ID") @PathVariable Long clubId,
+                                               @Parameter(description = "시작 본문의 전체 순서 (1 이상)")
+                                               @RequestParam int from,
+                                               @Parameter(description = "끝 본문의 전체 순서 (양 끝 포함, to-from+1 ≤ 100)")
+                                               @RequestParam int to) {
+        return findPassages(memberId, clubId, from, to, true);
+    }
+
+    private PassagesResponse findPassages(Long memberId, Long clubId, int from, int to, boolean includeAi) {
         log.atInfo().addKeyValue(OPERATION, "passage.findPassages")
                 .addKeyValue(CLUB_ID, clubId).addKeyValue("from", from).addKeyValue("to", to)
                 .log("본문 범위 API 처리를 시작합니다.");
-        PassagesResponse response = passageService.findPassages(memberId, clubId, from, to);
+        PassagesResponse response = includeAi
+                ? passageService.findPassagesWithAi(memberId, clubId, from, to)
+                : passageService.findPassages(memberId, clubId, from, to);
         analyticsTracker.track(memberId,
                 AnalyticsEvent.passagesView(clubId, from, to, response.passages().size()));
         log.atInfo().addKeyValue(OPERATION, "passage.findPassages").addKeyValue(RESULT, SUCCESS)

@@ -53,7 +53,7 @@ class FlywayMigrationTest {
             assertThat(context.getBean(Flyway.class).validateWithResult().validationSuccessful).isTrue();
             assertThat(jdbcTemplate.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class))
-                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
             jdbcTemplate.update("INSERT INTO members (nickname) VALUES (?)", "재기동 회원");
             jdbcTemplate.update("INSERT INTO notification_registrations (member_id, fid) "
                     + "SELECT id, ? FROM members WHERE nickname = ?", FID, "재기동 회원");
@@ -86,7 +86,7 @@ class FlywayMigrationTest {
             assertThat(jdbc.queryForList("SELECT nickname FROM members", String.class)).containsExactly("기존 회원");
             assertThat(jdbc.queryForList(
                     "SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank", String.class))
-                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                    .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
             assertThat(context.getBean(Flyway.class).migrate().migrationsExecuted).isZero();
         }
     }
@@ -180,7 +180,7 @@ class FlywayMigrationTest {
         var result = Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .load().migrate();
 
-        assertThat(result.migrationsExecuted).isEqualTo(6);
+        assertThat(result.migrationsExecuted).isEqualTo(7);
         assertThat(jdbc.queryForList("SELECT id FROM notification_registrations ORDER BY id", Long.class))
                 .containsExactly(1L, 3L);
         assertThat(jdbc.queryForList("SELECT enabled FROM notification_registrations", Boolean.class))
@@ -261,7 +261,7 @@ class FlywayMigrationTest {
         var result = Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .load().migrate();
 
-        assertThat(result.migrationsExecuted).isEqualTo(3);
+        assertThat(result.migrationsExecuted).isEqualTo(4);
         assertThat(jdbc.queryForMap("SELECT title, passage_count, description FROM books WHERE id = 1"))
                 .containsEntry("title", "기존 책")
                 .containsEntry("passage_count", 3)
@@ -269,6 +269,36 @@ class FlywayMigrationTest {
         assertThat(List.of(jdbc.queryForObject("SELECT COUNT(*) FROM book_genres", Long.class),
                 jdbc.queryForObject("SELECT COUNT(*) FROM book_hashtags", Long.class)))
                 .containsOnly(0L);
+    }
+
+    @Test
+    @DisplayName("V10은 기존 회원 댓글을 보존하고 작성자가 없는 댓글을 거절한다")
+    void upgradeV9PreservesMemberComments() {
+        Flyway flyway = Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
+                .target("9").load();
+        flyway.migrate();
+        JdbcTemplate jdbc = jdbcTemplate();
+        jdbc.update("INSERT INTO members (id, nickname) VALUES (1, '기존 독자')");
+        jdbc.update("INSERT INTO books (id, title, passage_count) VALUES (1, '기존 책', 1)");
+        jdbc.update("INSERT INTO chapters (id, book_id, title, sequence) VALUES (1, 1, '목차', 1)");
+        jdbc.update("INSERT INTO passages (id, chapter_id, sequence) VALUES (1, 1, 1)");
+        jdbc.update("INSERT INTO sentences (id, passage_id, sequence, content) VALUES (1, 1, 1, '기존 문장')");
+        jdbc.update("""
+                INSERT INTO comments (id, writer_id, sentence_id, content, created_at)
+                VALUES (1, 1, 1, '기존 댓글', CURRENT_TIMESTAMP(6))
+                """);
+
+        Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword()).load().migrate();
+
+        assertThat(jdbc.queryForMap("SELECT writer_id, ai_participant_id, content FROM comments WHERE id = 1"))
+                .containsEntry("writer_id", 1L)
+                .containsEntry("ai_participant_id", null)
+                .containsEntry("content", "기존 댓글");
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO comments (sentence_id, content, created_at)
+                VALUES (1, '작성자 없음', CURRENT_TIMESTAMP(6))
+                """))
+                .hasMessageContaining("ck_comments_single_writer");
     }
 
     private JdbcTemplate migrateWithMember() {

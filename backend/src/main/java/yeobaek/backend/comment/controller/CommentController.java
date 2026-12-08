@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.RestController;
 import yeobaek.backend.auth.AuthMember;
 import yeobaek.backend.comment.domain.CommentedSentenceFilter;
 import yeobaek.backend.comment.dto.CommentCreateRequest;
+import yeobaek.backend.comment.dto.CommentCreateRequestV2;
+import yeobaek.backend.comment.dto.CommentResponseV2;
+import yeobaek.backend.comment.dto.CommentsResponseV2;
 import yeobaek.backend.comment.dto.CommentLikeResponse;
 import yeobaek.backend.comment.dto.CommentedSentencesResponse;
 import yeobaek.backend.comment.dto.CommentResponse;
@@ -49,9 +52,8 @@ public class CommentController {
     private final CommentService commentService;
     private final AnalyticsTracker analyticsTracker;
 
-    @Operation(summary = "문장의 댓글 목록 조회 (deprecated)",
-            description = "호환 API. 보이는 댓글을 작성일 오름차순으로 반환하고 VIEWED로 전환한다. 신규 클라이언트는 POST 상세 조회를 사용한다.",
-            deprecated = true)
+    @Operation(summary = "문장의 댓글 목록 조회 (deprecated)", deprecated = true,
+            description = "기존 앱에 회원 댓글만 작성일 오름차순으로 반환하고 VIEWED로 전환한다.")
     @GetMapping("/api/clubs/{clubId}/sentences/{sentenceId}/comments")
     public CommentsResponse findComments(@AuthMember Long memberId,
                                          @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,
@@ -64,7 +66,8 @@ public class CommentController {
         return response;
     }
 
-    @Operation(summary = "문장의 댓글 상세 조회와 직접 확인", description = "보이는 댓글을 작성일 오름차순으로 반환하고 VIEWED로 전환한다.")
+    @Operation(summary = "문장의 댓글 상세 조회와 직접 확인 (deprecated)", deprecated = true,
+            description = "회원 댓글을 작성일 오름차순으로 반환하고 VIEWED로 전환한다.")
     @PostMapping("/api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
     public CommentsResponse findCommentDetails(@AuthMember Long memberId,
                                                @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,
@@ -77,7 +80,21 @@ public class CommentController {
         return response;
     }
 
-    @Operation(summary = "탑바 새 댓글 개수")
+    @Operation(summary = "문장의 댓글 상세 조회와 직접 확인",
+            description = "회원 댓글과 AI 답변을 작성일 오름차순으로 반환하고 VIEWED로 전환한다.")
+    @PostMapping("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
+    public CommentsResponseV2 findCommentDetailsV2(@AuthMember Long memberId,
+                                               @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,
+                                               @Parameter(description = "문장 ID") @PathVariable Long sentenceId) {
+        logCommentAttempt("comment.findCommentDetailsV2", clubId, sentenceId);
+        CommentsResponseV2 response = commentService.findCommentsV2(memberId, clubId, sentenceId);
+        analyticsTracker.track(memberId, AnalyticsEvent.commentsViewFromExplicitPost(
+                clubId, sentenceId, response.comments().size()));
+        logCommentSuccess("comment.findCommentDetailsV2", clubId, sentenceId, response.comments().size());
+        return response;
+    }
+
+    @Operation(summary = "탑바 새 댓글 개수 (deprecated)", description = "미확인 회원 댓글 수를 반환한다.", deprecated = true)
     @GetMapping("/api/clubs/{clubId}/comments/new-count")
     public NewCommentCountResponse countNewComments(
             @AuthMember Long memberId,
@@ -95,8 +112,26 @@ public class CommentController {
         return response;
     }
 
+    @Operation(summary = "탑바 새 댓글 개수", description = "회원 댓글과 AI 답변을 포함한 미확인 댓글 수를 반환한다.")
+    @GetMapping("/api/v2/clubs/{clubId}/comments/new-count")
+    public NewCommentCountResponse countNewCommentsV2(
+            @AuthMember Long memberId,
+            @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,
+            @RequestParam("currentPassageId") Long currentPassageId) {
+        log.atInfo().addKeyValue(OPERATION, "comment.countNewCommentsV2")
+                .addKeyValue(CLUB_ID, clubId)
+                .addKeyValue("passageId", currentPassageId).log("새 댓글 수 API 처리를 시작합니다.");
+        NewCommentCountResponse response = commentService.countNewCommentsV2(memberId, clubId, currentPassageId);
+        analyticsTracker.track(memberId, AnalyticsEvent.newCommentCountView(
+                clubId, currentPassageId, response.newCommentCount()));
+        log.atInfo().addKeyValue(OPERATION, "comment.countNewCommentsV2").addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(CLUB_ID, clubId)
+                .addKeyValue("resultCount", response.newCommentCount()).log("새 댓글 수 API 처리를 완료했습니다.");
+        return response;
+    }
+
     @Operation(summary = "댓글 문장 전체 목록 조회 (deprecated)",
-            description = "기존 응답과 정렬을 유지한다. 신규 클라이언트는 GET /api/v2/clubs/{clubId}/commented-sentences를 사용한다.",
+            description = "기존 응답과 정렬을 유지한다. 신규 클라이언트는 GET /api/v3/clubs/{clubId}/commented-sentences를 사용한다.",
             deprecated = true)
     @GetMapping("/api/clubs/{clubId}/commented-sentences")
     public CommentedSentencesResponse findCommentedSentences(
@@ -116,8 +151,8 @@ public class CommentController {
         return response;
     }
 
-    @Operation(summary = "댓글 문장 목록 탭별 조회",
-            description = "ALL은 보이는 댓글이 있는 책 전체의 문장, NEW는 현재 문단까지 미확인 댓글이 있는 문장을 반환한다. 두 탭 모두 책 순서로 정렬한다. ALL의 미래 문장은 contentVisibility가 REVEAL_REQUIRED일 때 응답의 content를 화면에서 가린다. 목록 조회는 읽음 처리·진도·방문 시각을 변경하지 않는다.")
+    @Operation(summary = "댓글 문장 목록 탭별 조회 (deprecated)", deprecated = true,
+            description = "회원 댓글을 대상으로 한다. ALL은 보이는 댓글이 있는 책 전체의 문장, NEW는 현재 문단까지 미확인 댓글이 있는 문장을 반환한다. 두 탭 모두 책 순서로 정렬한다. ALL의 미래 문장은 contentVisibility가 REVEAL_REQUIRED일 때 응답의 content를 화면에서 가린다. 목록 조회는 읽음 처리·진도·방문 시각을 변경하지 않는다.")
     @GetMapping("/api/v2/clubs/{clubId}/commented-sentences")
     public CommentedSentencesResponse findCommentedSentencesV2(
             @AuthMember Long memberId,
@@ -143,7 +178,34 @@ public class CommentController {
         return response;
     }
 
-    @Operation(summary = "댓글 작성")
+    @Operation(summary = "댓글 문장 목록 탭별 조회",
+            description = "회원 댓글과 AI 답변을 대상으로 한다. ALL은 보이는 댓글이 있는 책 전체의 문장, NEW는 현재 문단까지 미확인 댓글이 있는 문장을 반환한다. 두 탭 모두 책 순서로 정렬한다. ALL의 미래 문장은 contentVisibility가 REVEAL_REQUIRED일 때 응답의 content를 화면에서 가린다. 목록 조회는 읽음 처리·진도·방문 시각을 변경하지 않는다.")
+    @GetMapping("/api/v3/clubs/{clubId}/commented-sentences")
+    public CommentedSentencesResponse findCommentedSentencesV3(
+            @AuthMember Long memberId,
+            @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,
+            @Parameter(description = "이 책에서 현재 읽고 있는 문단 ID. NEW의 조회 범위와 ALL의 미래 문장 가림 기준이다. 없거나 다른 책의 문단이면 400(INVALID_REQUEST).")
+            @RequestParam("currentPassageId") Long currentPassageId,
+            @Parameter(description = "조회할 댓글 탭: 전체 댓글(ALL), 새 댓글(NEW)")
+            @RequestParam("filter") CommentedSentenceFilter filter) {
+        log.atInfo().addKeyValue(OPERATION, "comment.findCommentedSentencesV3")
+                .addKeyValue(CLUB_ID, clubId).addKeyValue("passageId", currentPassageId)
+                .addKeyValue("filter", filter).log("댓글 문장 목록 v3 API 처리를 시작합니다.");
+
+        CommentedSentencesResponse response = commentService.findCommentedSentencesV3(
+                memberId, clubId, currentPassageId, filter);
+        int resultCount = response.commentedSentences().size();
+        analyticsTracker.track(memberId,
+                AnalyticsEvent.clubCommentedSentencesViewV3(clubId, currentPassageId, resultCount, filter.name()));
+
+        log.atInfo().addKeyValue(OPERATION, "comment.findCommentedSentencesV3").addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(CLUB_ID, clubId).addKeyValue("passageId", currentPassageId)
+                .addKeyValue("filter", filter).addKeyValue("resultCount", resultCount)
+                .log("댓글 문장 목록 v3 API 처리를 완료했습니다.");
+        return response;
+    }
+
+    @Operation(summary = "댓글 작성 (deprecated)", description = "회원 댓글을 작성한다.", deprecated = true)
     @PostMapping("/api/clubs/{clubId}/sentences/{sentenceId}/comments")
     @ResponseStatus(HttpStatus.CREATED)
     public CommentResponse create(@AuthMember Long memberId,
@@ -152,6 +214,24 @@ public class CommentController {
                                   @Valid @RequestBody CommentCreateRequest request) {
         logCommentAttempt("comment.create", clubId, sentenceId);
         CommentResponse response = commentService.create(memberId, clubId, sentenceId, request.content());
+        analyticsTracker.track(memberId,
+                AnalyticsEvent.commentCreate(clubId, sentenceId, response.commentId()));
+        logCommentSuccess("comment.create", clubId, sentenceId, null);
+        return response;
+    }
+
+    @Operation(summary = "댓글 작성",
+            description = "questionTargetAiParticipantId를 지정하면 AI 질문으로 등록한다. 201은 질문 저장과 답변 접수를 의미한다. "
+                    + "응답의 commentId는 질문 댓글의 ID다. 대상 생략·null은 일반 댓글이다.")
+    @PostMapping("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comments")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CommentResponseV2 createV2(@AuthMember Long memberId,
+                                  @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,
+                                  @Parameter(description = "문장 ID") @PathVariable Long sentenceId,
+                                  @Valid @RequestBody CommentCreateRequestV2 request) {
+        logCommentAttempt("comment.create", clubId, sentenceId);
+        CommentResponseV2 response = commentService.createV2(memberId, clubId, sentenceId, request.content(),
+                request.questionTargetAiParticipantId());
         analyticsTracker.track(memberId,
                 AnalyticsEvent.commentCreate(clubId, sentenceId, response.commentId()));
         logCommentSuccess("comment.create", clubId, sentenceId, null);

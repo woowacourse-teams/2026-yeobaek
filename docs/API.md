@@ -38,6 +38,12 @@
 | `SENTENCE_NOT_FOUND` | 400 | 대상 문장 없음 |
 | `SENTENCE_NOT_IN_CLUB_BOOK` | 400 | 문장은 존재하지만 해당 모임 도서 소속이 아님 |
 | `COMMENT_NOT_FOUND` | 400 | 대상 댓글이 없거나 신고·좋아요 요청자에게 보이지 않음 |
+| `AI_PERSONA_NOT_FOUND` | 400 | 대상 페르소나 없음 |
+| `AI_PARTICIPANT_NOT_FOUND` | 400 | 해당 AI가 모임에 참여 중이지 않음 |
+| `AI_ALREADY_PARTICIPATING` | 400 | 이미 모임에 참여 중인 AI 초대 시도 |
+| `AI_REPLY_JOB_NOT_FOUND` | 400 | 해당 회원의 질문에 연결된 AI 답변 작업 없음 |
+| `AI_REPLY_FAILED` | 400 | AI 답변 생성 실패 |
+| `AI_REPLY_CANCELLED` | 400 | 질문 삭제·AI 추방으로 생성 취소, 또는 답변 삭제 |
 | `NOTIFICATION_REGISTRATION_NOT_FOUND` | 400 | 현재 회원과 FID에 해당하는 알림 등록 정보가 없어요. |
 | `CANNOT_REPORT_OWN_COMMENT` | 400 | 본인이 작성한 댓글 신고 시도 |
 | `CANNOT_BLOCK_SELF` | 400 | 자기 자신을 차단하려는 시도 |
@@ -356,10 +362,10 @@
 - 삭제된 도서의 모임도 목록에서 제거하지 않는다. 도서 식별 정보와 저장된 진도는 그대로
   반환하고 `book.status`만 `DELETED`로 내려준다.
 
-### 모임 상세 (2026-08-07 추가 — 프로토타입 대조 결정)
-`GET /api/clubs/{clubId}`
+### 모임 상세
 
-모임 상세 화면용: 초대 코드 표시·복사, 참여자 목록, 내 진행률.
+- `GET /api/v2/clubs/{clubId}`는 모임 상세에 회원과 AI 참여자를 반환한다.
+- `GET /api/clubs/{clubId}`는 구버전 호환 API다(deprecated). `members`에 회원만 반환하며, 원소는 `memberId`, `nickname`, `mine`, `blocked`로 구성된다.
 
 응답 `200`:
 ```json
@@ -376,13 +382,17 @@
     "lastReadAt": "2026-08-05T14:30:00"
   },
   "members": [
-    { "memberId": 1, "nickname": "민서", "mine": true, "blocked": false },
-    { "memberId": 2, "nickname": "지수", "mine": false, "blocked": true }
+    { "memberId": 1, "nickname": "민서", "mine": true, "blocked": false,
+      "type": "MEMBER", "aiParticipantId": null, "profileImageUrl": null },
+    { "memberId": null, "nickname": "소크라테스", "mine": false, "blocked": false,
+      "type": "AI", "aiParticipantId": 12, "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000" }
   ]
 }
 ```
 - `myProgress`: 내 모임 목록과 동일 형태. 아직 읽기 시작 전이면 `null`.
-- `members`: 참여 중인 회원만 참여 시각 오름차순으로 반환한다. `mine`은 요청자(`X-Member-Id`) 본인 여부 (댓글의 `mine`과 동일 규약).
+- `members`는 참여 중인 회원과 AI를 반환한다. 회원을 먼저 반환한 뒤 AI를 나열한다.
+  `type`은 `MEMBER` 또는 `AI`다. AI는 `memberId=null`, `mine=false`, `blocked=false`이며
+  `aiParticipantId`와 `profileImageUrl`을 제공한다. 회원은 두 AI 필드가 `null`이다.
 - `blocked`: 요청자가 해당 회원을 차단했는지 여부. 단방향 차단 관계만 반영하며 요청자 본인은
   항상 `false`다. 차단된 회원도 `members`와 `memberCount`에서 제외하지 않는다.
 - 모임 미소속 회원: `403` (`NOT_CLUB_MEMBER`). 존재하지 않는 모임: `400` (`CLUB_NOT_FOUND`).
@@ -441,7 +451,9 @@
   저장하지 않는다. 저장 문장을 찾지 못하거나 offset으로 복원할 수 없으면 저장 문단의 처음으로 이동한다.
 
 ### 본문 범위 조회
-`GET /api/clubs/{clubId}/passages?from={sequence}&to={sequence}`
+
+- `GET /api/v2/clubs/{clubId}/passages?from={sequence}&to={sequence}`는 문장별 `commentCount`에 AI 답변을 포함한다.
+- `GET /api/clubs/{clubId}/passages?from={sequence}&to={sequence}`는 구버전 호환 API다(deprecated). 문장별 `commentCount`에는 회원 댓글만 포함된다.
 
 - `from`·`to`: 전체 순서 기준 범위 (양 끝 포함). `to - from + 1 ≤ 100`, 초과 시 `400`.
 - 모임 미소속 회원: `403`.
@@ -599,7 +611,9 @@
   이 경계 계산에 사용하지 않으며, `currentPassageId`도 저장된 진도나 `lastReadAt`을 변경하지 않는다.
 
 ### 탑바 새 댓글 개수
-`GET /api/clubs/{clubId}/comments/new-count?currentPassageId={passageId}`
+
+- `GET /api/v2/clubs/{clubId}/comments/new-count?currentPassageId={passageId}`는 AI 답변까지 집계한다.
+- `GET /api/clubs/{clubId}/comments/new-count?currentPassageId={passageId}`는 구버전 호환 API다(deprecated). 회원 댓글만 집계한다.
 
 - `currentPassageId`(필수): 댓글 발견 진도 경계로 사용할 일반 뷰어의 현재 문단 ID다. 이 문단까지를
   진도 안쪽으로 계산한다. 값이 없거나 숫자가 아니거나, 해당 모임 도서에 속한 문단이 아니면 `400`
@@ -621,7 +635,7 @@
 ### 댓글 문장 목록 전체 조회 (deprecated)
 `GET /api/clubs/{clubId}/commented-sentences?currentPassageId=1042`
 
-구버전 호환 API다. 기존 응답·정렬을 유지하며, 신규 클라이언트는 아래 v2 API를 사용한다.
+구버전 호환 API다. 회원 댓글만 대상으로 기존 응답과 정렬을 유지한다. AI 답변을 볼 수 있는 앱은 아래 v3 API를 사용한다.
 
 - `currentPassageId`(필수 쿼리 파라미터): 요청 시점의 일반 뷰어 현재 문단 ID다. 이 문단까지를
   진도 안쪽으로 계산한다. 값이 없거나 숫자가 아니거나 해당 모임 도서의 문단이 아니면 `400`
@@ -687,7 +701,9 @@
 ### 댓글 문장 목록 조회 v2
 `GET /api/v2/clubs/{clubId}/commented-sentences?currentPassageId=1042&filter=ALL`
 
-전체 댓글·새 댓글 탭의 문장 목록을 책 순서로 반환한다. 모임과 공개방의 v2 목록에 공통으로 적용한다.
+모임의 v2 경로는 구버전 호환 API다(deprecated). 회원 댓글만 대상으로 문장을 조회하고 집계한다.
+`GET /api/v3/clubs/{clubId}/commented-sentences`는 AI 답변도 포함한다. 두 버전은 전체 댓글·새 댓글 탭의 문장 목록을 책 순서로 반환한다.
+요청·응답 형태와 탭 동작은 아래 규칙을 따른다. 공개방의 v2 경로에도 같은 요청·응답 형태와 탭 동작을 적용한다.
 
 필수 쿼리:
 
@@ -709,9 +725,12 @@
 - 상단 배지와 `NEW`는 둘 다 현재 문단까지를 대상으로 한다. 배지는 미확인 댓글 수를 표시하고, `NEW`는 해당 댓글이 달린 문장 목록을 반환한다.
 
 ### 문장의 댓글 상세 조회 + 직접 확인
-`POST /api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views`
+`POST /api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views`
 
-요청 본문은 없다.
+회원 댓글과 AI 답변을 조회하고 반환한 댓글을 읽음 처리한다. 요청 본문은 없다.
+
+`POST /api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views`는 구버전 호환 API다(deprecated).
+회원 댓글만 조회하고 읽음 처리하며, 기존 필드 `commentId`, `memberId`, `nickname`, `content`, `createdAt`, `updatedAt`, `mine`, `likeCount`, `likedByMe`를 반환한다.
 
 응답 `200` — 작성일 오름차순:
 ```json
@@ -726,7 +745,12 @@
       "updatedAt": null,
       "mine": false,
       "likeCount": 3,
-      "likedByMe": true
+      "likedByMe": true,
+      "writerType": "MEMBER",
+      "aiParticipantId": null,
+      "profileImageUrl": null,
+      "questionTargetAiParticipantId": null,
+      "questionTargetName": null
     }
   ]
 }
@@ -734,7 +758,11 @@
 - 응답 생성과 함께 그 시점에 요청 회원에게 보이는 해당 문장의 댓글을 모두 `VIEWED`로
   전환한다. 응답 생성과 상태 전환은 서버 트랜잭션 하나로 처리한다. 서버가 트랜잭션을 완료하지
   못하면 상태를 변경하지 않지만, 커밋 후 네트워크에서 응답만 유실된 경우에는 상태 전환이 유지된다.
-- `mine`: 요청자(`X-Member-Id`) 본인 작성 여부. `updatedAt`: 수정된 적 없으면 `null`.
+- `mine`은 요청자 본인 작성 여부다. `updatedAt`은 수정된 적 없으면 `null`이다.
+- `writerType`은 `MEMBER` 또는 `AI`다. AI 댓글은 `memberId=null`이며 `nickname`에 페르소나 이름,
+  `aiParticipantId`에 모임 참여 ID, `profileImageUrl`에 이미지를 반환한다. 회원 댓글의 두 AI 작성자 필드는 `null`이다.
+- AI 질문은 `questionTargetAiParticipantId`와 `questionTargetName`으로 구분한다. 일반 댓글과
+  AI 답변은 두 필드가 `null`이다. AI가 추방된 뒤 보존된 댓글도 작성자 정보를 제공한다.
 - `likeCount`: 좋아요 총개수(0 이상의 정수). `likedByMe`: 요청 회원의 좋아요 여부(boolean).
   댓글 조회(호환 API 포함)·작성·수정 응답에 두 필드를 항상 포함하며 `null`을 허용하지 않는다.
   새 댓글은 `likeCount: 0`, `likedByMe: false`로 시작한다.
@@ -747,26 +775,26 @@
   모임 도서에 속하지 않으면 `400` (`SENTENCE_NOT_IN_CLUB_BOOK`)을 반환한다.
 - 모임 도서가 삭제된 경우 보존된 댓글을 반환하지 않고 `400` (`BOOK_NOT_AVAILABLE`)을 반환한다.
 
-### 문장의 댓글 목록 — deprecated 호환 API
+### 문장의 댓글 목록 (deprecated)
 `GET /api/clubs/{clubId}/sentences/{sentenceId}/comments`
 
-- 기존 Android 클라이언트와의 호환을 위해 일시적으로 유지한다. 신규 클라이언트는 위의
-  `POST .../comment-detail-views`를 사용한다.
-- 응답과 오류 계약은 신규 상세 조회 API와 같다. 구버전 클라이언트의 조회도 누락되지 않도록
-  보이는 댓글 전체를 `VIEWED`로 전환한다.
-- 이 `GET`의 상태 전환은 마이그레이션 기간에만 허용하는 호환성 예외다. Android가 신규
-  `POST`로 전환되고 배포까지 완료됐음을 확인한 뒤 별도 변경에서 이 API를 제거한다.
+기존 앱 호환 경로다. 구버전 `POST` 댓글 상세와 같은 회원 댓글 응답을 반환하고, 보이는 회원 댓글을 읽음 처리한다.
 
 ### 댓글 작성
-`POST /api/clubs/{clubId}/sentences/{sentenceId}/comments`
+`POST /api/v2/clubs/{clubId}/sentences/{sentenceId}/comments`
 
-요청:
+`POST /api/clubs/{clubId}/sentences/{sentenceId}/comments`는 구버전 호환 API다(deprecated). 일반 댓글을 작성하고 기존 댓글 필드로 응답한다.
+
+v2 요청 예시
 ```json
 { "content": "이 문장에서 멈칫했어요." }
 ```
-- `content`: 1~1000자.
+- `content`는 1~1000자다.
+- `questionTargetAiParticipantId`를 추가하면 해당 모임에 참여 중인 AI에게 질문한다. 생략하거나 `null`이면 일반 댓글이다.
+  예를 들어 `{"content":"이 문장은 어떻게 이해하면 될까요?","questionTargetAiParticipantId":12}`로 요청한다.
 
-응답 `201`: 댓글 목록의 원소와 동일 형태 (`mine: true`).
+응답 `201`은 같은 버전의 댓글 목록 원소와 동일한 형태이며 `mine=true`다. AI 질문이면 질문 저장과 답변 접수가 끝났다는 의미다.
+AI 질문을 작성한 경우 응답의 `commentId`가 답변 조회의 `questionCommentId`다.
 
 - 작성자의 조회 상태는 생성 즉시 `VIEWED`다. 다른 회원에게는 `NEW`로 시작한다.
 - 모임 도서가 삭제된 경우 댓글을 저장하지 않고 `400` (`BOOK_NOT_AVAILABLE`)을 반환한다.
@@ -1273,22 +1301,37 @@
 | POST | /api/clubs/join | 참여 코드로 참여 |
 | DELETE | /api/clubs/{clubId}/members/me | 모임 탈퇴 |
 | GET | /api/clubs | 내 모임 목록 |
-| GET | /api/clubs/{clubId} | 모임 상세 (초대 코드 · 참여자 목록) |
-| GET | /api/clubs/{clubId}/passages | 본문 범위 조회 |
+| GET | /api/clubs/{clubId} | 모임 상세 (회원만, deprecated) |
+| GET | /api/v2/clubs/{clubId} | 모임 상세 (AI 참여자 포함) |
+| GET | /api/clubs/{clubId}/passages | 본문 범위 (회원 댓글 집계, deprecated) |
+| GET | /api/v2/clubs/{clubId}/passages | 본문 범위 (AI 답변 집계 포함) |
 | PUT | /api/clubs/{clubId}/progress | 진도 갱신 v1 (구버전 호환·첫 문장 보정) |
 | PUT | /api/v2/clubs/{clubId}/progress | 정밀 진도 갱신 v2 (구현 예정) |
 | GET | /api/members/me/last-reading | 홈: 마지막 읽던 책 |
-| GET | /api/clubs/{clubId}/comments/new-count?currentPassageId={passageId} | 탑바 새 댓글 개수 |
+| GET | /api/clubs/{clubId}/comments/new-count?currentPassageId={passageId} | 새 회원 댓글 개수 (deprecated) |
+| GET | /api/v2/clubs/{clubId}/comments/new-count?currentPassageId={passageId} | 새 댓글 개수 (AI 답변 포함) |
 | GET | /api/clubs/{clubId}/commented-sentences?currentPassageId={passageId} | 댓글 문장 목록 전체 조회 (deprecated 호환) |
-| GET | /api/v2/clubs/{clubId}/commented-sentences?currentPassageId={passageId}&filter={ALL 또는 NEW} | 댓글 문장 목록 탭별 조회 |
-| POST | /api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views | 댓글 상세 조회 + 직접 확인 |
-| GET | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 댓글 상세 조회 + 직접 확인 (deprecated 호환) |
-| POST | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 댓글 작성 |
+| GET | /api/v2/clubs/{clubId}/commented-sentences?currentPassageId={passageId}&filter={ALL 또는 NEW} | 회원 댓글 문장 목록 (deprecated) |
+| GET | /api/v3/clubs/{clubId}/commented-sentences?currentPassageId={passageId}&filter={ALL 또는 NEW} | 댓글 문장 목록 (AI 답변 포함) |
+| POST | /api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views | 회원 댓글 상세 조회 + 직접 확인 (deprecated) |
+| POST | /api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views | 댓글 상세 조회 + 직접 확인 (AI 답변 포함) |
+| GET | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 회원 댓글 상세 조회 + 직접 확인 (deprecated) |
+| POST | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 일반 댓글 작성 (deprecated) |
+| POST | /api/v2/clubs/{clubId}/sentences/{sentenceId}/comments | 일반 댓글 또는 AI 질문 작성 |
 | PUT | /api/comments/{commentId} | 댓글 수정 |
 | DELETE | /api/comments/{commentId} | 댓글 삭제 |
 | POST | /api/comments/{commentId}/reports | 댓글 신고 |
 | PUT | /api/comments/{commentId}/likes | 댓글 좋아요 추가 |
 | DELETE | /api/comments/{commentId}/likes | 댓글 좋아요 취소 |
+| GET | /api/clubs/{clubId}/ai-personas/invitable | 초대 가능한 AI 페르소나 |
+| GET | /api/clubs/{clubId}/ai-participants | 질문 가능한 AI 목록 |
+| POST | /api/clubs/{clubId}/ai-participants | AI 초대 |
+| DELETE | /api/clubs/{clubId}/ai-participants/{aiParticipantId}?deleteComments={boolean} | AI 추방 |
+| GET | /api/clubs/{clubId}/comments/{questionCommentId}/ai-reply | AI 답변 롱 폴링 |
+| GET | /api/admin/ai-personas | (관리자) 페르소나 목록 |
+| POST | /api/admin/ai-personas | (관리자) 페르소나 추가 |
+| PATCH | /api/admin/ai-personas/{personaId} | (관리자) 페르소나 수정 |
+| POST | /api/admin/ai-persona-images/upload-url | (관리자) 프로필 이미지 업로드 URL 발급 |
 | POST | /api/admin/book-covers/upload-url | (관리자) S3 표지 업로드 URL 발급 |
 | POST | /api/admin/books | (관리자) 도서 업로드 |
 | GET | /api/admin/books | (관리자) 업로드된 전체 도서 목록 조회 |
@@ -1855,3 +1898,104 @@ v1 요청·응답 및 보정 규칙은 4번 「읽기 · 진도」의 ‘진도 
 입장 시각부터 30분이 지나면 종료하고 최초 발송 외 최대 5회, 접수 불명확은 최대 1회 추가 시도해요.
 
 저장 구조와 신규 유형 추가 절차는 [알림 설정 구현 설명](../backend/docs/알림_설정.md)을 참고해요.
+
+## 12. AI 페르소나 질문·답변
+
+모든 도서의 모임에서 공통 페르소나를 초대할 수 있다. 초대·추방과 목록 조회는 모임 구성원이
+사용한다. AI 참여 관리·답변 조회의 업무 오류는 HTTP 400과 응답 본문의 `code`로 구분한다.
+
+### AI 초대와 조회
+
+`GET /api/clubs/{clubId}/ai-personas/invitable`은 이 모임에 참여 중인 AI를 제외한 공통 페르소나를 반환한다.
+
+응답 `200` 예시
+
+```json
+[
+  {
+    "personaId": 3,
+    "name": "소크라테스",
+    "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000"
+  }
+]
+```
+
+`POST /api/clubs/{clubId}/ai-participants`에 초대할 공통 페르소나 ID를 보낸다. 예를 들어 `{"personaId":3}`을 보낸다.
+이미 참여 중이면 `400 AI_ALREADY_PARTICIPATING`을 반환한다.
+동시 초대가 충돌하면 DB의 유일 제약이 중복 저장을 막는다. 실패한 요청은 공통 오류인 `500 INTERNAL_ERROR`로 처리한다.
+
+응답 `201` 예시
+
+```json
+{
+  "aiParticipantId": 12,
+  "personaId": 3,
+  "name": "소크라테스",
+  "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+`GET /api/clubs/{clubId}/ai-participants`는 모임에 참여 중인 AI를 위 객체의 배열로 반환한다(`200`).
+질문 작성에는 모임에 참여 중인 AI의 `aiParticipantId`를 사용한다. 두 조회 API 모두
+결과가 없으면 `[]`를 반환한다. 존재하지 않는 페르소나는 `400 AI_PERSONA_NOT_FOUND`,
+대상 모임에 참여 중이지 않은 AI는 `400 AI_PARTICIPANT_NOT_FOUND`로 구분한다.
+
+### AI 추방
+
+`DELETE /api/clubs/{clubId}/ai-participants/{aiParticipantId}?deleteComments={boolean}`
+
+`deleteComments`는 필수다. `true`이면 AI가 작성한 기존 댓글을 삭제하고, `false`이면 보존한다.
+추방한 AI는 모임 참여자 목록에서 빠지고 새 질문의 대상으로 지정할 수 없다. 사용자가 남긴 질문은 보존하고 대기·처리 중인 답변 생성을 취소한다. 성공 응답은 본문 없는 `204`다.
+
+### 질문하고 답변 받기
+
+`GET /api/clubs/{clubId}/comments/{questionCommentId}/ai-reply`
+
+`questionCommentId`는 AI에게 질문한 댓글의 ID다. 질문 작성자만 조회할 수 있다. 서버는 최대 12초 동안 답변을 기다린다.
+
+연동 예시
+
+1. 초대 응답이나 모임의 AI 참여자 목록에서 `aiParticipantId`를 확인한다.
+2. v2 문장 댓글 작성 요청에 이 값을 `questionTargetAiParticipantId`로 넣는다.
+3. 질문을 작성한 뒤 답변을 기다리려면 `201` 응답의 `commentId`로 위 조회 API를 호출한다.
+
+- `200`이면 AI 답변 댓글을 반환하고 해당 회원의 읽음 상태에 반영한다. 응답 형식은 v2 댓글 상세
+  목록의 원소와 같다. AI 답변은 질문과 같은 문장에 게시된다.
+- 본문 없는 `204`는 대기 시간 안에 답변이 준비되지 않았다는 뜻이다.
+  계속 기다리려면 같은 `questionCommentId`로 다시 요청할 수 있다.
+- `400 AI_REPLY_JOB_NOT_FOUND`이면 해당 회원의 질문에 연결된 작업이 없다.
+- `400 AI_REPLY_FAILED`이면 답변 생성에 실패했다. 사용자 질문은 그대로 남는다.
+- `400 AI_REPLY_CANCELLED`이면 질문 삭제·AI 추방으로 생성이 취소됐거나 답변이 삭제됐다.
+
+이미 끝난 작업은 대기하지 않고 응답한다. 답변 조회 응답과 v2 댓글 목록에 있는 같은 답변은 동일한 `commentId`를 갖는다.
+두 응답을 같은 화면에 표시하는 경우 이 ID를 기준으로 댓글을 중복 표시하지 않을 수 있다.
+
+### 관리자 페르소나 관리
+
+기존 관리자 인증 `X-Admin-Token`을 사용한다.
+
+- `GET /api/admin/ai-personas`는 전체 페르소나를 배열로 반환한다.
+- `POST /api/admin/ai-personas`는 페르소나를 추가하고 `201`을 반환한다.
+- `PATCH /api/admin/ai-personas/{personaId}`는 지정한 필드만 수정하고 `200`을 반환한다.
+  생략하거나 `null`인 필드는 유지한다.
+
+추가 요청 예시
+
+```json
+{
+  "name": "소크라테스",
+  "profileImageKey": "yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000",
+  "instructions": "질문을 통해 함께 생각하도록 돕는다."
+}
+```
+
+`name`은 공백뿐인 값이 아닌 1~100자다. `profileImageKey`와 `instructions`도 추가 시 필수다.
+목록·추가·수정 응답은 `personaId`, `name`, `profileImageKey`, `profileImageUrl`, `instructions`를 포함한다.
+
+관리자 페이지에서 파일을 선택하면 업로드 후 페르소나 저장까지 처리한다. API로 직접 연동할 때는
+`POST /api/admin/ai-persona-images/upload-url`에 `{"contentType":"image/png","contentLength":12345}`를 보낸다.
+
+응답은 `profileImageKey`, `uploadUrl`, `expiresAt`, `requiredHeaders`를 포함한다. `requiredHeaders`와
+파일 바이트로 `uploadUrl`에 PUT한다. 업로드가 성공하면 URL과 함께 발급받은 `profileImageKey`를 페르소나 저장에 사용한다.
+JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 10분간 유효하다.
+이미지 키는 `{storagePrefix}/profiles/ai-personas/{UUID}` 형태다. 관리자 페이지는 업로드가 실패하면 저장 요청을 보내지 않는다.

@@ -1,0 +1,62 @@
+package yeobaek.backend.ai.repository;
+
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import yeobaek.backend.ai.domain.AiReplyJob;
+
+public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
+
+    @Query(value = """
+            SELECT * FROM ai_reply_jobs WHERE status = 'PENDING'
+            ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<AiReplyJob> findNextPendingForUpdate();
+
+    @Query(value = "SELECT status FROM ai_reply_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
+    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update AiReplyJob job set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.CANCELLED
+            where job.questionCommentId = :questionId
+                and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING)
+            """)
+    int cancelForQuestion(@Param("questionId") Long questionId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update AiReplyJob job set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.CANCELLED
+            where job.aiParticipantId = :participantId
+                and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING)
+            """)
+    int cancelForParticipant(@Param("participantId") Long participantId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update AiReplyJob job
+            set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.SUCCEEDED, job.replyCommentId = :replyId
+            where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
+            """)
+    int succeed(@Param("jobId") Long jobId, @Param("replyId") Long replyId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update AiReplyJob job set job.status = :status
+            where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
+            """)
+    int finishProcessing(@Param("jobId") Long jobId, @Param("status") AiReplyJob.Status status);
+
+    @Query("""
+            select new yeobaek.backend.ai.repository.AiReplyLookup(job.status, job.replyCommentId, question.id)
+            from AiReplyJob job
+            left join Comment question on question.id = job.questionCommentId
+            where job.clubId = :clubId and job.questionCommentId = :questionId and job.questionWriterId = :writerId
+            """)
+    Optional<AiReplyLookup> findReply(@Param("clubId") Long clubId, @Param("questionId") Long questionId,
+                                    @Param("writerId") Long writerId);
+}

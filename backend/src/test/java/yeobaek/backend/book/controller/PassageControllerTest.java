@@ -87,6 +87,31 @@ class PassageControllerTest extends ControllerTest {
     }
 
     @Test
+    @DisplayName("v2 본문 범위는 AI 답변이 포함된 문장별 댓글 수를 반환한다")
+    void findPassagesWithAi() throws Exception {
+        givenValidMember(1L);
+        var response = new PassagesResponse(List.of(new PassageResponse(1042L, 42, 2L,
+                List.of(new SentenceResponse(5012L, 1, "첫 번째 문장.", 2)))));
+        given(passageService.findPassagesWithAi(1L, 7L, 42, 42)).willReturn(response);
+
+        mockMvc.perform(get("/api/v2/clubs/{clubId}/passages", 7L)
+                        .header("X-Member-Id", "1").param("from", "42").param("to", "42"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.passages.length()").value(1))
+                .andExpect(jsonPath("$.passages[0].passageId").value(1042))
+                .andExpect(jsonPath("$.passages[0].sequence").value(42))
+                .andExpect(jsonPath("$.passages[0].chapterId").value(2))
+                .andExpect(jsonPath("$.passages[0].sentences.length()").value(1))
+                .andExpect(jsonPath("$.passages[0].sentences[0].sentenceId").value(5012))
+                .andExpect(jsonPath("$.passages[0].sentences[0].sequence").value(1))
+                .andExpect(jsonPath("$.passages[0].sentences[0].content").value("첫 번째 문장."))
+                .andExpect(jsonPath("$.passages[0].sentences[0].commentCount").value(2));
+
+        verify(passageService, times(1)).findPassagesWithAi(1L, 7L, 42, 42);
+    }
+
+    @Test
     @DisplayName("필수 to 파라미터가 없으면 서비스를 호출하지 않는다")
     void rejectMissingToParameter() throws Exception {
         givenValidMember(2L);

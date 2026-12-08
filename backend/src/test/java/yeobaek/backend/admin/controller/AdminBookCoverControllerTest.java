@@ -24,7 +24,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import yeobaek.backend.admin.dto.BookCoverUploadUrlRequest;
 import yeobaek.backend.admin.dto.BookCoverUploadUrlResponse;
-import yeobaek.backend.admin.service.BookCoverUploadService;
+import yeobaek.backend.admin.service.AdminImageUploadService;
 import yeobaek.backend.support.ControllerTest;
 
 @WebMvcTest(AdminBookCoverController.class)
@@ -32,7 +32,7 @@ import yeobaek.backend.support.ControllerTest;
 class AdminBookCoverControllerTest extends ControllerTest {
 
     @MockitoBean
-    private BookCoverUploadService bookCoverUploadService;
+    private AdminImageUploadService imageUploadService;
 
     @Test
     @DisplayName("표지 업로드 URL 발급 계약을 반환한다")
@@ -40,13 +40,13 @@ class AdminBookCoverControllerTest extends ControllerTest {
         var request = new BookCoverUploadUrlRequest("image/webp", 1024L, 256L);
         var expiration = Instant.parse("2026-08-26T12:10:00Z");
         var original = new BookCoverUploadUrlResponse.UploadTarget("https://s3.example/original", expiration,
-                Map.of("Content-Type", "image/webp", "Cache-Control", BookCoverUploadService.CACHE_CONTROL));
+                Map.of("Content-Type", "image/webp", "Cache-Control", AdminImageUploadService.CACHE_CONTROL));
         var low = new BookCoverUploadUrlResponse.UploadTarget("https://s3.example/low", expiration,
-                Map.of("Content-Type", "image/jpeg", "Cache-Control", BookCoverUploadService.CACHE_CONTROL));
+                Map.of("Content-Type", "image/jpeg", "Cache-Control", AdminImageUploadService.CACHE_CONTROL));
         var legacy = new BookCoverUploadUrlResponse.UploadTarget("https://s3.example/legacy", expiration,
-                Map.of("Content-Type", "image/jpeg", "Cache-Control", BookCoverUploadService.CACHE_CONTROL));
+                Map.of("Content-Type", "image/jpeg", "Cache-Control", AdminImageUploadService.CACHE_CONTROL));
         var response = new BookCoverUploadUrlResponse("123e4567-e89b-12d3-a456-426614174000", original, low, legacy);
-        given(bookCoverUploadService.issueUploadUrl(request)).willReturn(response);
+        given(imageUploadService.issueBookCoverUploadUrl(request)).willReturn(response);
 
         mockMvc.perform(post("/api/admin/book-covers/upload-url")
                         .header("X-Admin-Token", "controller-test-token")
@@ -61,19 +61,19 @@ class AdminBookCoverControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.original.uploadUrl").value(original.uploadUrl()))
                 .andExpect(jsonPath("$.original.expiresAt").value("2026-08-26T12:10:00Z"))
                 .andExpect(jsonPath("$.original.requiredHeaders['Content-Type']").value("image/webp"))
-                .andExpect(jsonPath("$.original.requiredHeaders['Cache-Control']").value(BookCoverUploadService.CACHE_CONTROL))
+                .andExpect(jsonPath("$.original.requiredHeaders['Cache-Control']").value(AdminImageUploadService.CACHE_CONTROL))
                 .andExpect(jsonPath("$.low").isMap())
                 .andExpect(jsonPath("$.low.uploadUrl").value(low.uploadUrl()))
                 .andExpect(jsonPath("$.low.expiresAt").value("2026-08-26T12:10:00Z"))
                 .andExpect(jsonPath("$.low.requiredHeaders['Content-Type']").value("image/jpeg"))
-                .andExpect(jsonPath("$.low.requiredHeaders['Cache-Control']").value(BookCoverUploadService.CACHE_CONTROL))
+                .andExpect(jsonPath("$.low.requiredHeaders['Cache-Control']").value(AdminImageUploadService.CACHE_CONTROL))
                 .andExpect(jsonPath("$.legacy").isMap())
                 .andExpect(jsonPath("$.legacy.uploadUrl").value(legacy.uploadUrl()))
                 .andExpect(jsonPath("$.legacy.expiresAt").value("2026-08-26T12:10:00Z"))
                 .andExpect(jsonPath("$.legacy.requiredHeaders['Content-Type']").value("image/jpeg"))
-                .andExpect(jsonPath("$.legacy.requiredHeaders['Cache-Control']").value(BookCoverUploadService.CACHE_CONTROL));
+                .andExpect(jsonPath("$.legacy.requiredHeaders['Cache-Control']").value(AdminImageUploadService.CACHE_CONTROL));
 
-        verify(bookCoverUploadService, times(1)).issueUploadUrl(request);
+        verify(imageUploadService, times(1)).issueBookCoverUploadUrl(request);
     }
 
     @Test
@@ -81,13 +81,13 @@ class AdminBookCoverControllerTest extends ControllerTest {
     void propagateServiceException() throws Exception {
         var request = new BookCoverUploadUrlRequest("image/webp", 1024L, 256L);
         var failure = new IllegalStateException("서명 실패");
-        given(bookCoverUploadService.issueUploadUrl(request)).willThrow(failure);
+        given(imageUploadService.issueBookCoverUploadUrl(request)).willThrow(failure);
         mockMvc.perform(post("/api/admin/book-covers/upload-url")
                         .header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"contentType\":\"image/webp\",\"contentLength\":1024,\"lowContentLength\":256}"))
                 .andExpect(result -> assertThat(result.getResolvedException()).isSameAs(failure));
-        verify(bookCoverUploadService, times(1)).issueUploadUrl(request);
+        verify(imageUploadService, times(1)).issueBookCoverUploadUrl(request);
     }
 
     @ParameterizedTest
@@ -108,6 +108,6 @@ class AdminBookCoverControllerTest extends ControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(result -> assertInstanceOf(MethodArgumentNotValidException.class, result.getResolvedException()));
 
-        verifyNoInteractions(bookCoverUploadService);
+        verifyNoInteractions(imageUploadService);
     }
 }

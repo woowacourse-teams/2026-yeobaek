@@ -14,12 +14,22 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiReplyJob.Status;
+import yeobaek.backend.ai.repository.AiReplyJobRepository;
+import yeobaek.backend.ai.repository.AiReplyLookup;
+import yeobaek.backend.ai.service.AiParticipantService;
+import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
+import yeobaek.backend.ai.service.AiReplyJobs;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.repository.PassageRepository;
@@ -39,9 +49,11 @@ import yeobaek.backend.comment.domain.Comments;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.dto.CommentLikeResponse;
 import yeobaek.backend.comment.dto.CommentResponse;
+import yeobaek.backend.comment.dto.CommentResponseV2;
 import yeobaek.backend.comment.dto.CommentedSentenceResponse;
 import yeobaek.backend.comment.dto.CommentedSentencesResponse;
 import yeobaek.backend.comment.dto.CommentsResponse;
+import yeobaek.backend.comment.dto.CommentsResponseV2;
 import yeobaek.backend.comment.dto.NewCommentCountResponse;
 import yeobaek.backend.comment.event.ClubSentenceCommentCreatedEvent;
 import yeobaek.backend.comment.event.PublicRoomSentenceCommentCreatedEvent;
@@ -77,39 +89,156 @@ public class CommentService {
     private final MemberBlockRepository memberBlockRepository;
     private final PublicRoomRepository publicRoomRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final AiParticipantService aiParticipantService;
+    private final AiProfileImageUrlResolver aiProfileImageUrlResolver;
+    private final AiReplyJobs aiReplyJobs;
+    private final AiReplyJobRepository aiReplyJobRepository;
 
     @Transactional
     public CommentsResponse findComments(Long memberId, Long clubId, Long sentenceId) {
-        log.atInfo().addKeyValue(OPERATION, "comment.findComments")
-                .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
-                .log("댓글 목록을 조회합니다.");
-        validateSentenceContext(memberId, clubId, sentenceId);
-        var response = new CommentsResponse(
-                commentRepository.findVisibleResponsesByClubIdAndSentenceId(memberId, clubId, sentenceId));
-        markAsViewed(memberId, response.comments().stream().map(CommentResponse::commentId).toList());
-        log.atInfo().addKeyValue(OPERATION, "comment.findComments").addKeyValue(RESULT, SUCCESS)
-                .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
-                .addKeyValue("resultCount", response.comments().size()).log("댓글 목록을 조회했습니다.");
+        List<Comment> comments = loadComments(memberId, clubId, sentenceId, false);
+        Map<Long, CommentLikeSummary> likes = loadLikes(memberId, comments);
+        var response = new CommentsResponse(comments.stream()
+                .map(comment -> toResponse(comment, memberId, likes.get(comment.getId())))
+                .toList());
+        recordCommentsView(memberId, clubId, sentenceId, comments);
         return response;
     }
 
     @Transactional
+    public CommentsResponseV2 findCommentsV2(Long memberId, Long clubId, Long sentenceId) {
+        List<Comment> comments = loadComments(memberId, clubId, sentenceId, true);
+        Map<Long, CommentLikeSummary> likes = loadLikes(memberId, comments);
+        var response = new CommentsResponseV2(comments.stream()
+                .map(comment -> toResponseV2(comment, memberId, likes.get(comment.getId())))
+                .toList());
+        recordCommentsView(memberId, clubId, sentenceId, comments);
+        return response;
+    }
+
+    private List<Comment> loadComments(Long memberId, Long clubId, Long sentenceId, boolean includeAi) {
+        log.atInfo().addKeyValue(OPERATION, "comment.findComments")
+                .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
+                .log("댓글 목록을 조회합니다.");
+        validateSentenceContext(memberId, clubId, sentenceId);
+        List<Comment> comments = includeAi
+                ? commentRepository.findVisibleCommentsByClubIdAndSentenceIdWithAi(memberId, clubId, sentenceId)
+                : commentRepository.findVisibleCommentsByClubIdAndSentenceId(memberId, clubId, sentenceId);
+        return comments;
+    }
+
+    private void recordCommentsView(Long memberId, Long clubId, Long sentenceId, List<Comment> comments) {
+        markAsViewed(memberId, comments.stream().map(Comment::getId).toList());
+        log.atInfo().addKeyValue(OPERATION, "comment.findComments").addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
+                .addKeyValue("resultCount", comments.size()).log("댓글 목록을 조회했습니다.");
+    }
+
+    private Map<Long, CommentLikeSummary> loadLikes(Long memberId, List<Comment> comments) {
+        if (comments.isEmpty()) {
+            return Map.of();
+        }
+        return commentLikeRepository.findSummariesByCommentIds(memberId, comments.stream().map(Comment::getId).toList())
+                .stream().collect(Collectors.toMap(CommentLikeSummary::commentId, Function.identity()));
+    }
+
+    private CommentResponse toResponse(Comment comment, Long memberId, CommentLikeSummary summary) {
+        return CommentResponse.of(comment, memberId, summary == null ? 0 : summary.likeCount(),
+                summary != null && summary.likedByMe());
+    }
+
+    @Transactional
     public CommentResponse create(Long memberId, Long clubId, Long sentenceId, CommentContent content) {
+        return CommentResponse.withoutLike(createComment(memberId, clubId, sentenceId, content, null), memberId);
+    }
+
+    @Transactional
+    public CommentResponseV2 createV2(Long memberId, Long clubId, Long sentenceId, CommentContent content,
+                                  Long questionTargetAiParticipantId) {
+        return CommentResponseV2.withoutLike(
+                createComment(memberId, clubId, sentenceId, content, questionTargetAiParticipantId), memberId);
+    }
+
+    private Comment createComment(Long memberId, Long clubId, Long sentenceId, CommentContent content,
+                                  Long questionTargetAiParticipantId) {
         log.atInfo().addKeyValue(OPERATION, "comment.create")
                 .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
                 .log("댓글을 작성합니다.");
+
         SentenceContext context = validateSentenceContext(memberId, clubId, sentenceId);
-        Comment comment = commentRepository.save(new Comment(context.clubMember(), context.sentence(), content));
+        AiParticipant target = questionTargetAiParticipantId == null ? null
+                : aiParticipantService.getClubParticipantForUpdate(clubId, questionTargetAiParticipantId);
+
+        Comment comment = target == null
+                ? new Comment(context.clubMember(), context.sentence(), content)
+                : Comment.question(context.clubMember(), context.sentence(), content, target);
+
+        comment = commentRepository.save(comment);
+        if (target != null) {
+            aiReplyJobs.enqueue(clubId, comment.getId(), memberId, target.getId());
+        }
 
         commentViewRepository.save(new CommentView(memberRepository.getReferenceById(memberId), comment));
         eventPublisher.publishEvent(new ClubSentenceCommentCreatedEvent(comment.getId(), clubId, sentenceId, memberId,
                 context.sentence().getPassage().getSequence().value(),
                 comment.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant()));
-        var response = CommentResponse.withoutLike(comment, memberId);
+
         log.atInfo().addKeyValue(OPERATION, "comment.create").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
-                .addKeyValue(COMMENT_ID, response.commentId()).log("댓글을 작성했습니다.");
-        return response;
+                .addKeyValue(COMMENT_ID, comment.getId()).log("댓글을 작성했습니다.");
+        return comment;
+    }
+
+    @Transactional
+    public Comment publishAiReply(Comment question, AiParticipant participant, CommentContent answer) {
+        return commentRepository.save(Comment.aiReply(question, participant, answer));
+    }
+
+    @Transactional
+    public Optional<CommentResponseV2> findAiReply(Long memberId, Long clubId, Long questionCommentId) {
+        if (!clubMemberRepository.existsJoinedByMemberIdAndClubId(memberId, clubId)) {
+            throw new BadRequestException(ErrorCode.NOT_CLUB_MEMBER, "모임 구성원만 AI 답변을 조회할 수 있습니다.");
+        }
+
+        AiReplyLookup state = aiReplyJobRepository.findReply(clubId, questionCommentId, memberId)
+                .orElseThrow(() -> new BadRequestException(
+                        ErrorCode.AI_REPLY_JOB_NOT_FOUND, "이 질문에 대한 AI 답변 작업이 없습니다."));
+
+        Status status = state.existingQuestionId() == null ? Status.CANCELLED : state.status();
+        return switch (status) {
+            case PENDING, PROCESSING -> Optional.empty();
+            case FAILED -> throw new BadRequestException(ErrorCode.AI_REPLY_FAILED, "AI 답변을 생성하지 못했습니다.");
+            case CANCELLED -> throw new BadRequestException(ErrorCode.AI_REPLY_CANCELLED, "AI 답변 생성이 취소되었습니다.");
+            case SUCCEEDED -> Optional.of(findPublishedAiReply(state.replyCommentId(), memberId));
+        };
+    }
+
+    private CommentResponseV2 findPublishedAiReply(Long commentId, Long memberId) {
+        return Optional.ofNullable(commentId)
+                .flatMap(commentRepository::findById)
+                .map(comment -> viewAiReply(comment, memberId))
+                .orElseThrow(() -> new BadRequestException(ErrorCode.AI_REPLY_CANCELLED, "AI 답변이 삭제되었습니다."));
+    }
+
+    private CommentResponseV2 viewAiReply(Comment comment, Long requesterId) {
+        commentRepository.findByIdForUpdate(comment.getId())
+                .orElseThrow(() -> new NotFoundException(ErrorCode.COMMENT_NOT_FOUND,
+                        "댓글이 존재하지 않습니다: commentId=" + comment.getId()));
+        comment.ensureBookAvailable();
+
+        markAsViewed(requesterId, List.of(comment.getId()));
+        CommentLikeSummary summary = commentLikeRepository.findSummaryByCommentId(requesterId, comment.getId())
+                .orElse(null);
+        return toResponseV2(comment, requesterId, summary);
+    }
+
+    private CommentResponseV2 toResponseV2(Comment comment, Long memberId, CommentLikeSummary summary) {
+        CommentResponseV2 response = CommentResponseV2.of(comment, memberId, summary == null ? 0 : summary.likeCount(),
+                summary != null && summary.likedByMe());
+        if (response.profileImageUrl() == null) {
+            return response;
+        }
+        return response.withProfileImageUrl(aiProfileImageUrlResolver.resolve(response.profileImageUrl()));
     }
 
     @Transactional
@@ -207,19 +336,30 @@ public class CommentService {
 
     @Transactional(readOnly = true)
     public NewCommentCountResponse countNewComments(Long memberId, Long clubId, Long currentPassageId) {
+        return countNewComments(memberId, clubId, currentPassageId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public NewCommentCountResponse countNewCommentsV2(Long memberId, Long clubId, Long currentPassageId) {
+        return countNewComments(memberId, clubId, currentPassageId, true);
+    }
+
+    private NewCommentCountResponse countNewComments(Long memberId, Long clubId, Long currentPassageId,
+                                                    boolean includeAi) {
         log.atInfo().addKeyValue(OPERATION, "comment.countNewComments")
                 .addKeyValue(CLUB_ID, clubId).addKeyValue(CURRENT_PASSAGE_ID, currentPassageId)
                 .log("새 댓글 수를 조회합니다.");
         ClubMember clubMember = findClubMember(memberId, clubId);
         Passage currentPassage = findPassage(currentPassageId);
         clubMember.ensureCanRead(currentPassage);
-        long count = commentRepository.countNewVisibleCommentsWithinProgress(
-                memberId, clubId, currentPassage.getSequence().value());
-        var response = new NewCommentCountResponse(count);
+        int sequence = currentPassage.getSequence().value();
+        long count = includeAi
+                ? commentRepository.countNewVisibleCommentsWithinProgressWithAi(memberId, clubId, sequence)
+                : commentRepository.countNewVisibleCommentsWithinProgress(memberId, clubId, sequence);
         log.atInfo().addKeyValue(OPERATION, "comment.countNewComments").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId).addKeyValue(CURRENT_PASSAGE_ID, currentPassageId)
                 .addKeyValue("resultCount", count).log("새 댓글 수를 조회했습니다.");
-        return response;
+        return new NewCommentCountResponse(count);
     }
 
     @Transactional(readOnly = true)
@@ -247,44 +387,52 @@ public class CommentService {
 
     @Transactional(readOnly = true)
     public CommentedSentencesResponse findCommentedSentencesV2(
-            Long memberId,
-            Long clubId,
-            Long currentPassageId,
-            CommentedSentenceFilter filter
-    ) {
-        log.atInfo().addKeyValue(OPERATION, "comment.findCommentedSentencesV2")
+            Long memberId, Long clubId, Long currentPassageId, CommentedSentenceFilter filter) {
+        return findCommentedSentences(memberId, clubId, currentPassageId, filter, false);
+    }
+
+    @Transactional(readOnly = true)
+    public CommentedSentencesResponse findCommentedSentencesV3(
+            Long memberId, Long clubId, Long currentPassageId, CommentedSentenceFilter filter) {
+        return findCommentedSentences(memberId, clubId, currentPassageId, filter, true);
+    }
+
+    private CommentedSentencesResponse findCommentedSentences(
+            Long memberId, Long clubId, Long currentPassageId, CommentedSentenceFilter filter, boolean includeAi) {
+        String operation = includeAi ? "comment.findCommentedSentencesV3" : "comment.findCommentedSentencesV2";
+        log.atInfo().addKeyValue(OPERATION, operation)
                 .addKeyValue(CLUB_ID, clubId).addKeyValue(CURRENT_PASSAGE_ID, currentPassageId)
-                .addKeyValue("filter", filter).log("모임 댓글 문장 목록 v2를 조회합니다.");
+                .addKeyValue("filter", filter).log("모임 댓글 문장 목록을 조회합니다.");
 
         ClubMember clubMember = findClubMember(memberId, clubId);
         Passage currentPassage = findPassage(currentPassageId);
-
         clubMember.ensureCanRead(currentPassage);
 
-        CommentedSentences sentences = loadClubCommentedSentences(memberId, clubId);
+        CommentedSentences sentences = loadClubCommentedSentences(memberId, clubId, includeAi);
         CommentedSentences selected = switch (filter) {
             case ALL -> sentences;
             case NEW -> sentences.withUnreadCommentsUpTo(currentPassage);
         };
         CommentedSentencesResponse response = toResponse(selected.sortedByPositionInBook(), currentPassage);
-
-        log.atInfo().addKeyValue(OPERATION, "comment.findCommentedSentencesV2")
-                .addKeyValue(RESULT, SUCCESS).addKeyValue(CLUB_ID, clubId)
-                .addKeyValue(CURRENT_PASSAGE_ID, currentPassageId).addKeyValue("filter", filter)
-                .addKeyValue("resultCount", response.commentedSentences().size())
-                .log("모임 댓글 문장 목록 v2를 조회했습니다.");
+        log.atInfo().addKeyValue(OPERATION, operation).addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(CLUB_ID, clubId).addKeyValue(CURRENT_PASSAGE_ID, currentPassageId)
+                .addKeyValue("filter", filter).addKeyValue("resultCount", response.commentedSentences().size())
+                .log("모임 댓글 문장 목록을 조회했습니다.");
         return response;
     }
 
     private CommentedSentences loadClubCommentedSentences(Long memberId, Long clubId) {
-        List<CommentSentenceRow> commentRows = commentRepository
-                .findAllVisibleSentenceRowsByMemberIdAndClubId(memberId, clubId);
+        return loadClubCommentedSentences(memberId, clubId, false);
+    }
 
+    private CommentedSentences loadClubCommentedSentences(Long memberId, Long clubId, boolean includeAi) {
+        List<CommentSentenceRow> commentRows = includeAi
+                ? commentRepository.findAllVisibleSentenceRowsByMemberIdAndClubIdWithAi(memberId, clubId)
+                : commentRepository.findAllVisibleSentenceRowsByMemberIdAndClubId(memberId, clubId);
         Set<Long> viewedCommentIds = commentRows.isEmpty()
                 ? Set.of()
                 : new HashSet<>(commentViewRepository.findViewedCommentIds(
                         memberId, commentRows.stream().map(CommentSentenceRow::commentId).toList()));
-
         return new CommentedSentences(CommentedSentence.summarize(commentRows, viewedCommentIds));
     }
 
@@ -302,7 +450,7 @@ public class CommentService {
         comment.ensureBookAvailable();
         comment.updateContent(content);
         CommentLikeSummary summary = commentLikeRepository.findSummaryByCommentId(memberId, commentId).orElse(null);
-        var response = CommentResponse.of(comment, memberId, summary == null ? 0 : summary.likeCount(),
+        CommentResponse response = CommentResponse.of(comment, memberId, summary == null ? 0 : summary.likeCount(),
                 summary != null && summary.likedByMe());
         log.atInfo().addKeyValue(OPERATION, "comment.update").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(COMMENT_ID, commentId).log("댓글을 수정했습니다.");
@@ -315,6 +463,9 @@ public class CommentService {
                 .log("댓글을 삭제합니다.");
         Comment comment = findOwnComment(memberId, commentId, "삭제");
         comment.ensureBookAvailable();
+        if (comment.getQuestionTargetAiParticipant() != null) {
+            aiReplyJobs.cancelForQuestion(commentId);
+        }
         commentRepository.delete(comment);
         log.atInfo().addKeyValue(OPERATION, "comment.delete").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(COMMENT_ID, commentId).log("댓글을 삭제했습니다.");

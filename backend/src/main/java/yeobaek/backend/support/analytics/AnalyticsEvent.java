@@ -31,12 +31,18 @@ public record AnalyticsEvent(
     private static final String COMMENT_UPDATE = "backend_comment_update";
     private static final String COMMENT_DELETE = "backend_comment_delete";
     private static final String COMMENT_REPORT = "backend_comment_report";
+    private static final String AI_PERSONAS_VIEW = "backend_ai_personas_view";
+    private static final String AI_PARTICIPANTS_VIEW = "backend_ai_participants_view";
+    private static final String AI_PARTICIPANT_INVITE = "backend_ai_participant_invite";
+    private static final String AI_PARTICIPANT_EXPEL = "backend_ai_participant_expel";
+    private static final String AI_REPLY_VIEW = "backend_ai_reply_view";
 
     private static final String CLUB_ID = "club_id";
     private static final String BOOK_ID = "book_id";
     private static final String PASSAGE_ID = "passage_id";
     private static final String SENTENCE_ID = "sentence_id";
     private static final String COMMENT_ID = "comment_id";
+    private static final String AI_PARTICIPANT_ID = "ai_participant_id";
     private static final String CURRENT_PASSAGE_ID = "current_passage_id";
     private static final String PROGRESS_RATE = "progress_rate";
     private static final String LAST_READ_PASSAGE_SEQUENCE = "last_read_passage_sequence";
@@ -93,6 +99,38 @@ public record AnalyticsEvent(
 
     public static AnalyticsEvent clubLeave(Long clubId) {
         return event(CLUB_LEAVE, Map.of(CLUB_ID, clubId));
+    }
+
+    public static AnalyticsEvent aiPersonasView(Long clubId, int resultCount) {
+        return event(AI_PERSONAS_VIEW, Map.of(CLUB_ID, clubId, "result_count", resultCount));
+    }
+
+    public static AnalyticsEvent aiParticipantsView(Long clubId, int resultCount) {
+        return event(AI_PARTICIPANTS_VIEW, Map.of(CLUB_ID, clubId, "result_count", resultCount));
+    }
+
+    public static AnalyticsEvent aiParticipantInvite(Long clubId, Long personaId, Long participantId) {
+        return event(AI_PARTICIPANT_INVITE, Map.of(
+                CLUB_ID, clubId,
+                "persona_id", personaId,
+                AI_PARTICIPANT_ID, participantId
+        ));
+    }
+
+    public static AnalyticsEvent aiParticipantExpel(Long clubId, Long participantId, boolean deleteComments) {
+        return event(AI_PARTICIPANT_EXPEL, Map.of(
+                CLUB_ID, clubId,
+                AI_PARTICIPANT_ID, participantId,
+                "delete_comments", deleteComments
+        ));
+    }
+
+    public static AnalyticsEvent aiReplyView(Long clubId, Long questionCommentId, Long replyCommentId) {
+        return event(AI_REPLY_VIEW, Map.of(
+                CLUB_ID, clubId,
+                "question_comment_id", questionCommentId,
+                "reply_comment_id", replyCommentId
+        ));
     }
 
     public static AnalyticsEvent clubsView(int clubCount) {
@@ -166,6 +204,11 @@ public record AnalyticsEvent(
         return commentedSentencesView(CLUB_ID, clubId, currentPassageId, commentedSentenceCount, filter, 2);
     }
 
+    public static AnalyticsEvent clubCommentedSentencesViewV3(Long clubId, Long currentPassageId,
+                                                              int commentedSentenceCount, String filter) {
+        return commentedSentencesView(CLUB_ID, clubId, currentPassageId, commentedSentenceCount, filter, 3);
+    }
+
     public static AnalyticsEvent publicRoomCommentedSentencesViewV2(Long publicRoomId, Long currentPassageId,
                                                                     int commentedSentenceCount, String filter) {
         return commentedSentencesView("public_room_id", publicRoomId, currentPassageId, commentedSentenceCount, filter, 2);
@@ -183,8 +226,7 @@ public record AnalyticsEvent(
         ));
     }
 
-    public static AnalyticsEvent commentsViewFromDeprecatedGet(Long clubId, Long sentenceId,
-                                                               int commentCount) {
+    public static AnalyticsEvent commentsViewFromDeprecatedGet(Long clubId, Long sentenceId, int commentCount) {
         return commentsView(clubId, sentenceId, commentCount, DEPRECATED_GET);
     }
 

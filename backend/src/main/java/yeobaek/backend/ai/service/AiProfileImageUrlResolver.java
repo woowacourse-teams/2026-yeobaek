@@ -1,0 +1,21 @@
+package yeobaek.backend.ai.service;
+
+import org.springframework.stereotype.Component;
+import yeobaek.backend.support.storage.S3StorageProperties;
+
+@Component
+public class AiProfileImageUrlResolver {
+
+    private final String publicBaseUrl;
+
+    public AiProfileImageUrlResolver(S3StorageProperties properties) {
+        this.publicBaseUrl = properties.publicBaseUrl().replaceAll("/+$", "");
+    }
+
+    public String resolve(String profileImageKey) {
+        if (profileImageKey == null) {
+            return null;
+        }
+        return publicBaseUrl + "/" + profileImageKey;
+    }
+}
