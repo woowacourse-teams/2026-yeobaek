@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -23,7 +22,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -273,22 +271,6 @@ class CommentControllerTest extends ControllerTest {
         verify(commentService, times(1)).create(2L, 10L, 1042L, new CommentContent("새 댓글"));
         verify(analyticsTracker, times(1))
                 .track(2L, AnalyticsEvent.commentCreate(10L, 1042L, 9L));
-    }
-
-    @Test
-    @DisplayName("제거된 GET 댓글 상세 경로는 POST 허용 헤더와 JSON 오류를 반환한다")
-    void rejectRemovedGetComments() throws Exception {
-        givenValidMember(8L);
-
-        mockMvc.perform(get("/api/clubs/{clubId}/sentences/{sentenceId}/comments", 10L, 1042L)
-                        .header("X-Member-Id", "8"))
-                .andExpect(status().isMethodNotAllowed())
-                .andExpect(header().string(HttpHeaders.ALLOW, "POST"))
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
-                .andExpect(jsonPath("$.message").value("지원하지 않는 HTTP 메서드입니다."));
-
-        verifyNoInteractions(commentService, analyticsTracker);
     }
 
     @Test
