@@ -103,7 +103,14 @@ class CommentFailureRecoveryTest {
     @Test
     fun rejectedInputCanOnlyBeSubmittedAgainAfterEditing() = runTest {
         var posts = 0
+        var reads = 0
+        val pendingRefresh = CompletableDeferred<Unit>()
         val repository = object : CommentRepository by ReaderTestRepositories() {
+            override suspend fun getComments(space: CommentSpace, sentenceId: Long): CommentsModel {
+                reads++
+                if (reads == 2) pendingRefresh.await()
+                return CommentsModel(emptyList())
+            }
             override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
                 posts++
                 throw ApiException(ApiFailureKind.REJECTED, 400, "INVALID_REQUEST")
@@ -112,13 +119,24 @@ class CommentFailureRecoveryTest {
         val controller = commentController(repository, SavedStateHandle())
         controller.open(SentenceUiModel(1, 1, "문장", 0), 1)
         runCurrent()
+        controller.refresh(1)
+        runCurrent()
         controller.updateInput("거절되는 입력")
         controller.submit(CommentPresentation.BOTTOM_SHEET)
         runCurrent()
+        assertEquals(3, reads)
+        val error = controller.uiState?.submission?.error
         assertEquals(
             ApiRecovery.EDIT_INPUT,
             assertIs<CommentSubmissionState.Failed>(controller.uiState?.submission).error.recovery,
         )
+        controller.retryLoad()
+        runCurrent()
+        controller.refresh(1)
+        runCurrent()
+        assertEquals(5, reads)
+        assertEquals(error, controller.uiState?.submission?.error)
+        assertEquals("거절되는 입력", controller.uiState?.input)
         controller.submit(CommentPresentation.BOTTOM_SHEET)
         runCurrent()
         assertEquals(1, posts)

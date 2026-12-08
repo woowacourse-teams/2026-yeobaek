@@ -3,6 +3,7 @@ package com.yeobaek.feature.reader
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.feature.reader.model.CommentUiModel
 
 data class CommentSheetUiState(
@@ -49,7 +50,12 @@ internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiMode
         input = if (creationConfirmed && input.trim() == pending.content) "" else input,
         isLoading = false,
         loadError = null,
-        submission = if (pending != null && !creationConfirmed) pending else CommentSubmissionState.Idle,
+        submission = when {
+            pending != null && !creationConfirmed -> pending
+            submission is CommentSubmissionState.Failed && submission.error.recovery == ApiRecovery.EDIT_INPUT ->
+                submission
+            else -> CommentSubmissionState.Idle
+        },
     )
 }
 
