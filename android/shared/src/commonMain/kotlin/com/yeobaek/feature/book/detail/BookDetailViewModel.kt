@@ -42,7 +42,7 @@ class BookDetailViewModel(
                 throw exception
             } catch (exception: Exception) {
                 val error = exception.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.")
-                state = BookDetailState.Failure(error.message, error.recovery)
+                state = BookDetailState.Failure(error)
             }
         }
     }

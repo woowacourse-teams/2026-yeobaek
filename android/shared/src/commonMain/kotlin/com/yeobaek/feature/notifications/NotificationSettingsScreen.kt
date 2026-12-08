@@ -69,7 +69,7 @@ fun NotificationSettingsScreen(
         }
     }
     LaunchedEffect(uiState.loadError) {
-        if (uiState.preferences != null) uiState.loadError?.let { snackbar.showSnackbar(it) }
+        if (uiState.preferences != null) uiState.loadError?.let { snackbar.showSnackbar(it.message) }
     }
 
     Scaffold(
@@ -105,7 +105,7 @@ fun NotificationSettingsScreen(
                 verticalArrangement = Arrangement.Center,
             ) {
                 ApiErrorContent(
-                    ApiErrorUi(uiState.loadError ?: "알림 설정을 가져오지 못했어요.", uiState.loadRecovery),
+                    uiState.loadError ?: ApiErrorUi("알림 설정을 가져오지 못했어요."),
                     onRetry = onRetry,
                     onBack = onBackClick,
                 )

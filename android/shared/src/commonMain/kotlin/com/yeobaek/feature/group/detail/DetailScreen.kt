@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.EventResult
-import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.shouldCopySnackbar
 import com.yeobaek.core.common.toClipEntry
@@ -191,7 +190,7 @@ fun DetailScreen(
                     is ScreenState.Loading -> CircularProgressIndicator()
 
                     is ScreenState.Error -> ApiErrorContent(
-                        ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),
+                        uiState.screenState.error,
                         onRetry = onRetry,
                         onBack = navigateToHome,
                     )

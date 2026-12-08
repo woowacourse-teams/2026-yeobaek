@@ -80,10 +80,11 @@ class GroupNotificationViewModel(
                     } catch (exception: Exception) {
                         currentCoroutineContext().ensureActive()
                         loadFailureReason = "request_failed"
+                        val error = exception.apiError("모임 알림 설정을 가져오지 못했어요.")
                         state.value = GroupNotificationUiState(
                             isLoading = false,
-                            error = exception.apiError("모임 알림 설정을 가져오지 못했어요.").message,
-                            recovery = exception.apiError().recovery,
+                            error = error.message,
+                            recovery = error.recovery,
                         )
                         trackLoaded(trigger, start.elapsedNow().inWholeMilliseconds)
                     }

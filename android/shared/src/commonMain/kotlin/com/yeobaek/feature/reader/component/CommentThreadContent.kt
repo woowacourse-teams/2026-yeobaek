@@ -56,9 +56,9 @@ fun CommentThreadContent(
         uiState.sentenceId,
         uiState.scrollToLatestPending,
         uiState.isLoading,
-        uiState.loadErrorMessage,
+        uiState.loadError,
     ) {
-        if (!uiState.scrollToLatestPending || uiState.isLoading || uiState.loadErrorMessage != null) {
+        if (!uiState.scrollToLatestPending || uiState.isLoading || uiState.loadError != null) {
             return@LaunchedEffect
         }
         if (uiState.comments.isNotEmpty()) {
@@ -123,7 +123,7 @@ fun rememberCommentThreadFeedback(
 ): SnackbarHostState {
     val coroutineScope = rememberCoroutineScope()
 
-    val contentsVisible = isVisible && !uiState.isLoading && uiState.loadErrorMessage == null
+    val contentsVisible = isVisible && !uiState.isLoading && uiState.loadError == null
     LaunchedEffect(uiState.sentenceId, contentsVisible) {
         if (contentsVisible) {
             withFrameNanos { }
@@ -177,7 +177,7 @@ fun CommentThreadInput(
         value = uiState.input,
         enabled = !uiState.isSubmitting && !uiState.isDeleting,
         submitEnabled =
-            !uiState.isLoading && uiState.loadErrorMessage == null && uiState.submission.canSubmit,
+            !uiState.isLoading && uiState.loadError == null && uiState.submission.canSubmit,
         isEditing = uiState.editingCommentId != null,
         onValueChange = actions.onInputChange,
         onSubmit = {

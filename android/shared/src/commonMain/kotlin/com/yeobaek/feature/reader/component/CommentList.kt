@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.reader.CommentSheetUiState
@@ -38,15 +37,15 @@ fun CommentList(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    if (uiState.loadErrorMessage != null && uiState.comments.isNotEmpty()) {
+    if (uiState.loadError != null && uiState.comments.isNotEmpty()) {
         Column(modifier) {
             CommentListError(
-                uiState.loadErrorMessage,
+                uiState.loadError.message,
                 onRetry,
-                canRetry = uiState.loadRecovery == ApiRecovery.RETRY,
+                canRetry = uiState.loadError.canRetry,
             )
             CommentList(
-                uiState.copy(loadErrorMessage = null), isLikeEnabled, onEdit, onDelete, onReport, onLike, onRetry,
+                uiState.copy(loadError = null), isLikeEnabled, onEdit, onDelete, onReport, onLike, onRetry,
                 modifier = Modifier.weight(1f), listState = listState,
             )
         }
@@ -57,11 +56,11 @@ fun CommentList(
             modifier = modifier,
         )
 
-        uiState.loadErrorMessage != null -> CommentListError(
-            message = uiState.loadErrorMessage,
+        uiState.loadError != null -> CommentListError(
+            message = uiState.loadError.message,
             onRetry = onRetry,
             modifier = modifier,
-            canRetry = uiState.loadRecovery == ApiRecovery.RETRY,
+            canRetry = uiState.loadError.canRetry,
         )
 
         uiState.comments.isEmpty() -> CommentListMessage(

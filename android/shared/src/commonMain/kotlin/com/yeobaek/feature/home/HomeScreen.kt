@@ -46,7 +46,6 @@ import com.yeobaek.core.analytics.KeyboardDismissTrigger
 import com.yeobaek.core.analytics.KeyboardField
 import com.yeobaek.core.analytics.PublicRoomEntryPoint
 import com.yeobaek.core.analytics.PublicRoomListEnd
-import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.TrackBookSearch
 import com.yeobaek.core.common.rememberKeyboardDismissal
@@ -192,9 +191,7 @@ fun HomeScreen(
                     )
                 }
                 val recentError =
-                    uiState.recentError ?: (uiState.currentlyBookState as? CurrentlyBookState.Error)?.let {
-                        ApiErrorUi(it.message, it.recovery)
-                    }
+                    uiState.recentError ?: (uiState.currentlyBookState as? CurrentlyBookState.Error)?.error
                 if (recentError != null) ApiErrorContent(recentError, onRetry = onRetryRecent)
                 GroupTabBar(
                     selectedTab = selectedGroupTab,
@@ -224,7 +221,7 @@ fun HomeScreen(
                     GroupTab.MyGroups -> {
                         if (uiState.screenState is ScreenState.Error) {
                             ApiErrorContent(
-                                ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),
+                                uiState.screenState.error,
                                 onRetry = onRetryGroups,
                             )
                         } else if (uiState.screenState !is ScreenState.Loading) {

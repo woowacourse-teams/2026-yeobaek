@@ -88,7 +88,7 @@ class DetailViewModel(
                     ) {
                         ScreenState.Success
                     } else {
-                        ScreenState.Error(error.message, error.recovery)
+                        ScreenState.Error(error)
                     },
                     refreshError = error.takeIf { keepContent && it.canRetry },
                 )
@@ -115,10 +115,7 @@ class DetailViewModel(
                     screenState = if (error.canRetry) {
                         ScreenState.Success
                     } else {
-                        ScreenState.Error(
-                            error.message,
-                            error.recovery,
-                        )
+                        ScreenState.Error(error)
                     },
                     refreshError = error.takeIf { it.canRetry },
                 )

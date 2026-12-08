@@ -27,7 +27,7 @@ import com.yeobaek.core.analytics.GroupCreateAbandoned
 import com.yeobaek.core.analytics.GroupCreateBookSelected
 import com.yeobaek.core.analytics.GroupCreateInitiated
 import com.yeobaek.core.analytics.GroupCreateSubmitted
-import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
@@ -128,9 +128,7 @@ class CreateViewModel(
                     context = crashContext(CrashOperation.GROUP_BOOKS_FAILED),
                 )
                 form = form.copy(
-                    bookState = e.apiError("책 목록을 불러오지 못했어요. 다시 시도해 주세요.").let {
-                        BookState.Failure(it.message, it.recovery)
-                    },
+                    bookState = BookState.Failure(e.apiError("책 목록을 불러오지 못했어요. 다시 시도해 주세요.")),
                     bookList = emptyList(),
                 )
             }
@@ -176,9 +174,7 @@ class CreateViewModel(
                 throw e
             } catch (e: Exception) {
                 form = form.copy(
-                    searchState = e.apiError("책을 검색하지 못했어요. 다시 시도해 주세요.", inputRequest = true).let {
-                        SearchState.Failure(it.message, it.recovery)
-                    },
+                    searchState = SearchState.Failure(e.apiError("책을 검색하지 못했어요. 다시 시도해 주세요.", inputRequest = true)),
                 )
             }
         }
@@ -267,9 +263,7 @@ class CreateViewModel(
             } catch (e: Exception) {
                 if (uiState.selectedBook?.id == bookId && uiState.step == CreateStep.BookDetail) {
                     form = form.copy(
-                        bookDetailState = e.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.").let {
-                            BookDetailState.Failure(it.message, it.recovery)
-                        },
+                        bookDetailState = BookDetailState.Failure(e.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.")),
                     )
                 }
             }
@@ -436,12 +430,12 @@ sealed class BookState {
     data object Idle : BookState()
     data object Loading : BookState()
     data object Success : BookState()
-    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : BookState()
+    data class Failure(val error: ApiErrorUi) : BookState()
 }
 
 sealed class SearchState {
     data object Idle : SearchState()
     data object Loading : SearchState()
     data object Success : SearchState()
-    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : SearchState()
+    data class Failure(val error: ApiErrorUi) : SearchState()
 }

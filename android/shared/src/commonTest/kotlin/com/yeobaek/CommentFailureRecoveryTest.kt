@@ -70,7 +70,7 @@ class CommentFailureRecoveryTest {
         assertEquals("전송 중인 초안", restored.uiState?.input)
         assertIs<CommentSubmissionState.AwaitingResult>(restored.uiState?.submission)
         assertEquals(ApiRecovery.CHECK_RESULT, restored.uiState?.submission?.error?.recovery)
-        assertNotNull(restored.uiState?.loadErrorMessage)
+        assertNotNull(restored.uiState?.loadError)
         assertEquals(1, posts)
     }
 
@@ -205,7 +205,7 @@ class CommentFailureRecoveryTest {
         controller.retryLoad()
         runCurrent()
         assertIs<CommentSubmissionState.AwaitingResult>(controller.uiState?.submission)
-        assertNotNull(controller.uiState?.loadErrorMessage)
+        assertNotNull(controller.uiState?.loadError)
         failRead = false
         controller.retryLoad()
         controller.retryLoad()
@@ -213,7 +213,7 @@ class CommentFailureRecoveryTest {
         assertEquals(CommentSubmissionState.Idle, controller.uiState?.submission)
         assertEquals("", controller.uiState?.input)
         assertEquals(1, controller.uiState?.comments?.size)
-        assertNull(controller.uiState?.loadErrorMessage)
+        assertNull(controller.uiState?.loadError)
         assertFalse(controller.uiState!!.isLoading)
         assertEquals(1, posts)
     }

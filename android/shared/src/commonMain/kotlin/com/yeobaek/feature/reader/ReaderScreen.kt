@@ -377,7 +377,7 @@ fun ReaderScreen(
                 )
 
                 is ReaderLoadState.Failed -> ReaderLoadError(
-                    error = ApiErrorUi(loadState.message, loadState.recovery),
+                    error = loadState.error,
                     onRetry = actions.onRetryReader,
                     onBack = actions.onBackClick,
                     modifier = Modifier.padding(top = topBarHeight, bottom = bottomBarHeight),

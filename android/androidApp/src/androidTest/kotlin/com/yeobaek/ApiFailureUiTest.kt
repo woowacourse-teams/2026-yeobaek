@@ -13,10 +13,13 @@ import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.group.create.BookState
 import com.yeobaek.feature.group.create.CreateBookSelectionContent
 import com.yeobaek.feature.group.create.SearchState
+import com.yeobaek.feature.notifications.NotificationSettingsScreen
+import com.yeobaek.feature.notifications.NotificationSettingsUiState
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.CommentSubmissionState
@@ -41,8 +44,73 @@ class ApiFailureUiTest {
     private val body = LoadedPassages(listOf(PassageUiModel(1, 1, 1, listOf(SentenceUiModel(1, 1, "재시도해도 유지되는 본문", 0)))))
 
     @Test
+    fun readerAccessFailureOffersBackInsteadOfRetry() {
+        var backs = 0
+        var retries = 0
+        rule.setContent {
+            YeobaekTheme {
+                ReaderScreen(
+                    ReaderUiState(loadState = ReaderLoadState.Failed(ApiErrorUi("본문에 접근할 수 없어요.", ApiRecovery.GO_BACK))),
+                    commentSheet = null,
+                    commentSheetActions = commentActions(),
+                    isCommentLikeEnabled = false,
+                    actions = readerActions(onBack = { backs++ }, onRetry = { retries++ }),
+                )
+            }
+        }
+        rule.onNodeWithText("본문에 접근할 수 없어요.").assertIsDisplayed()
+        rule.onNodeWithText("다시 시도").assertDoesNotExist()
+        rule.onNodeWithText("돌아가기").performClick()
+        assertEquals(1, backs)
+        assertEquals(0, retries)
+    }
+
+    @Test
+    fun bookSearchInputFailureKeepsQueryAndRequiresEditing() {
+        var retries = 0
+        rule.setContent {
+            YeobaekTheme {
+                CreateBookSelectionContent(
+                    emptyList(), "데미안", {}, BookState.Success,
+                    SearchState.Failure(ApiErrorUi("입력한 내용을 확인해 주세요.", ApiRecovery.EDIT_INPUT)),
+                    null, rememberLazyGridState(), {}, {}, onRetry = { retries++ },
+                )
+            }
+        }
+        rule.onNodeWithText("데미안").assertIsDisplayed()
+        rule.onNodeWithText("입력한 내용을 확인해 주세요.").assertIsDisplayed()
+        rule.onNodeWithText("다시 시도").assertDoesNotExist()
+        assertEquals(0, retries)
+    }
+
+    @Test
+    fun notificationAccessFailureOffersBackInsteadOfRetry() {
+        var backs = 0
+        var retries = 0
+        rule.setContent {
+            YeobaekTheme {
+                NotificationSettingsScreen(
+                    uiState = NotificationSettingsUiState(
+                        isLoading = false,
+                        loadError = ApiErrorUi("회원 정보를 확인해 주세요.", ApiRecovery.GO_BACK),
+                    ),
+                    onBackClick = { backs++ },
+                    onRetry = { retries++ },
+                    onToggle = { _, _ -> },
+                    onSaveErrorShown = {},
+                )
+            }
+        }
+        rule.onNodeWithText("회원 정보를 확인해 주세요.").assertIsDisplayed()
+        rule.onNodeWithText("다시 시도").assertDoesNotExist()
+        rule.onNodeWithText("돌아가기").performClick()
+        assertEquals(1, backs)
+        assertEquals(0, retries)
+    }
+
+    @Test
     fun readerInitialFailureRetriesAndDisplaysBody() {
-        val state = mutableStateOf(ReaderUiState(loadState = ReaderLoadState.Failed("인터넷 연결을 확인해 주세요.")))
+        val state = mutableStateOf(ReaderUiState(loadState = ReaderLoadState.Failed(ApiErrorUi("인터넷 연결을 확인해 주세요."))))
         var retries = 0
         rule.setContent {
             YeobaekTheme {
@@ -89,7 +157,7 @@ class ApiFailureUiTest {
         rule.setContent {
             YeobaekTheme {
                 CreateBookSelectionContent(emptyList(), "데미안", {}, BookState.Success,
-                    SearchState.Failure("책 검색에 실패했어요."), null, rememberLazyGridState(), {}, {},
+                    SearchState.Failure(ApiErrorUi("책 검색에 실패했어요.")), null, rememberLazyGridState(), {}, {},
                     onRetry = { retries++ })
             }
         }
@@ -126,8 +194,8 @@ class ApiFailureUiTest {
         onScrollToLatestConsumed = {}, onLike = {}, onLikeErrorConsumed = {},
     )
 
-    private fun readerActions(onPageRetry: () -> Unit = {}, onRetry: () -> Unit = {}) = ReaderActions(
-        onBackClick = {}, onSentenceClick = {}, onTableOfContentsClick = {}, onTableOfContentsDismiss = {},
+    private fun readerActions(onPageRetry: () -> Unit = {}, onBack: () -> Unit = {}, onRetry: () -> Unit = {}) = ReaderActions(
+        onBackClick = onBack, onSentenceClick = {}, onTableOfContentsClick = {}, onTableOfContentsDismiss = {},
         onChapterClick = {}, onTextSettingClick = {}, onTextSettingDismiss = {}, onProgressChange = {},
         onProgressChangeFinished = {}, onLoadPrevious = {}, onLoadNext = {}, onVisiblePassageChange = {},
         onTargetPassageReached = {}, onTargetPassageNotFound = {}, onCommentCollectionsClick = {},

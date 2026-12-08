@@ -6,6 +6,7 @@ import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.NotificationSettingSubmitted
 import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.apiError
 import com.yeobaek.data.model.NotificationPreferences
 import com.yeobaek.data.model.NotificationSetting
@@ -26,8 +27,7 @@ data class NotificationSettingsUiState(
     val preferences: NotificationPreferences? = null,
     val isLoading: Boolean = true,
     val savingSettings: Set<NotificationSetting> = emptySet(),
-    val loadError: String? = null,
-    val loadRecovery: ApiRecovery = ApiRecovery.RETRY,
+    val loadError: ApiErrorUi? = null,
     val saveError: String? = null,
 ) {
     val isSaving: Boolean get() = savingSettings.isNotEmpty()
@@ -60,8 +60,7 @@ class NotificationSettingsViewModel(
                         state.value =
                             NotificationSettingsUiState(
                                 isLoading = false,
-                                loadError = "회원 정보를 확인해 주세요.",
-                                loadRecovery = ApiRecovery.GO_BACK,
+                                loadError = ApiErrorUi("회원 정보를 확인해 주세요.", ApiRecovery.GO_BACK),
                             )
                         return@collectLatest
                     }
@@ -69,7 +68,7 @@ class NotificationSettingsViewModel(
                         delay(INSTALLATION_WAIT_MILLIS)
                         state.value = NotificationSettingsUiState(
                             isLoading = false,
-                            loadError = "기기 등록 정보를 가져오지 못했습니다. 다시 시도해 주세요.",
+                            loadError = ApiErrorUi("기기 등록 정보를 가져오지 못했습니다. 다시 시도해 주세요."),
                         )
                         return@collectLatest
                     }
@@ -84,11 +83,11 @@ class NotificationSettingsViewModel(
                         throw exception
                     } catch (exception: Exception) {
                         if (version != mutationVersion) return@collectLatest
+                        val error = exception.apiError("알림 설정을 가져오지 못했어요.")
                         state.value = NotificationSettingsUiState(
-                            preferences = cached.takeIf { exception.apiError().canRetry },
+                            preferences = cached.takeIf { error.canRetry },
                             isLoading = false,
-                            loadError = exception.apiError("알림 설정을 가져오지 못했어요.").message,
-                            loadRecovery = exception.apiError().recovery,
+                            loadError = error,
                         )
                     }
                 }

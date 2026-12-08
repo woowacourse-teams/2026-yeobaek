@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.analytics.CommentPresentation
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
@@ -173,7 +172,7 @@ fun ReaderCommentPanel(
             else -> selectedStart + selectedGroup.itemCount - 1
         }
         listState.scrollToItem(target)
-        if (!thread.isLoading && thread.loadErrorMessage == null) {
+        if (!thread.isLoading && thread.loadError == null) {
             actions.onScrollToLatestConsumed(thread.sentenceId)
         }
     }
@@ -447,9 +446,9 @@ private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
     val active = group.activeThread
     val isLoading = active?.isLoading ?: (group.preview == null)
     val error = if (active == null) {
-        (group.preview as? ReaderPanelThread.Failed)?.error?.message
+        (group.preview as? ReaderPanelThread.Failed)?.error
     } else {
-        active.loadErrorMessage
+        active.loadError
     }
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -459,14 +458,10 @@ private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
             isLoading -> LoadingContent(Modifier.fillMaxWidth())
 
             error != null -> CommentListError(
-                error,
+                error.message,
                 onRetry,
                 Modifier.fillMaxWidth(),
-                canRetry = if (active == null) {
-                    (group.preview as? ReaderPanelThread.Failed)?.error?.canRetry == true
-                } else {
-                    active.loadRecovery == ApiRecovery.RETRY
-                },
+                canRetry = error.canRetry,
             )
 
             else -> CommentListMessage(stringResource(Res.string.reader_comment_list_empty_message))

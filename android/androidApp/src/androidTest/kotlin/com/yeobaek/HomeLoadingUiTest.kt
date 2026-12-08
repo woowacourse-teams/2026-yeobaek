@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.home.HomeScreen
@@ -73,7 +74,9 @@ class HomeLoadingUiTest {
         capture("public-room-loading")
         rule.runOnIdle {
             state.value = state.value.copy(
-                publicRoomTab = state.value.publicRoomTab.copy(screenState = ScreenState.Error("공개방 조회 실패")),
+                publicRoomTab = state.value.publicRoomTab.copy(
+                    screenState = ScreenState.Error(ApiErrorUi("공개방 조회 실패")),
+                ),
             )
         }
         rule.onAllNodes(progress).assertCountEquals(0)

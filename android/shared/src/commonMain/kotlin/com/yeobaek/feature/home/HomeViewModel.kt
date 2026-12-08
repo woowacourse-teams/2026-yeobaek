@@ -85,10 +85,7 @@ class HomeViewModel(
                     currentlyBookState = if (keepContent && error.canRetry) {
                         CurrentlyBookState.Success
                     } else {
-                        CurrentlyBookState.Error(
-                            error.message,
-                            error.recovery,
-                        )
+                        CurrentlyBookState.Error(error)
                     },
                     recentError = error,
                 )
@@ -145,10 +142,7 @@ class HomeViewModel(
                     screenState = if (keepContent && error.canRetry) {
                         ScreenState.Success
                     } else {
-                        ScreenState.Error(
-                            error.message,
-                            error.recovery,
-                        )
+                        ScreenState.Error(error)
                     },
                     groupsError = error,
                 )
@@ -210,10 +204,7 @@ class HomeViewModel(
                         screenState = if (keepContent && error.canRetry) {
                             ScreenState.Success
                         } else {
-                            ScreenState.Error(
-                                error.message,
-                                error.recovery,
-                            )
+                            ScreenState.Error(error)
                         },
                         refreshError = error,
                     ),

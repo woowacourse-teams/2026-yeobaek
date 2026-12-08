@@ -47,6 +47,3 @@ internal fun CommentSubmissionState.afterInputChanged(): CommentSubmissionState 
     CommentSubmissionState.Idle, is CommentSubmissionState.Submitting, is CommentSubmissionState.AwaitingResult -> this
     is CommentSubmissionState.Failed -> CommentSubmissionState.Idle
 }
-
-internal fun CommentSubmissionState.Submitting.failed(error: ApiErrorUi): CommentSubmissionState =
-    CommentSubmissionState.Failed.from(error, this)

@@ -8,7 +8,6 @@ import com.yeobaek.core.analytics.CommentCollectionCardContext
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.EventResult
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
@@ -143,14 +142,14 @@ class CommentSheetController(
         if (sheet.isLoading ||
             sheet.isSubmitting ||
             sheet.isDeleting ||
-            (sheet.loadErrorMessage != null && sheet.loadRecovery != ApiRecovery.RETRY)
+            sheet.loadError?.canRetry == false
         ) {
             return
         }
 
         uiState = sheet.copy(
             isLoading = true,
-            loadErrorMessage = null,
+            loadError = null,
         )
         loadComments(sheet.sentenceId)
     }
@@ -268,14 +267,14 @@ class CommentSheetController(
                     operation = CrashOperation.COMMENT_SHEET_LOAD_FAILED,
                     sentenceId = sentenceId,
                 )
+                val error = exception.apiError("댓글을 불러오지 못했어요.")
                 updateSheet(
                     sentenceId = sentenceId,
-                    isWaiting = { sheet -> isRefresh || sheet.isLoading || sheet.loadErrorMessage != null },
+                    isWaiting = { sheet -> isRefresh || sheet.isLoading || sheet.loadError != null },
                 ) { sheet ->
                     sheet.copy(
                         isLoading = false,
-                        loadErrorMessage = exception.apiError("댓글을 불러오지 못했어요.").message,
-                        loadRecovery = exception.apiError().recovery,
+                        loadError = error,
                     )
                 }
             }
@@ -284,7 +283,7 @@ class CommentSheetController(
 
     fun markCommentsShown(sentenceId: Long): String? {
         val sheet = uiState?.takeIf { it.sentenceId == sentenceId } ?: return null
-        if (sheet.isLoading || sheet.loadErrorMessage != null) return null
+        if (sheet.isLoading || sheet.loadError != null) return null
         if (savedStateHandle.get<Boolean>(SHEET_COMMENTS_SHOWN_KEY) == true) return null
 
         savedStateHandle[SHEET_COMMENTS_SHOWN_KEY] = true
@@ -301,7 +300,7 @@ class CommentSheetController(
                 // 댓글을 불러오지 못한 시트는 남의 댓글 수를 알 수 없으므로 보내지 않는다.
                 othersCommentCount = sheet.comments
                     .count { comment -> !comment.isMine }
-                    .takeUnless { sheet.isLoading || sheet.loadErrorMessage != null },
+                    .takeUnless { sheet.isLoading || sheet.loadError != null },
                 didSubmit = didSubmitInSheet,
                 sentenceId = sheet.sentenceId,
                 source = sheet.source,
@@ -495,7 +494,7 @@ class CommentSheetController(
         if (
             content.isEmpty() ||
             sheet.isLoading ||
-            sheet.loadErrorMessage != null ||
+            sheet.loadError != null ||
             !sheet.submission.canSubmit ||
             sheet.isDeleting
         ) {
@@ -592,7 +591,7 @@ class CommentSheetController(
                     isWaiting = { currentSheet -> sheetVersion == requestSheetVersion && currentSheet.isSubmitting },
                 ) { currentSheet ->
                     currentSheet.copy(
-                        submission = submission.failed(error),
+                        submission = CommentSubmissionState.Failed.from(error, submission),
                     )
                 }
             } finally {
@@ -788,7 +787,7 @@ class CommentSheetController(
         uiState = updated
         if (
             !updated.isLoading &&
-            updated.loadErrorMessage == null &&
+            updated.loadError == null &&
             (sheet.isLoading || updated.comments != sheet.comments)
         ) {
             onCommentsUpdated(sentenceId, updated.comments)

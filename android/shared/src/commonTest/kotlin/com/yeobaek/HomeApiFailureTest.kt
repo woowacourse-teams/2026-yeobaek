@@ -71,7 +71,7 @@ class HomeApiFailureTest {
             repository.failure = ApiException(ApiFailureKind.REJECTED, 403, "NOT_CLUB_MEMBER")
             detail.initGroupData(2)
             runCurrent()
-            assertEquals(ApiRecovery.GO_BACK, assertIs<ScreenState.Error>(detail.uiState.screenState).recovery)
+            assertEquals(ApiRecovery.GO_BACK, assertIs<ScreenState.Error>(detail.uiState.screenState).error.recovery)
         }
     }
 

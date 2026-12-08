@@ -1,7 +1,6 @@
 package com.yeobaek.feature.reader
 
 import com.yeobaek.core.common.ApiErrorUi
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.core.readersettings.layout
@@ -66,10 +65,7 @@ sealed interface ReaderLoadState {
 
     data object Success : ReaderLoadState
 
-    data class Failed(
-        val message: String,
-        val recovery: ApiRecovery = ApiRecovery.RETRY,
-    ) : ReaderLoadState
+    data class Failed(val error: ApiErrorUi) : ReaderLoadState
 }
 
 sealed interface ReaderMode {
@@ -89,10 +85,7 @@ sealed interface CommentedSentenceMode {
     data object Loading : CommentedSentenceMode
     data object None : CommentedSentenceMode
     data object Exists : CommentedSentenceMode
-    data class Failed(
-        val message: String,
-        val recovery: ApiRecovery = ApiRecovery.RETRY,
-    ) : CommentedSentenceMode
+    data class Failed(val error: ApiErrorUi) : CommentedSentenceMode
 }
 
 sealed interface PassageLoadRequest {

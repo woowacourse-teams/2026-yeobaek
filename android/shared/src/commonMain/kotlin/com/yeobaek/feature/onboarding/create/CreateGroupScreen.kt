@@ -33,7 +33,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.platform.PlatformBackHandler
@@ -126,7 +125,7 @@ fun CreateGroupScreen(
         if (bookError != null) {
             Box(Modifier.padding(innerPadding).fillMaxSize(), contentAlignment = Alignment.Center) {
                 ApiErrorContent(
-                    ApiErrorUi(bookError.message, bookError.recovery),
+                    bookError.error,
                     onRetry = onRetryBook,
                     onBack = selectOtherBook,
                 )

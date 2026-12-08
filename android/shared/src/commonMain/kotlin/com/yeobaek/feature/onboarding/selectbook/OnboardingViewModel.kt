@@ -22,7 +22,7 @@ import com.yeobaek.core.analytics.ReadingOnboardingBookSelected
 import com.yeobaek.core.analytics.ReadingOnboardingOption
 import com.yeobaek.core.analytics.ReadingOnboardingOptionSelected
 import com.yeobaek.core.analytics.ReadingOnboardingPublicRoomJoinSubmitted
-import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
@@ -98,12 +98,9 @@ class OnboardingViewModel(
                         operation = CrashOperation.ONBOARDING_BOOKS_LOAD_FAILED,
                     ),
                 )
-                uiState =
-                    uiState.copy(
-                        initBookState = e.apiError("책 목록을 불러오지 못했어요. 다시 시도해 주세요.").let {
-                            InitBookState.Failure(it.message, it.recovery)
-                        },
-                    )
+                uiState = uiState.copy(
+                    initBookState = InitBookState.Failure(e.apiError("책 목록을 불러오지 못했어요. 다시 시도해 주세요.")),
+                )
             }
         }
     }
@@ -146,9 +143,7 @@ class OnboardingViewModel(
                 throw e
             } catch (e: Exception) {
                 uiState = uiState.copy(
-                    searchState = e.apiError("책을 검색하지 못했어요. 다시 시도해 주세요.", inputRequest = true).let {
-                        SearchState.Failure(it.message, it.recovery)
-                    },
+                    searchState = SearchState.Failure(e.apiError("책을 검색하지 못했어요. 다시 시도해 주세요.", inputRequest = true)),
                 )
             }
         }
@@ -210,9 +205,7 @@ class OnboardingViewModel(
                 currentCoroutineContext().ensureActive()
                 if (uiState.selectedBookUiState.selectedBook?.id == bookId) {
                     uiState = uiState.copy(
-                        bookDetailState = e.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.").let {
-                            BookDetailState.Failure(it.message, it.recovery)
-                        },
+                        bookDetailState = BookDetailState.Failure(e.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.")),
                     )
                 }
             }
@@ -319,7 +312,7 @@ class OnboardingViewModel(
                         ReadingOnboardingPublicRoomJoinSubmitted(bookId, attemptId, EventResult.FAILURE),
                     )
                     uiState = uiState.copy(
-                        publicRoomState = PublicRoomState.Failure("해당 책에 대한 공개방이 없습니다."),
+                        publicRoomState = PublicRoomState.Failure(ApiErrorUi("해당 책에 대한 공개방이 없습니다.")),
                     )
                 }
             } catch (e: CancellationException) {
@@ -332,12 +325,9 @@ class OnboardingViewModel(
                 analyticsTracker.track(
                     ReadingOnboardingPublicRoomJoinSubmitted(bookId, attemptId, EventResult.FAILURE),
                 )
-                uiState =
-                    uiState.copy(
-                        publicRoomState = e.apiError("공개방에 참여하지 못했어요. 다시 시도해 주세요.").let {
-                            PublicRoomState.Failure(it.message, it.recovery)
-                        },
-                    )
+                uiState = uiState.copy(
+                    publicRoomState = PublicRoomState.Failure(e.apiError("공개방에 참여하지 못했어요. 다시 시도해 주세요.")),
+                )
             }
         }
     }
@@ -385,19 +375,19 @@ sealed class InitBookState {
     data object Idle : InitBookState()
     data object Loading : InitBookState()
     data object Success : InitBookState()
-    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : InitBookState()
+    data class Failure(val error: ApiErrorUi) : InitBookState()
 }
 
 sealed class PublicRoomState {
     data object Idle : PublicRoomState()
     data object Loading : PublicRoomState()
     data object Success : PublicRoomState()
-    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : PublicRoomState()
+    data class Failure(val error: ApiErrorUi) : PublicRoomState()
 }
 
 sealed class SearchState {
     data object Idle : SearchState()
     data object Loading : SearchState()
     data object Success : SearchState()
-    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : SearchState()
+    data class Failure(val error: ApiErrorUi) : SearchState()
 }

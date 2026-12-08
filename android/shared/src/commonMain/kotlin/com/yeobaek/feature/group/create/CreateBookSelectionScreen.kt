@@ -165,7 +165,7 @@ private fun BookSelectionContent(
     onRetry: () -> Unit,
 ) {
     if (bookState is BookState.Failure) {
-        ApiErrorContent(ApiErrorUi(bookState.message, bookState.recovery), onRetry = onRetry)
+        ApiErrorContent(bookState.error, onRetry = onRetry)
         return
     }
     if (bookState !is BookState.Success) {
@@ -191,7 +191,7 @@ private fun BookSelectionContent(
         }
 
         is SearchState.Failure -> ApiErrorContent(
-            ApiErrorUi(searchState.message, searchState.recovery),
+            searchState.error,
             modifier = modifier,
             onRetry = onRetry,
         )
@@ -259,7 +259,7 @@ private fun CreateBookSelectionContent(
         }
 
         is BookState.Failure -> BookSelectionStatus(
-            message = bookState.message,
+            message = bookState.error.message,
             modifier = modifier,
             isError = true,
         )
@@ -367,7 +367,7 @@ private fun FailureCreateBookSelectionScreenPreview() {
             books = emptyList(),
             searchTextValue = "",
             updateSearchTextValue = {},
-            bookState = BookState.Failure("책 목록을 가져오는데 실패했습니다."),
+            bookState = BookState.Failure(ApiErrorUi("책 목록을 가져오는데 실패했습니다.")),
             searchState = SearchState.Idle,
             selectedBookId = null,
             gridState = rememberLazyGridState(),

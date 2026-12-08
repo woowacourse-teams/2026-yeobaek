@@ -426,7 +426,7 @@ class ReaderViewModel(
                 } else {
                     exception.apiError("본문을 불러오지 못했어요. 다시 시도해 주세요.")
                 }
-                uiState = uiState.copy(loadState = ReaderLoadState.Failed(error.message, error.recovery))
+                uiState = uiState.copy(loadState = ReaderLoadState.Failed(error))
             }
         }
     }
@@ -949,11 +949,9 @@ class ReaderViewModel(
                 recordFailure(e, CrashOperation.COMMENT_COLLECTION_LOAD_FAILED)
                 if (!keepContent) {
                     collectionLoadFailure = failureReason
+                    val error = e.apiError("댓글을 불러오지 못했어요.")
                     uiState = uiState.copy(
-                        commentedSentenceMode = CommentedSentenceMode.Failed(
-                            message = e.apiError("댓글을 불러오지 못했어요.").message,
-                            recovery = e.apiError().recovery,
-                        ),
+                        commentedSentenceMode = CommentedSentenceMode.Failed(error),
                     )
                 }
             }

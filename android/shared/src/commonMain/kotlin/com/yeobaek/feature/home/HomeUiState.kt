@@ -1,7 +1,6 @@
 package com.yeobaek.feature.home
 
 import com.yeobaek.core.common.ApiErrorUi
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.feature.home.model.CurrentlyReadingBookUiModel
 import com.yeobaek.feature.home.model.GroupUiModel
@@ -28,7 +27,7 @@ sealed class CurrentlyBookState {
     object Idle : CurrentlyBookState()
     object Loading : CurrentlyBookState()
     object Success : CurrentlyBookState()
-    data class Error(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : CurrentlyBookState()
+    data class Error(val error: ApiErrorUi) : CurrentlyBookState()
 }
 
 data class PublicRoomTabUiState(

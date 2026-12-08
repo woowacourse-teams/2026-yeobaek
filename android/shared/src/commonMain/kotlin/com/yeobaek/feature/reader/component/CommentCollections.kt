@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.CommentCollectionAction
 import com.yeobaek.core.analytics.CommentSentenceRevealTrigger
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.CommentedSentenceMode
@@ -128,8 +127,8 @@ fun CommentCollectionContents(
                 }
 
                 is CommentedSentenceMode.Failed -> CommentCollectionMessage(
-                    text = mode.message,
-                    onRetry = onRetry.takeIf { mode.recovery == ApiRecovery.RETRY },
+                    text = mode.error.message,
+                    onRetry = onRetry.takeIf { mode.error.canRetry },
                     modifier = Modifier.padding(innerPadding),
                 )
 

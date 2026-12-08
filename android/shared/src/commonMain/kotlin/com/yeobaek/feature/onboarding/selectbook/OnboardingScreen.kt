@@ -33,7 +33,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.BookListVisitTracker
 import com.yeobaek.core.analytics.BookMetadataSection
-import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackBookList
 import com.yeobaek.core.common.getGridCount
 import com.yeobaek.core.designsystem.component.ApiErrorContent
@@ -86,7 +85,7 @@ fun OnboardingScreen(
 
     LaunchedEffect(uiState.initBookState) {
         val failure = uiState.initBookState as? InitBookState.Failure ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message = failure.message)
+        snackbarHostState.showSnackbar(message = failure.error.message)
     }
 
     LaunchedEffect(uiState.publicRoomState) {
@@ -100,7 +99,7 @@ fun OnboardingScreen(
 
             is PublicRoomState.Failure -> {
                 snackbarHostState.showSnackbar(
-                    message = (uiState.publicRoomState).message,
+                    message = uiState.publicRoomState.error.message,
                 )
             }
 
@@ -172,7 +171,7 @@ fun OnboardingScreen(
                 val searchFailure = uiState.searchState as? SearchState.Failure
                 when {
                     initialFailure != null -> ApiErrorContent(
-                        ApiErrorUi(initialFailure.message, initialFailure.recovery),
+                        initialFailure.error,
                         onRetry = onRetryBooks,
                         onBack = {
                             onClickSkip()
@@ -185,7 +184,7 @@ fun OnboardingScreen(
                     )
 
                     searchFailure != null -> ApiErrorContent(
-                        ApiErrorUi(searchFailure.message, searchFailure.recovery),
+                        searchFailure.error,
                         onRetry = onRetryBooks,
                         onBack = {
                             onClickSkip()

@@ -16,7 +16,7 @@ import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.InvalidReason
 import com.yeobaek.core.analytics.ReadingOnboardingGroupCreateAbandoned
 import com.yeobaek.core.analytics.ReadingOnboardingGroupCreateSubmitted
-import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
@@ -68,12 +68,9 @@ class CreateGroupViewModel(
                     throwable = e,
                     context = createContext(CrashOperation.ONBOARDING_SELECTED_BOOK_LOAD_FAILED),
                 )
-                form =
-                    form.copy(
-                        initSelectBookState = e.apiError("선택한 책을 불러오지 못했어요. 다시 시도해 주세요.").let {
-                            InitSelectBookState.Failure(it.message, it.recovery)
-                        },
-                    )
+                form = form.copy(
+                    initSelectBookState = InitSelectBookState.Failure(e.apiError("선택한 책을 불러오지 못했어요. 다시 시도해 주세요.")),
+                )
             }
         }
     }
@@ -167,5 +164,5 @@ sealed class InitSelectBookState {
     data object Idle : InitSelectBookState()
     data object Loading : InitSelectBookState()
     data object Success : InitSelectBookState()
-    data class Failure(val message: String, val recovery: ApiRecovery = ApiRecovery.RETRY) : InitSelectBookState()
+    data class Failure(val error: ApiErrorUi) : InitSelectBookState()
 }

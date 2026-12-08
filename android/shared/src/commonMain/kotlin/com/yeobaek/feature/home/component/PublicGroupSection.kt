@@ -38,7 +38,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.analytics.PublicRoomEntryPoint
-import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.getGridCount
 import com.yeobaek.core.designsystem.component.ApiErrorContent
@@ -87,7 +86,7 @@ fun PublicGroupSection(
             is ScreenState.Loading -> Unit
 
             is ScreenState.Error -> ApiErrorContent(
-                ApiErrorUi(uiState.screenState.message, uiState.screenState.recovery),
+                uiState.screenState.error,
                 onRetry = onRetry,
             )
 

@@ -2,7 +2,7 @@ package com.yeobaek.feature.reader
 
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
-import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.feature.reader.model.CommentUiModel
 
 data class CommentSheetUiState(
@@ -18,8 +18,7 @@ data class CommentSheetUiState(
     val isLoading: Boolean = false,
     val submission: CommentSubmissionState = CommentSubmissionState.Idle,
     val isDeleting: Boolean = false,
-    val loadErrorMessage: String? = null,
-    val loadRecovery: ApiRecovery = ApiRecovery.RETRY,
+    val loadError: ApiErrorUi? = null,
     val deleteErrorMessage: String? = null,
     val likeErrorMessage: String? = null,
     val reportState: ReportState = ReportState.Idle,
@@ -48,7 +47,7 @@ internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiMode
         comments = comments,
         input = if (savedDraft) "" else input,
         isLoading = false,
-        loadErrorMessage = null,
+        loadError = null,
         submission = CommentSubmissionState.Idle,
     )
 }

@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.BookMetadataSection
-import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.component.YeobaekTopAppBar
 
@@ -46,7 +45,7 @@ fun BookDetailContent(
         ) {
             when (state) {
                 is BookDetailState.Failure -> ApiErrorContent(
-                    ApiErrorUi(state.message, state.recovery),
+                    state.error,
                     onRetry = onRetry,
                     onBack = onBackClick,
                 )
