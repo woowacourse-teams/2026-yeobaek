@@ -52,8 +52,10 @@ internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiMode
         loadError = null,
         submission = when {
             pending != null && !creationConfirmed -> pending
+
             submission is CommentSubmissionState.Failed && submission.error.recovery == ApiRecovery.EDIT_INPUT ->
                 submission
+
             else -> CommentSubmissionState.Idle
         },
     )
