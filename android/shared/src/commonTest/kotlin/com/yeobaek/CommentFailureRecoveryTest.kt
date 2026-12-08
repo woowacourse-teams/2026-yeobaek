@@ -20,8 +20,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -54,7 +54,8 @@ class CommentFailureRecoveryTest {
         assertIs<CommentSubmissionState.Submitting>(original.uiState?.submission)
 
         failRead = true
-        val restored = commentController(repository, SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
+        val restored =
+            commentController(repository, SavedStateHandle(saved.keys().associateWith { saved.get<Any?>(it) }))
         restored.restore(sentence)
         runCurrent()
         restored.submit(CommentPresentation.BOTTOM_SHEET)
@@ -114,7 +115,10 @@ class CommentFailureRecoveryTest {
         controller.updateInput("거절되는 입력")
         controller.submit(CommentPresentation.BOTTOM_SHEET)
         runCurrent()
-        assertEquals(ApiRecovery.EDIT_INPUT, assertIs<CommentSubmissionState.Failed>(controller.uiState?.submission).error.recovery)
+        assertEquals(
+            ApiRecovery.EDIT_INPUT,
+            assertIs<CommentSubmissionState.Failed>(controller.uiState?.submission).error.recovery,
+        )
         controller.submit(CommentPresentation.BOTTOM_SHEET)
         runCurrent()
         assertEquals(1, posts)
@@ -133,8 +137,15 @@ class CommentFailureRecoveryTest {
             val comments = mutableListOf(CommentModel(1, 7, "닉네임", content, "2026-12-01T12:00:00", null, true))
             var posts = 0
             val repository = object : CommentRepository by ReaderTestRepositories() {
-                override suspend fun getComments(space: CommentSpace, sentenceId: Long) = CommentsModel(comments.toList())
-                override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
+                override suspend fun getComments(
+                    space: CommentSpace,
+                    sentenceId: Long,
+                ) = CommentsModel(comments.toList())
+                override suspend fun createComment(
+                    space: CommentSpace,
+                    sentenceId: Long,
+                    content: String,
+                ): CommentModel {
                     posts++
                     if (savedOnServer) {
                         comments += CommentModel(2, 7, "닉네임", content, "2026-12-08T12:00:00", null, true)
@@ -160,8 +171,17 @@ class CommentFailureRecoveryTest {
             }
             runCurrent()
 
-            assertEquals(if (savedOnServer) "" else content, checked.uiState?.input, "saved=$savedOnServer restore=$restore")
-            assertEquals(if (savedOnServer) listOf(1L, 2L) else listOf(1L), checked.uiState?.comments?.map { it.commentId })
+            assertEquals(
+                if (savedOnServer) "" else content,
+                checked.uiState?.input,
+                "saved=$savedOnServer restore=$restore",
+            )
+            assertEquals(
+                if (savedOnServer) listOf(1L, 2L) else listOf(1L),
+                checked.uiState?.comments?.map {
+                    it.commentId
+                },
+            )
             if (savedOnServer) {
                 assertEquals(CommentSubmissionState.Idle, checked.uiState?.submission)
             } else {
