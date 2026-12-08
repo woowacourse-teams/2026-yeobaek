@@ -6,6 +6,8 @@ import com.yeobaek.core.analytics.AnalyticsTracker
 import com.yeobaek.core.analytics.NoOpAnalyticsClient
 import com.yeobaek.core.analytics.ReaderSessionEnd
 import com.yeobaek.core.crashlytics.CrashSink
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.readingprogress.ReadingProgress
@@ -248,10 +250,67 @@ class ReaderViewModelProgressTest {
         }
     }
 
+    @Test
+    fun initialLoadRetryRestoresLocalPositionAndIgnoresRepeatedClicks() = runTest {
+        var attempts = 0
+        withReader(
+            pendingSequence = 17,
+            verifyInitialization = false,
+            configureRepositories = {
+                beforePassages = { _, _ ->
+                    attempts++
+                    if (attempts == 1) throw ApiException(ApiFailureKind.CONNECTION)
+                }
+            },
+        ) { vm, _, _ ->
+            assertIs<ReaderLoadState.Failed>(vm.uiState.loadState)
+            vm.retryReader()
+            vm.retryReader()
+            runCurrent()
+            assertIs<ReaderLoadState.Success>(vm.uiState.loadState)
+            assertEquals(17, vm.uiState.readingSequence)
+            assertEquals(2, attempts)
+        }
+    }
+
+    @Test
+    fun paginationFailureKeepsBodyAndWaitsForExplicitRetry() = runTest {
+        var fail = false
+        var requests = 0
+        withReader(configureRepositories = {
+            passageCount = 300
+            beforePassages = { _, _ ->
+                requests++
+                if (fail) throw ApiException(ApiFailureKind.TIMEOUT)
+            }
+        }) { vm, _, _ ->
+            val body = vm.uiState.passages
+            val position = vm.uiState.readingSequence
+            fail = true
+            vm.loadNextPassages()
+            runCurrent()
+            assertNotNull(vm.uiState.passageError)
+            assertSame(body, vm.uiState.passages)
+            assertEquals(position, vm.uiState.readingSequence)
+            vm.loadNextPassages()
+            runCurrent()
+            assertEquals(2, requests)
+            fail = false
+            vm.retryPassageLoad()
+            vm.retryPassageLoad()
+            runCurrent()
+            assertEquals(3, requests)
+            assertNull(vm.uiState.passageError)
+            assertTrue(vm.uiState.passages.items.size > body.items.size)
+            assertEquals(position, vm.uiState.readingSequence)
+        }
+    }
+
     private suspend fun TestScope.withReader(
         pendingSequence: Int? = null,
         notification: ReaderCommentTarget? = null,
         configureStore: TestProgressStore.() -> Unit = {},
+        configureRepositories: ReaderTestRepositories.() -> Unit = {},
         verifyInitialization: Boolean = true,
         block: suspend (ReaderViewModel, TestProgressStore, RecordingCrashSink) -> Unit,
     ) {
@@ -268,7 +327,7 @@ class ReaderViewModelProgressTest {
                 sender = { CompletableDeferred<Int>().await() },
                 scope = backgroundScope,
             )
-            val repositories = ReaderTestRepositories()
+            val repositories = ReaderTestRepositories().apply(configureRepositories)
             val sink = RecordingCrashSink()
             val vm = ReaderViewModel(
                 savedStateHandle = SavedStateHandle(),

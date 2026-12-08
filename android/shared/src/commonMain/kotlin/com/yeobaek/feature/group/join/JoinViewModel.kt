@@ -14,7 +14,9 @@ import com.yeobaek.core.analytics.GroupJoinInitiated
 import com.yeobaek.core.analytics.GroupJoinSubmitted
 import com.yeobaek.core.analytics.GroupJoinVisit
 import com.yeobaek.core.analytics.InvalidReason
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -57,7 +59,7 @@ class JoinViewModel(
     }
 
     fun joinGroup() {
-        if (uiState.isJoining || uiState.successJoin) return
+        if (uiState.isJoining || uiState.successJoin || uiState.error?.recovery == ApiRecovery.EDIT_INPUT) return
 
         val codeChanged = initialCode?.let { uiState.codeValue != it }
         val code = input.beginJoin()
@@ -96,7 +98,7 @@ class JoinViewModel(
                     context = crashContext(CrashOperation.GROUP_JOIN_FAILED),
                 )
                 analyticsTracker.track(GroupJoinSubmitted(EventResult.FAILURE, visit, codeChanged = codeChanged))
-                input.finishJoin(success = false)
+                input.finishJoin(success = false, error = e.apiError("모임에 참여하지 못했어요. 다시 시도해 주세요.", inputRequest = true))
             } finally {
                 if (!uiState.successJoin) onJoiningChanged(false)
             }

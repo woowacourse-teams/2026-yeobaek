@@ -44,6 +44,7 @@ import com.yeobaek.data.repository.UserRepository
 import com.yeobaek.feature.mypage.MyPageScreen
 import com.yeobaek.feature.mypage.MyPageUiState
 import com.yeobaek.feature.nickname.NicknameChangeScreen
+import com.yeobaek.feature.nickname.NicknameScreen
 import com.yeobaek.feature.nickname.NicknameUpdateState
 import com.yeobaek.feature.nickname.NicknameViewModel
 import java.io.File
@@ -216,10 +217,37 @@ class NicknameChangeUiTest {
         rule.runOnIdle { assertEquals(0, backCount) }
     }
 
-    private fun viewModel(repository: TestUserRepository): NicknameViewModel {
+    @Test
+    fun signupClearedNicknameShowsValidationWithoutSendingRequest() {
+        val repository = TestUserRepository()
+        val vm = viewModel(repository, initialNickname = null)
+        rule.setContent {
+            YeobaekTheme {
+                NicknameScreen("여백", vm.uiState, vm::onNicknameValueChange, vm::setNickname)
+            }
+        }
+        for (blank in listOf("", "   ")) {
+            rule.onNode(hasSetTextAction()).performClick().performTextReplacement("엘리")
+            rule.onNode(hasSetTextAction()).performTextReplacement(blank)
+            rule.onNodeWithText("여백").performClick()
+            rule.onNodeWithText("시작하기").assertIsEnabled().performClick()
+            rule.onNodeWithText("허용하지 않는 닉네임입니다. 다시 입력해주세요.").assertIsDisplayed()
+            rule.runOnIdle {
+                assertEquals(false, vm.uiState.nicknameState)
+                assertEquals(emptyList<String>(), repository.requests)
+            }
+        }
+        rule.onNode(hasSetTextAction()).performClick().performTextReplacement("새닉네임")
+        rule.onNodeWithText("여백").performClick()
+        rule.onNodeWithText("시작하기").performClick()
+        rule.waitUntil(5_000) { vm.uiState.successNicknameSet }
+        assertEquals(listOf("새닉네임"), repository.requests)
+    }
+
+    private fun viewModel(repository: TestUserRepository, initialNickname: String? = "조밀"): NicknameViewModel {
         lateinit var vm: NicknameViewModel
         rule.runOnUiThread {
-            vm = NicknameViewModel(repository, CrashReporter(true), AnalyticsTracker(NoOpAnalyticsClient), "조밀")
+            vm = NicknameViewModel(repository, CrashReporter(true), AnalyticsTracker(NoOpAnalyticsClient), initialNickname)
             store.put("nickname", vm)
         }
         return vm
@@ -280,7 +308,7 @@ class NicknameChangeUiTest {
             return UserModel(id = 7, name = nickname)
         }
 
-        override suspend fun setUserData(nickname: String): UserModel = error("unexpected signup")
+        override suspend fun setUserData(nickname: String): UserModel = updateNickname(nickname)
         override suspend fun getRecentReading(): RecentReadingModel? = null
         override suspend fun getUserId(): Int = 7
         override suspend fun getUsername(): String = "조밀"

@@ -6,6 +6,8 @@ import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.GroupNotificationAction
 import com.yeobaek.core.analytics.GroupNotificationSettingEvent
+import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.apiError
 import com.yeobaek.data.repository.NotificationRepository
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
@@ -26,6 +28,7 @@ data class GroupNotificationUiState(
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val error: String? = null,
+    val recovery: ApiRecovery = ApiRecovery.RETRY,
 )
 
 class GroupNotificationViewModel(
@@ -74,12 +77,14 @@ class GroupNotificationViewModel(
                         trackLoaded(trigger, start.elapsedNow().inWholeMilliseconds, enabled)
                     } catch (exception: CancellationException) {
                         throw exception
-                    } catch (_: Exception) {
+                    } catch (exception: Exception) {
                         currentCoroutineContext().ensureActive()
                         loadFailureReason = "request_failed"
+                        val error = exception.apiError("모임 알림 설정을 가져오지 못했어요.")
                         state.value = GroupNotificationUiState(
                             isLoading = false,
-                            error = "모임 알림 설정을 가져오지 못했어요. 다시 시도해 주세요.",
+                            error = error.message,
+                            recovery = error.recovery,
                         )
                         trackLoaded(trigger, start.elapsedNow().inWholeMilliseconds)
                     }
@@ -99,6 +104,7 @@ class GroupNotificationViewModel(
         if (current.isLoading || current.isSaving) return
         val enabled = current.enabled
         if (enabled == null) {
+            if (current.recovery != ApiRecovery.RETRY) return
             track(
                 GroupNotificationAction.LOAD_RETRIED,
                 loadFailureReason?.let { mapOf("previous_failure_reason" to it) }.orEmpty(),
@@ -127,9 +133,9 @@ class GroupNotificationViewModel(
                 EventResult.SUCCESS
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (_: Exception) {
+            } catch (exception: Exception) {
                 currentCoroutineContext().ensureActive()
-                state.value = current.copy(error = "모임 알림 설정을 저장하지 못했어요. 다시 시도해 주세요.")
+                state.value = current.copy(error = exception.apiError("모임 알림 설정을 저장하지 못했어요.").message)
                 EventResult.FAILURE
             }
             track(

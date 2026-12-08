@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.designsystem.theme.SettingsTokens
 import com.yeobaek.core.designsystem.theme.YeobaekTextStrong
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
@@ -105,10 +106,18 @@ fun DetailTopAppBar(
 private fun GroupNotificationButton(state: GroupNotificationUiState, onClick: () -> Unit) {
     val enabled = state.enabled
     if (enabled == null) {
-        IconButton(onClick = onClick, enabled = !state.isLoading, modifier = Modifier.size(ToolbarButtonSize)) {
+        IconButton(
+            onClick = onClick,
+            enabled = !state.isLoading && state.recovery == ApiRecovery.RETRY,
+            modifier = Modifier.size(ToolbarButtonSize),
+        ) {
             Icon(
                 painter = painterResource(Res.drawable.ic_notification),
-                contentDescription = if (state.isLoading) "모임 알림 설정 불러오는 중" else "모임 알림 설정 다시 불러오기",
+                contentDescription = when {
+                    state.isLoading -> "모임 알림 설정 불러오는 중"
+                    state.recovery == ApiRecovery.RETRY -> "모임 알림 설정 다시 불러오기"
+                    else -> "모임 알림 설정을 사용할 수 없음"
+                },
                 modifier = Modifier.size(SettingsTokens.MenuIconSize).alpha(SettingsTokens.DISABLED_TRACK_ALPHA),
                 tint = Color.Unspecified,
             )

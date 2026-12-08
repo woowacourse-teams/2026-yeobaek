@@ -184,7 +184,7 @@ fun NicknameChangeScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                stringResource(helper),
+                uiState.error?.message ?: stringResource(helper),
                 style = MaterialTheme.typography.bodySmall.copy(lineHeightStyle = NicknameLineHeight),
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

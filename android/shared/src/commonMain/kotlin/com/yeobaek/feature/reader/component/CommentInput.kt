@@ -55,6 +55,7 @@ fun CommentInput(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
     onInputFocused: () -> Unit = {},
+    submitEnabled: Boolean = true,
 ) {
     val focusRequester = remember { FocusRequester() }
     var textFieldValue by remember {
@@ -145,7 +146,7 @@ fun CommentInput(
                 ) {
                     TextButton(
                         onClick = onSubmit,
-                        enabled = enabled && value.isNotBlank(),
+                        enabled = enabled && submitEnabled && value.isNotBlank(),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = MaterialTheme.colorScheme.secondary,
                         ),

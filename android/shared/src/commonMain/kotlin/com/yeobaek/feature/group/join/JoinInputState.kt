@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.invitation.InviteLink
 
 internal class JoinInputState(private val savedState: SavedStateHandle) {
@@ -28,12 +30,17 @@ internal class JoinInputState(private val savedState: SavedStateHandle) {
             value = value.copy(codeState = true)
             return null
         }
-        value = value.copy(isJoining = true, codeState = false)
+        value = value.copy(isJoining = true, codeState = false, error = null)
         return value.codeValue
     }
 
-    fun finishJoin(success: Boolean) {
-        value = value.copy(isJoining = false, successJoin = success, codeState = !success)
+    fun finishJoin(success: Boolean, error: ApiErrorUi? = null) {
+        value = value.copy(
+            isJoining = false,
+            successJoin = success,
+            error = error,
+            codeState = !success && (error == null || error.recovery == ApiRecovery.EDIT_INPUT),
+        )
     }
 
     fun cancelJoin() {
@@ -42,7 +49,7 @@ internal class JoinInputState(private val savedState: SavedStateHandle) {
 
     private fun updateCode(code: String) {
         savedState[CODE] = code
-        value = value.copy(codeValue = code, codeState = false, successJoin = false)
+        value = value.copy(codeValue = code, codeState = false, successJoin = false, error = null)
     }
 
     private companion object {

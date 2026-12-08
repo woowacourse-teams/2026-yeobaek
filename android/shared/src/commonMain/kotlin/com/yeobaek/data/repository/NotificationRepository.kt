@@ -1,5 +1,7 @@
 package com.yeobaek.data.repository
 
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.httpApiFailure
 import com.yeobaek.data.model.NotificationPreferences
 import com.yeobaek.data.model.NotificationSetting
 
@@ -12,10 +14,10 @@ interface NotificationRepository {
 }
 
 class NotificationRegistrationException(
-    val statusCode: Int,
-) : IllegalStateException("알림 기기 등록 실패: HTTP $statusCode")
+    override val statusCode: Int,
+) : ApiException(httpApiFailure(statusCode, "").kind, statusCode)
 
 class NotificationPreferencesException(
-    val statusCode: Int,
-    val code: String?,
-) : IllegalStateException("알림 설정 요청 실패: HTTP $statusCode")
+    override val statusCode: Int,
+    override val code: String?,
+) : ApiException(httpApiFailure(statusCode, "").kind, statusCode, code)

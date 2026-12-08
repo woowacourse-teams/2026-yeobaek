@@ -43,7 +43,10 @@ import com.yeobaek.core.analytics.TableOfContentsOpened
 import com.yeobaek.core.analytics.TextSettingClosed
 import com.yeobaek.core.analytics.TextSettingOpened
 import com.yeobaek.core.analytics.analyticsProperties
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -249,6 +252,7 @@ class ReaderViewModel(
         isPanelLikePending = panelComments::isLikePending,
     )
 
+    private var readerLoadJob: Job? = null
     private var pagingJob: Job? = null
     private var moveToPassageJob: Job? = null
     private var isSavingForBack = false
@@ -275,10 +279,15 @@ class ReaderViewModel(
         loadReader()
     }
 
+    fun retryReader() {
+        if (uiState.loadState is ReaderLoadState.Failed) loadReader()
+    }
+
     private fun loadReader() {
+        if (readerLoadJob?.isActive == true) return
+        uiState = uiState.copy(loadState = ReaderLoadState.Loading)
         track(CrashOperation.READER_LOAD_STARTED, CrashLogLevel.DEBUG)
-        viewModelScope.launch {
-            uiState = uiState.copy(loadState = ReaderLoadState.Loading)
+        readerLoadJob = viewModelScope.launch {
             val initialCommentTarget = commentTarget.takeUnless {
                 savedStateHandle.get<Boolean>(NOTIFICATION_OPENED_KEY) == true
             }
@@ -412,15 +421,12 @@ class ReaderViewModel(
                 trackInitialPosition(EventResult.FAILURE, initialSequence = null)
                 recordFailure(exception, CrashOperation.READER_LOAD_FAILED)
                 readerTelemetry.rendering.failed("data_load_failed")
-                uiState = uiState.copy(
-                    loadState = ReaderLoadState.Failed(
-                        message = if (initialCommentTarget != null) {
-                            "알림의 본문 또는 문장을 열 수 없습니다.\n대상이 삭제되었거나 접근할 수 없는 상태일 수 있어요."
-                        } else {
-                            "본문을 불러오지 못했습니다."
-                        },
-                    ),
-                )
+                val error = if (initialCommentTarget != null && exception is IllegalArgumentException) {
+                    ApiErrorUi("알림의 본문 또는 문장을 열 수 없어요. 대상이 삭제되었을 수 있어요.", ApiRecovery.GO_BACK)
+                } else {
+                    exception.apiError("본문을 불러오지 못했어요. 다시 시도해 주세요.")
+                }
+                uiState = uiState.copy(loadState = ReaderLoadState.Failed(error))
             }
         }
     }
@@ -452,6 +458,7 @@ class ReaderViewModel(
         val firstSequence = uiState.passages.firstSequence ?: return
 
         if (
+            uiState.passageError != null ||
             uiState.isLoadingMorePassages ||
             uiState.mode != ReaderMode.Idle
         ) {
@@ -479,7 +486,13 @@ class ReaderViewModel(
                 throw exception
             } catch (exception: Exception) {
                 recordFailure(exception, CrashOperation.READER_PREVIOUS_PAGE_FAILED, passageSequence = window.first)
-                uiState = uiState.copy(isLoadingMorePassages = false)
+                uiState = uiState.copy(
+                    isLoadingMorePassages = false,
+                    passageError = PassageLoadError(
+                        PassageLoadRequest.Previous,
+                        exception.apiError("이전 문단을 불러오지 못했어요."),
+                    ),
+                )
             }
         }
     }
@@ -488,6 +501,7 @@ class ReaderViewModel(
         val lastSequence = uiState.passages.lastSequence ?: return
 
         if (
+            uiState.passageError != null ||
             uiState.isLoadingMorePassages ||
             uiState.mode != ReaderMode.Idle
         ) {
@@ -516,8 +530,22 @@ class ReaderViewModel(
                 throw exception
             } catch (exception: Exception) {
                 recordFailure(exception, CrashOperation.READER_NEXT_PAGE_FAILED, passageSequence = window.first)
-                uiState = uiState.copy(isLoadingMorePassages = false)
+                uiState = uiState.copy(
+                    isLoadingMorePassages = false,
+                    passageError = PassageLoadError(PassageLoadRequest.Next, exception.apiError("다음 문단을 불러오지 못했어요.")),
+                )
             }
+        }
+    }
+
+    fun retryPassageLoad() {
+        val failure = uiState.passageError ?: return
+        if (!failure.error.canRetry) return
+        uiState = uiState.copy(passageError = null)
+        when (val request = failure.request) {
+            PassageLoadRequest.Previous -> loadPreviousPassages()
+            PassageLoadRequest.Next -> loadNextPassages()
+            is PassageLoadRequest.Seek -> moveToPassage(request.sequence, request.isReturn)
         }
     }
 
@@ -792,6 +820,10 @@ class ReaderViewModel(
                 readerTelemetry.navigation.failed()
                 recordFailure(exception, CrashOperation.READER_SEEK_FAILED, passageSequence = targetSequence)
                 uiState = uiState.copy(
+                    passageError = PassageLoadError(
+                        PassageLoadRequest.Seek(targetSequence, isReturn),
+                        exception.apiError("이동할 문단을 불러오지 못했어요."),
+                    ),
                     mode = ReaderMode.Idle,
                     returnPassageSequence = returnAnchorAfterFailedMove(targetSequence),
                 )
@@ -917,10 +949,9 @@ class ReaderViewModel(
                 recordFailure(e, CrashOperation.COMMENT_COLLECTION_LOAD_FAILED)
                 if (!keepContent) {
                     collectionLoadFailure = failureReason
+                    val error = e.apiError("댓글을 불러오지 못했어요.")
                     uiState = uiState.copy(
-                        commentedSentenceMode = CommentedSentenceMode.Failed(
-                            message = "댓글을 불러오지 못했습니다.",
-                        ),
+                        commentedSentenceMode = CommentedSentenceMode.Failed(error),
                     )
                 }
             }
@@ -1473,7 +1504,7 @@ class ReaderViewModel(
     private fun cancelPaginationLoads() {
         pagingJob?.cancel()
         pagingJob = null
-        uiState = uiState.copy(isLoadingMorePassages = false)
+        uiState = uiState.copy(isLoadingMorePassages = false, passageError = null)
     }
 
     private fun chapterSequenceFor(passageSequence: Int?): Int? = passageSequence?.let { sequence ->
