@@ -102,14 +102,20 @@ class NicknameViewModelTest {
 
     @Test
     fun blankNicknameDoesNotSendRequest() = runTest {
-        withViewModel { vm, repository ->
-            vm.onNicknameValueChange("   ")
-            vm.updateNickname()
-            runCurrent()
+        for (initialNickname in listOf(null, "기존닉네임")) {
+            withViewModel(initialNickname) { vm, repository ->
+                vm.onNicknameValueChange("새닉네임")
+                for (blank in listOf("", "   ")) {
+                    vm.onNicknameValueChange(blank)
+                    assertEquals(initialNickname == null, vm.uiState.isEnabled)
+                    if (initialNickname == null) vm.setNickname() else vm.updateNickname()
+                    runCurrent()
 
-            assertTrue(repository.requests.isEmpty())
-            assertFalse(vm.uiState.nicknameState)
-            assertIs<NicknameUpdateState.Idle>(vm.uiState.nicknameUpdateState)
+                    assertTrue(repository.requests.isEmpty())
+                    assertFalse(vm.uiState.nicknameState)
+                    assertIs<NicknameUpdateState.Idle>(vm.uiState.nicknameUpdateState)
+                }
+            }
         }
     }
 
@@ -187,6 +193,9 @@ class NicknameViewModelTest {
             vm.onNicknameValueChange("새닉네임")
             vm.setNickname()
             vm.setNickname()
+            vm.onNicknameValueChange("")
+            assertEquals("새닉네임", vm.uiState.nicknameValue)
+            assertFalse(vm.uiState.isEnabled)
             runCurrent()
             assertEquals(listOf("새닉네임"), repository.requests)
             assertTrue(vm.uiState.nicknameState)

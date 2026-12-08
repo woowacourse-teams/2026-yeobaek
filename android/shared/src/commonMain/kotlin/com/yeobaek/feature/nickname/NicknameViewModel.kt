@@ -53,7 +53,8 @@ class NicknameViewModel(
             nicknameState = inputValue.length <= MAX_NICKNAME_LENGTH,
             error = null,
             isEnabled =
-                inputValue.isNotBlank() && inputValue.length <= MAX_NICKNAME_LENGTH && inputValue != initialNickname,
+                inputValue.length <= MAX_NICKNAME_LENGTH &&
+                    (initialNickname == null || (inputValue.isNotBlank() && inputValue != initialNickname)),
             nicknameUpdateState = NicknameUpdateState.Idle,
         )
     }
