@@ -3,23 +3,17 @@ package com.yeobaek
 import androidx.lifecycle.SavedStateHandle
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.common.ApiRecovery
-import com.yeobaek.core.common.TrackedScreen
-import com.yeobaek.core.crashlytics.CrashContext
-import com.yeobaek.core.crashlytics.CrashSink
 import com.yeobaek.core.network.ApiException
 import com.yeobaek.core.network.ApiFailureKind
-import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.CommentsModel
 import com.yeobaek.data.repository.CommentRepository
-import com.yeobaek.feature.reader.CommentSheetAnalytics
-import com.yeobaek.feature.reader.CommentSheetController
 import com.yeobaek.feature.reader.CommentSubmissionState
-import com.yeobaek.feature.reader.ReadingSessionTracker
 import com.yeobaek.feature.reader.error
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import com.yeobaek.reader.ReaderTestRepositories
+import com.yeobaek.reader.commentController
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,7 +22,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -169,7 +162,13 @@ class CommentFailureRecoveryTest {
 
             assertEquals(if (savedOnServer) "" else content, checked.uiState?.input, "saved=$savedOnServer restore=$restore")
             assertEquals(if (savedOnServer) listOf(1L, 2L) else listOf(1L), checked.uiState?.comments?.map { it.commentId })
-            assertEquals(CommentSubmissionState.Idle, checked.uiState?.submission)
+            if (savedOnServer) {
+                assertEquals(CommentSubmissionState.Idle, checked.uiState?.submission)
+            } else {
+                assertIs<CommentSubmissionState.AwaitingResult>(checked.uiState?.submission)
+            }
+            checked.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
             assertEquals(1, posts)
         }
     }
@@ -217,22 +216,4 @@ class CommentFailureRecoveryTest {
         assertFalse(controller.uiState!!.isLoading)
         assertEquals(1, posts)
     }
-
-    private fun TestScope.commentController(repository: CommentRepository, saved: SavedStateHandle) =
-        CommentSheetController(
-            saved, CommentSpace.Group(2), repository,
-            CrashReporter(
-                false,
-                object : CrashSink {
-                    override fun log(message: String) = Unit
-                    override fun setCustomKeys(values: Map<String, Any>) = Unit
-                    override fun recordException(throwable: Throwable) = Unit
-                },
-            ),
-            backgroundScope,
-            { operation, _, _ -> CrashContext(TrackedScreen.READER, operation) },
-            { _, _ -> }, {}, { _, _ -> }, { _, _ -> },
-            CommentSheetAnalytics({}, ReadingSessionTracker({}), { 11L }, { 1 }, { false }),
-            { true }, { false },
-        )
 }

@@ -40,15 +40,15 @@ sealed class ReportState {
 
 internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiModel>): CommentSheetUiState {
     val pending = submission as? CommentSubmissionState.AwaitingResult
-    val savedDraft = pending != null && input.trim() == pending.content && comments.any {
+    val creationConfirmed = pending != null && comments.any {
         it.isMine && it.content == pending.content && it.commentId !in pending.previousCommentIds
     }
     return copy(
         comments = comments,
-        input = if (savedDraft) "" else input,
+        input = if (creationConfirmed && input.trim() == pending.content) "" else input,
         isLoading = false,
         loadError = null,
-        submission = CommentSubmissionState.Idle,
+        submission = if (pending != null && !creationConfirmed) pending else CommentSubmissionState.Idle,
     )
 }
 
