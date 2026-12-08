@@ -503,7 +503,13 @@ class CommentSheetController(
         val editingCommentId = sheet.editingCommentId
         val requestSheetVersion = sheetVersion
         val readingSessionId = analytics.activeReadingSessionId
-        val submission = CommentSubmissionState.Submitting(content, sheet.comments.map { it.commentId }, editingCommentId)
+        val submission = CommentSubmissionState.Submitting(
+            content,
+            sheet.comments.map {
+                it.commentId
+            },
+            editingCommentId,
+        )
 
         prepareMutation()
 

@@ -40,9 +40,10 @@ sealed class ReportState {
 
 internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiModel>): CommentSheetUiState {
     val pending = submission as? CommentSubmissionState.AwaitingResult
-    val creationConfirmed = pending != null && comments.any {
-        it.isMine && it.content == pending.content && it.commentId !in pending.previousCommentIds
-    }
+    val creationConfirmed = pending != null &&
+        comments.any {
+            it.isMine && it.content == pending.content && it.commentId !in pending.previousCommentIds
+        }
     return copy(
         comments = comments,
         input = if (creationConfirmed && input.trim() == pending.content) "" else input,

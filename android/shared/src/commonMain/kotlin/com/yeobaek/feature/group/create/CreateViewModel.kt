@@ -57,7 +57,9 @@ class CreateViewModel(
     private val analyticsTracker: AnalyticsTracker,
 ) : ViewModel() {
     private val creation = GroupCreationController(
-        groupRepository, GroupCreationSavedState(savedStateHandle), viewModelScope,
+        groupRepository,
+        GroupCreationSavedState(savedStateHandle),
+        viewModelScope,
     )
     private var form by mutableStateOf(
         CreateUiState(groupNameValue = savedStateHandle.get<String>(GROUP_NAME_KEY).orEmpty().take(20)),

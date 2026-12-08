@@ -16,7 +16,9 @@ internal fun GroupCreationButton(
 ) {
     when ((state as? CreateState.Failure)?.error?.recovery) {
         ApiRecovery.CHECK_RESULT -> YeobaekButton(text = "목록에서 확인", onClick = onCheckResult, modifier = modifier)
+
         ApiRecovery.GO_BACK -> YeobaekButton(text = "돌아가기", onClick = onBack, modifier = modifier)
+
         else -> YeobaekButton(
             text = "모임 만들기",
             onClick = onSubmit,

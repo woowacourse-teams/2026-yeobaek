@@ -10,11 +10,13 @@ internal class CommentSubmissionSavedState(private val savedState: SavedStateHan
     fun save(submission: CommentSubmissionState) {
         val pending = when (submission) {
             CommentSubmissionState.Idle, is CommentSubmissionState.Failed -> null
+
             is CommentSubmissionState.Submitting -> if (submission.editedCommentId == null) {
                 CommentSubmissionState.AwaitingResult(submission.content, submission.previousCommentIds)
             } else {
                 null
             }
+
             is CommentSubmissionState.AwaitingResult -> submission
         }
         savedState[CONTENT_KEY] = pending?.content

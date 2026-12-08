@@ -42,7 +42,9 @@ class CreateGroupViewModel(
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val creation = GroupCreationController(
-        groupRepository, GroupCreationSavedState(savedStateHandle), viewModelScope,
+        groupRepository,
+        GroupCreationSavedState(savedStateHandle),
+        viewModelScope,
     )
     private var form by mutableStateOf(
         CreateGroupUiState(groupName = savedStateHandle.get<String>(GROUP_NAME_KEY).orEmpty()),
@@ -114,7 +116,9 @@ class CreateGroupViewModel(
             }
             analyticsTracker.track(
                 ReadingOnboardingGroupCreateSubmitted(
-                    bookId, attemptId, if (failure == null) EventResult.SUCCESS else EventResult.FAILURE,
+                    bookId,
+                    attemptId,
+                    if (failure == null) EventResult.SUCCESS else EventResult.FAILURE,
                 ),
             )
         }

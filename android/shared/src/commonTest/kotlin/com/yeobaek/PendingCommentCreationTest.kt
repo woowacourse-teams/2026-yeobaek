@@ -60,7 +60,8 @@ class PendingCommentCreationTest {
         assertIs<CommentSubmissionState.AwaitingResult>(restored.uiState?.submission)
 
         val restoredAgain = commentController(
-            repository, SavedStateHandle(restoredState.keys().associateWith { restoredState.get<Any?>(it) }),
+            repository,
+            SavedStateHandle(restoredState.keys().associateWith { restoredState.get<Any?>(it) }),
         )
         restoredAgain.restore(sentence)
         runCurrent()

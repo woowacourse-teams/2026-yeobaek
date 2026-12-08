@@ -46,7 +46,11 @@ class GroupCreationRestorationTest {
             override suspend fun getBooks(keyword: String) = listOf(BookModel(id = 11, title = "데미안"))
         }
         fun newModel(state: SavedStateHandle) = CreateViewModel(
-            state, groups, books, CrashReporter(true, QuietSink), AnalyticsTracker(NoOpAnalyticsClient),
+            state,
+            groups,
+            books,
+            CrashReporter(true, QuietSink),
+            AnalyticsTracker(NoOpAnalyticsClient),
         )
         try {
             val original = newModel(saved)

@@ -5,8 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.NotificationSettingSubmitted
-import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.apiError
 import com.yeobaek.data.model.NotificationPreferences
 import com.yeobaek.data.model.NotificationSetting

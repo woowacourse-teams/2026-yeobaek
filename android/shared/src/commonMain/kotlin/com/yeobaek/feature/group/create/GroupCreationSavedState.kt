@@ -7,6 +7,7 @@ import com.yeobaek.core.common.creationResultUncertainError
 internal class GroupCreationSavedState(private val savedState: SavedStateHandle) {
     fun restore(): CreateState = when {
         savedState.get<String>(PHASE) == COMPLETED -> CreateState.Success
+
         savedState.get<String>(PHASE) == CHECK_RESULT || savedState.get<String>(LEGACY_MESSAGE) != null ->
             CreateState.Failure(creationResultUncertainError())
 
