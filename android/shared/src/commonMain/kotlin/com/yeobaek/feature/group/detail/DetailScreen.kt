@@ -63,6 +63,7 @@ fun DetailScreen(
     onNotificationClick: () -> Unit = {},
     onNotificationErrorShown: () -> Unit = {},
     onRetry: () -> Unit = {},
+    onRefreshErrorShown: () -> Unit = {},
 ) {
     val shareSheet = rememberInviteShareSheet()
     val clipboard = LocalClipboard.current
@@ -74,8 +75,11 @@ fun DetailScreen(
 
     LaunchedEffect(uiState.refreshError) {
         uiState.refreshError?.let { error ->
-            val result = snackbarHostState.showSnackbar(error.message, actionLabel = "다시 시도")
-            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) onRetry()
+            coroutineScope.launch {
+                val result = snackbarHostState.showSnackbar(error.message, actionLabel = "다시 시도")
+                if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) onRetry()
+            }
+            onRefreshErrorShown()
         }
     }
 

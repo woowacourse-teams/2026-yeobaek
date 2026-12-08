@@ -123,6 +123,10 @@ class DetailViewModel(
         }
     }
 
+    fun dismissRefreshError() {
+        uiState = uiState.copy(refreshError = null)
+    }
+
     private fun GroupDetailModel.toGroupUiModel(groupId: Long): GroupUiModel = GroupUiModel(
         id = groupId,
         name = name,
