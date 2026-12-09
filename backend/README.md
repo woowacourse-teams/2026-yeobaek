@@ -246,7 +246,6 @@ unset POSTHOG_ENABLED POSTHOG_API_KEY POSTHOG_HOST
 | `backend_club_view` | `GET /api/clubs/{clubId}` | `club_id`, `book_id`, `member_count`, `has_progress`, `progress_rate`(진도가 있을 때), `book_status` |
 | `backend_passages_view` | `GET /api/clubs/{clubId}/passages` | `club_id`, `from`, `to`, `passage_count` |
 | `backend_progress_update` | `PUT /api/clubs/{clubId}/progress` | `club_id`, `passage_id`, `last_read_passage_sequence`, `progress_rate` |
-| `backend_last_reading_view` | `GET /api/members/me/last-reading` | `has_last_reading`, 기록이 있을 때 `club_id`, `book_id`, `last_read_passage_sequence`, `progress_rate` |
 | `backend_new_comment_count_view` | `GET /api/clubs/{clubId}/comments/new-count` | `club_id`, `current_passage_id`, `new_comment_count` |
 | `backend_commented_sentences_view` | `GET /api/clubs/{clubId}/commented-sentences`, `GET /api/v2/clubs/{clubId}/commented-sentences` | `club_id`, `current_passage_id`, `commented_sentence_count` |
 | `backend_comments_view` | 댓글 상세 조회 POST | `club_id`, `sentence_id`, `comment_count`, `api_variant` (`explicit_post`) |

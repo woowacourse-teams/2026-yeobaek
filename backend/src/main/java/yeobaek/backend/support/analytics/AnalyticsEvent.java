@@ -23,7 +23,6 @@ public record AnalyticsEvent(
     private static final String CLUB_VIEW = "backend_club_view";
     private static final String PASSAGES_VIEW = "backend_passages_view";
     private static final String PROGRESS_UPDATE = "backend_progress_update";
-    private static final String LAST_READING_VIEW = "backend_last_reading_view";
     private static final String NEW_COMMENT_COUNT_VIEW = "backend_new_comment_count_view";
     private static final String COMMENTED_SENTENCES_VIEW = "backend_commented_sentences_view";
     private static final String COMMENTS_VIEW = "backend_comments_view";
@@ -126,21 +125,6 @@ public record AnalyticsEvent(
         return event(PROGRESS_UPDATE, Map.of(
                 CLUB_ID, clubId,
                 PASSAGE_ID, passageId,
-                LAST_READ_PASSAGE_SEQUENCE, lastReadPassageSequence,
-                PROGRESS_RATE, progressRate
-        ));
-    }
-
-    public static AnalyticsEvent lastReadingView() {
-        return event(LAST_READING_VIEW, Map.of("has_last_reading", false));
-    }
-
-    public static AnalyticsEvent lastReadingView(Long clubId, Long bookId,
-                                                 int lastReadPassageSequence, int progressRate) {
-        return event(LAST_READING_VIEW, Map.of(
-                "has_last_reading", true,
-                CLUB_ID, clubId,
-                BOOK_ID, bookId,
                 LAST_READ_PASSAGE_SEQUENCE, lastReadPassageSequence,
                 PROGRESS_RATE, progressRate
         ));
