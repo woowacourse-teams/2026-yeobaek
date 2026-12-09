@@ -6,6 +6,7 @@ import android.shared.generated.resources.ic_guide
 import android.shared.generated.resources.ic_notification
 import android.shared.generated.resources.ic_user_delete
 import android.shared.generated.resources.mypage_back
+import android.shared.generated.resources.mypage_support_open_failed
 import android.shared.generated.resources.nickname_change_profile_button
 import android.shared.generated.resources.nickname_change_success
 import androidx.compose.foundation.BorderStroke
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,11 +57,18 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.common.ExternalLinkOpener
+import com.yeobaek.core.common.rememberExternalLinkOpener
+import com.yeobaek.core.config.SupportConfig
 import com.yeobaek.core.designsystem.theme.SettingsTokens
 import com.yeobaek.core.designsystem.theme.YeobaekTextStrong
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.mypage.component.MyPageDeleteDialog
 import com.yeobaek.feature.mypage.component.MyPageFeatureCard
+import com.yeobaek.feature.mypage.component.MyPageSupportCard
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -76,10 +86,15 @@ fun MyPageScreen(
     navigateToNicknameChange: () -> Unit = {},
     nicknameChanged: Boolean = false,
     onNicknameChangeMessageShown: () -> Unit = {},
+    linkOpener: ExternalLinkOpener = rememberExternalLinkOpener(),
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var openingSupport by remember { mutableStateOf(false) }
+    var supportRequestJob by remember { mutableStateOf<Job?>(null) }
+    val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val nicknameChangedMessage = stringResource(Res.string.nickname_change_success)
+    val supportOpenFailedMessage = stringResource(Res.string.mypage_support_open_failed)
 
     LaunchedEffect(nicknameChanged) {
         if (nicknameChanged) {
@@ -211,6 +226,39 @@ fun MyPageScreen(
                 },
             )
             Spacer(modifier = Modifier.height(SettingsTokens.CardPadding))
+            MyPageSupportCard(
+                enabled = !openingSupport,
+                onClick = {
+                    if (!openingSupport) {
+                        supportRequestJob?.cancel()
+                        openingSupport = true
+                        supportRequestJob = coroutineScope.launch {
+                            val opened = try {
+                                linkOpener.open(SupportConfig.CHAT_URL)
+                            } catch (exception: CancellationException) {
+                                throw exception
+                            } catch (_: Exception) {
+                                false
+                            } finally {
+                                openingSupport = false
+                            }
+                            if (!opened) {
+                                snackbarHostState.showSnackbar(
+                                    message = supportOpenFailedMessage,
+                                    duration = SnackbarDuration.Short,
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(
+                    horizontal = SettingsTokens.ContentPadding,
+                    vertical = SettingsTokens.SectionSpacing,
+                ),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
             MyPageFeatureCard(
                 text = "회원 탈퇴",
                 contentColor = MaterialTheme.colorScheme.error,
