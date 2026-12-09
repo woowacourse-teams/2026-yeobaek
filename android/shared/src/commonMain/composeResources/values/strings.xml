@@ -6,6 +6,9 @@
     <string name="book_genre_label">장르</string>
     <string name="book_keywords_title">이 책의 키워드</string>
     <string name="mypage_back">뒤로가기</string>
+    <string name="mypage_support_title">1:1 문의</string>
+    <string name="mypage_support_description">카카오톡으로 문의할 수 있어요</string>
+    <string name="mypage_support_open_failed">문의 창구를 열지 못했어요. 다시 시도해 주세요.</string>
     <string name="nickname_change_title">닉네임 변경</string>
     <string name="nickname_change_heading">새 닉네임을 입력해주세요</string>
     <string name="nickname_change_description">모임과 댓글에서 다른 사람에게 보이는 이름이에요.</string>

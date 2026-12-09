@@ -1,4 +1,4 @@
-package com.yeobaek.core.survey
+package com.yeobaek.core.common
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -8,12 +8,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
-actual fun rememberSurveyLinkOpener(): SurveyLinkOpener {
+actual fun rememberExternalLinkOpener(): ExternalLinkOpener {
     val context = LocalContext.current
     return remember(context) {
-        SurveyLinkOpener { value ->
+        ExternalLinkOpener { value ->
             val uri = Uri.parse(value)
-            if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@SurveyLinkOpener false
+            if (uri.scheme != "https" || uri.host.isNullOrBlank()) return@ExternalLinkOpener false
             try {
                 context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 true
