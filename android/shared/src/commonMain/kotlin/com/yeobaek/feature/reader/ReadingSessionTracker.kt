@@ -1,5 +1,8 @@
 package com.yeobaek.feature.reader
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.ReaderClosed
 import com.yeobaek.core.analytics.ReaderLoaded
@@ -8,6 +11,7 @@ import com.yeobaek.core.analytics.ReaderSessionStart
 import kotlin.math.abs
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlin.uuid.Uuid
 
 /**
  * 리더의 포그라운드 읽기 구간 하나를 세션으로 추적한다.
@@ -19,8 +23,9 @@ class ReadingSessionTracker(
     private val trackEvent: (AnalyticsEvent) -> Unit,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
-    private var startMark: TimeMark? = null
+    private var startMark by mutableStateOf<TimeMark?>(null)
     private var hasStarted = false
+    private var readingSessionId by mutableStateOf("")
     private var bookId = 0L
     private var maxReachedSequence = 0
     private var passagesRead = 0
@@ -32,6 +37,9 @@ class ReadingSessionTracker(
 
     val isActive: Boolean
         get() = startMark != null
+
+    val sessionId: String?
+        get() = readingSessionId.takeIf(String::isNotEmpty)
 
     fun start(
         bookId: Long,
@@ -51,6 +59,7 @@ class ReadingSessionTracker(
         commentCollectionsOpened = 0
         commentsWritten = 0
         newCommentBadgeShown = false
+        readingSessionId = Uuid.random().toString()
         startMark = timeSource.markNow()
 
         trackEvent(
@@ -59,6 +68,7 @@ class ReadingSessionTracker(
                 bookTitle = bookTitle,
                 progress = progress,
                 startedBy = startedBy,
+                readingSessionId = readingSessionId,
             ),
         )
     }
@@ -96,6 +106,12 @@ class ReadingSessionTracker(
         if (isActive) newCommentBadgeShown = true
     }
 
+    fun engagementProperties(): Map<String, Any> = mapOf(
+        "passages_read" to passagesRead,
+        "passages_seeked" to passagesSeeked,
+        "comments_written" to commentsWritten,
+    )
+
     fun end(
         progress: Float,
         endedBy: ReaderSessionEnd,
@@ -115,6 +131,7 @@ class ReadingSessionTracker(
                 commentCollectionsOpened = commentCollectionsOpened,
                 newCommentBadgeShown = newCommentBadgeShown,
                 endedBy = endedBy,
+                readingSessionId = readingSessionId,
             ),
         )
     }

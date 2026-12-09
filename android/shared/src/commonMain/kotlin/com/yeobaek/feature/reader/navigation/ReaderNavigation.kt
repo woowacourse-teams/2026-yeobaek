@@ -9,19 +9,23 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.NavHostController
 import androidx.navigation.NavOptions
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.yeobaek.core.analytics.CommentCollectionFilterTrigger
+import com.yeobaek.core.analytics.ReaderSessionEnd
 import com.yeobaek.core.app.AppContainer
 import com.yeobaek.core.common.TrackScreen
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.ReaderActions
 import com.yeobaek.feature.reader.ReaderCommentTarget
+import com.yeobaek.feature.reader.ReaderProgressPersistence
 import com.yeobaek.feature.reader.ReaderScreen
 import com.yeobaek.feature.reader.ReaderTarget
 import com.yeobaek.feature.reader.ReaderViewModel
+import com.yeobaek.feature.reader.rememberReaderConfigurationChangeCheck
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -66,7 +70,7 @@ fun NavController.navigateToPublicRoomReader(
 
 fun NavGraphBuilder.readerNavGraph(
     appContainer: AppContainer,
-    navController: NavHostController,
+    navigateToBack: (entryId: String) -> Unit,
 ) {
     composable<Reader> { backStackEntry ->
         val route = backStackEntry.toRoute<Reader>()
@@ -76,14 +80,14 @@ fun NavGraphBuilder.readerNavGraph(
             commentTarget = ReaderCommentTarget.from(route.passageSequence, route.sentenceId),
             trackedScreen = TrackedScreen.READER,
             appContainer = appContainer,
-            onBackClick = navController::popBackStack,
+            onBackClick = { navigateToBack(backStackEntry.id) },
         )
     }
 }
 
 fun NavGraphBuilder.publicRoomReaderNavGraph(
     appContainer: AppContainer,
-    navController: NavHostController,
+    navigateToBack: (entryId: String) -> Unit,
 ) {
     composable<PublicRoomReader> { backStackEntry ->
         val route = backStackEntry.toRoute<PublicRoomReader>()
@@ -93,7 +97,7 @@ fun NavGraphBuilder.publicRoomReaderNavGraph(
             commentTarget = ReaderCommentTarget.from(route.passageSequence, route.sentenceId),
             trackedScreen = TrackedScreen.PUBLIC_ROOM_READER,
             appContainer = appContainer,
-            onBackClick = navController::popBackStack,
+            onBackClick = { navigateToBack(backStackEntry.id) },
         )
     }
 }
@@ -121,6 +125,12 @@ private fun ReaderRoute(
             crashReporter = appContainer.crashReporter,
             analyticsTracker = appContainer.analyticsTracker,
             notifications = appContainer.notifications,
+            progressPersistence = ReaderProgressPersistence(
+                memberId = appContainer.userPreferences.getUserId(),
+                target = readerTarget,
+                store = appContainer.readingProgressStore,
+                sync = appContainer.readingProgressSync,
+            ),
             isCommentLikeEnabled = {
                 appContainer.appConfigRepository.state.value.featureFlags.commentLikeEnabled
             },
@@ -136,18 +146,21 @@ private fun ReaderRoute(
             trackedScreen
         },
     )
+    val isChangingConfiguration = rememberReaderConfigurationChangeCheck()
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         readerViewModel.onScreenStarted()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        readerViewModel.onScreenStopped()
+        if (!isChangingConfiguration()) readerViewModel.onScreenStopped()
     }
     val commentSheet = readerViewModel.commentSheet
     val actions = remember(readerViewModel, onBackClick) {
         ReaderActions(
+            onRetryReader = readerViewModel::retryReader,
+            onRetryPassageLoad = readerViewModel::retryPassageLoad,
             onBackClick = {
                 readerViewModel.finishReadingSession()
-                readerViewModel.saveReadingProgress(onComplete = onBackClick)
+                readerViewModel.saveReadingProgress(ReaderSessionEnd.BACK, onComplete = onBackClick)
             },
             onSentenceClick = readerViewModel::openSentenceComments,
             onTableOfContentsClick = readerViewModel::openTableOfContents,
@@ -155,7 +168,13 @@ private fun ReaderRoute(
             onChapterClick = readerViewModel::selectChapter,
             onTextSettingClick = readerViewModel::toggleTextSettingMenu,
             onTextSettingDismiss = readerViewModel::dismissTextSettingMenu,
-            onFontSizeChange = readerViewModel::updateFontSize,
+            onReaderSettingChange = readerViewModel::updateReaderSetting,
+            onReaderThemeChange = readerViewModel::selectReaderTheme,
+            onReaderFontChange = readerViewModel::selectReaderFont,
+            onReaderFontFallback = readerViewModel::fallbackReaderFont,
+            onReaderSettingsReset = readerViewModel::resetReaderSettings,
+            onReaderSettingFinished = readerViewModel::persistReaderSettings,
+            onTelemetryTick = readerViewModel::tickTelemetry,
             onProgressChange = readerViewModel::selectProgress,
             onProgressChangeFinished = readerViewModel::moveToSelectedProgress,
             onLoadPrevious = readerViewModel::loadPreviousPassages,
@@ -166,15 +185,35 @@ private fun ReaderRoute(
             onCommentCollectionsClick = readerViewModel::openCommentCollections,
             onCommentCollectionsDismiss = readerViewModel::dismissCommentCollections,
             onCommentCollectionsRetry = readerViewModel::getCommentCollections,
+            onCommentCollectionFilterSelected = { readerViewModel.selectCommentCollectionFilter(it) },
+            onShowAllComments = {
+                readerViewModel.selectCommentCollectionFilter(
+                    CommentedSentenceFilter.ALL,
+                    CommentCollectionFilterTrigger.EMPTY_STATE_CTA,
+                )
+            },
             onCommentCardClick = readerViewModel::openSentenceCommentsByCollection,
             onCommentSentenceReveal = readerViewModel::onCommentSentenceRevealed,
+            onSpoilerExposure = readerViewModel::onSpoilerExposure,
+            onReturnButtonShown = readerViewModel::onReturnButtonShown,
             onMoveToComment = readerViewModel::moveToSelectedComment,
             onReturnToPreviousReadingPosition = readerViewModel::returnToReadingAnchor,
+            onInitialPositionApplied = readerViewModel::onInitialPositionApplied,
+            onVisibleCommentSentencesChange = readerViewModel.panelComments::updateVisible,
+            onPanelThreadOpen = readerViewModel::openPanelThread,
+            onPanelThreadShown = readerViewModel::onPanelThreadShown,
+            onPanelThreadRetry = readerViewModel.panelComments::refresh,
+            onPanelCommentAction = readerViewModel::handlePanelCommentAction,
+            onPanelLike = readerViewModel::togglePanelCommentLike,
+            onPanelLikeErrorConsumed = readerViewModel::consumePanelLikeError,
+            onProgressSaveErrorDismiss = readerViewModel::dismissProgressSaveError,
+            onPanelContentsShown = readerViewModel.commentAnalytics::panelContentsShown,
+            onPanelToggled = readerViewModel.commentAnalytics::panelToggled,
         )
     }
     val commentSheetActions = remember(commentSheet) {
         CommentSheetActions(
-            onDismiss = commentSheet::dismiss,
+            onDismiss = readerViewModel::dismissCommentSheet,
             onRetry = commentSheet::retryLoad,
             onInputChange = commentSheet::updateInput,
             onSubmit = commentSheet::submit,
@@ -188,6 +227,8 @@ private fun ReaderRoute(
             onScrollToLatestConsumed = commentSheet::consumeScrollToLatest,
             onLike = commentSheet::toggleLike,
             onLikeErrorConsumed = commentSheet::consumeLikeError,
+            onContentsShown = readerViewModel::onCommentSheetContentsShown,
+            onComposeStarted = commentSheet::startComposing,
         )
     }
 
@@ -197,5 +238,11 @@ private fun ReaderRoute(
         actions = actions,
         commentSheetActions = commentSheetActions,
         isCommentLikeEnabled = appConfig.featureFlags.commentLikeEnabled,
+        panelThreads = readerViewModel.panelComments.threads,
+        panelLikeError = readerViewModel.panelLikeError,
+        progressSaveError = readerViewModel.progressSaveError,
+        readingSessionId = readerViewModel.commentAnalytics.activeReadingSessionId,
+        telemetry = readerViewModel.readerTelemetry,
+        settingsDialogState = readerViewModel.settingsDialogState,
     )
 }

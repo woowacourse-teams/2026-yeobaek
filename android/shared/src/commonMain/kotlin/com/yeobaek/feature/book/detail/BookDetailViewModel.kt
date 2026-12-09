@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.yeobaek.core.analytics.BookDetailVisit
+import com.yeobaek.core.common.apiError
 import com.yeobaek.data.repository.BookRepository
 import com.yeobaek.feature.book.detail.model.toUiModel
 import kotlin.coroutines.cancellation.CancellationException
@@ -17,6 +19,7 @@ class BookDetailViewModel(
     private val bookId: Long,
     private val bookRepository: BookRepository,
 ) : ViewModel() {
+    val detailVisit = BookDetailVisit()
     var state: BookDetailState by mutableStateOf(BookDetailState.Loading)
         private set
 
@@ -38,7 +41,8 @@ class BookDetailViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
-                state = BookDetailState.Failure(exception.message ?: "책 정보를 불러오지 못했습니다.")
+                val error = exception.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.")
+                state = BookDetailState.Failure(error)
             }
         }
     }

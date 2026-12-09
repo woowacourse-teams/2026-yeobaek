@@ -1,5 +1,6 @@
 package com.yeobaek.feature.group.create
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,15 +12,24 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yeobaek.core.analytics.AnalyticsTracker
+import com.yeobaek.core.analytics.BookCardContext
 import com.yeobaek.core.analytics.BookDetailConfirmed
 import com.yeobaek.core.analytics.BookDetailEntryPoint
+import com.yeobaek.core.analytics.BookDetailVisit
 import com.yeobaek.core.analytics.BookListExposure
+import com.yeobaek.core.analytics.BookListMetadataViewed
+import com.yeobaek.core.analytics.BookListVisitTracker
+import com.yeobaek.core.analytics.BookMetadataSection
 import com.yeobaek.core.analytics.BookSearchEntryPoint
 import com.yeobaek.core.analytics.BookSearchTracker
 import com.yeobaek.core.analytics.EventResult
+import com.yeobaek.core.analytics.GroupCreateAbandoned
 import com.yeobaek.core.analytics.GroupCreateBookSelected
+import com.yeobaek.core.analytics.GroupCreateInitiated
 import com.yeobaek.core.analytics.GroupCreateSubmitted
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -31,6 +41,7 @@ import com.yeobaek.feature.group.create.model.SelectBookUiModel
 import com.yeobaek.feature.group.create.model.toUiModel
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -40,14 +51,30 @@ import com.yeobaek.feature.book.detail.model.toUiModel as toBookDetailUiModel
 
 class CreateViewModel(
     private val savedStateHandle: SavedStateHandle,
-    private val groupRepository: GroupRepository,
+    groupRepository: GroupRepository,
     private val bookRepository: BookRepository,
     private val crashReporter: CrashReporter,
     private val analyticsTracker: AnalyticsTracker,
 ) : ViewModel() {
-    var uiState by mutableStateOf(
+    private val creation = GroupCreationController(
+        groupRepository,
+        GroupCreationSavedState(savedStateHandle),
+        viewModelScope,
+    )
+    private var form by mutableStateOf(
         CreateUiState(groupNameValue = savedStateHandle.get<String>(GROUP_NAME_KEY).orEmpty().take(20)),
     )
+    val uiState by derivedStateOf { form.copy(createState = creation.state) }
+
+    val attemptId = savedStateHandle.get<String>(ATTEMPT_ID_KEY) ?: Uuid.random().toString().also {
+        savedStateHandle[ATTEMPT_ID_KEY] = it
+        analyticsTracker.track(GroupCreateInitiated(it))
+    }
+    val bookListTracker = BookListVisitTracker(
+        BookDetailEntryPoint.GROUP_CREATE,
+        { analyticsTracker.track(it, mapOf("group_create_attempt_id" to attemptId)) },
+    )
+    var detailVisit = BookDetailVisit()
         private set
 
     private var initJob: Job? = null
@@ -60,7 +87,8 @@ class CreateViewModel(
     }
 
     fun initBookList() {
-        uiState = uiState.copy(
+        if (initJob?.isActive == true) return
+        form = form.copy(
             bookState = BookState.Loading,
         )
 
@@ -72,7 +100,7 @@ class CreateViewModel(
                     book.id == savedStateHandle.get<Long>(SELECTED_BOOK_ID_KEY)
                 }
                 val savedStep = savedStateHandle.get<String>(CREATE_STEP_KEY)
-                uiState = uiState.copy(
+                form = form.copy(
                     bookList = books,
                     selectedBook = selectedBook,
                     step = when {
@@ -101,8 +129,8 @@ class CreateViewModel(
                     throwable = e,
                     context = crashContext(CrashOperation.GROUP_BOOKS_FAILED),
                 )
-                uiState = uiState.copy(
-                    bookState = BookState.Failure(e.message ?: "책 목록을 가져오는데 실패했습니다."),
+                form = form.copy(
+                    bookState = BookState.Failure(e.apiError("책 목록을 불러오지 못했어요. 다시 시도해 주세요.")),
                     bookList = emptyList(),
                 )
             }
@@ -114,11 +142,23 @@ class CreateViewModel(
         if (value == uiState.searchTextValue) return
         val searchVersion = bookSearchTracker.queryChanged(value.isNotBlank())
 
-        uiState = uiState.copy(
+        form = form.copy(
             searchTextValue = value,
             searchState = SearchState.Loading,
         )
+        searchBooks(value, searchVersion)
+    }
 
+    fun retryBooks() {
+        if (uiState.bookState is BookState.Failure) {
+            initBookList()
+        } else if (uiState.searchState is SearchState.Failure) {
+            searchBooks(uiState.searchTextValue, bookSearchTracker.queryVersion)
+        }
+    }
+
+    private fun searchBooks(value: String, searchVersion: Long) {
+        form = form.copy(searchState = SearchState.Loading)
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             try {
@@ -127,7 +167,7 @@ class CreateViewModel(
                 val searchBooks = bookRepository.getBooks(value)
                 currentCoroutineContext().ensureActive()
                 maxSeenBookPosition = 0
-                uiState = uiState.copy(
+                form = form.copy(
                     bookList = searchBooks.map { book -> book.toUiModel() },
                     searchState = SearchState.Success,
                     searchResultVersion = searchVersion,
@@ -135,16 +175,18 @@ class CreateViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                uiState = uiState.copy(
-                    searchState = SearchState.Failure(e.message ?: "책 목록을 가져오는데 실패했습니다."),
+                form = form.copy(
+                    searchState = SearchState.Failure(e.apiError("책을 검색하지 못했어요. 다시 시도해 주세요.", inputRequest = true)),
                 )
             }
         }
     }
 
     fun updateGroupNameValue(value: String) {
+        if (!creation.canEditName()) return
+        creation.inputChanged()
         val groupName = value.take(20)
-        uiState = uiState.copy(
+        form = form.copy(
             groupNameValue = groupName,
             isGroupNameValid = true,
         )
@@ -169,13 +211,19 @@ class CreateViewModel(
     }
 
     fun selectBook(book: SelectBookUiModel) {
-        val targetBook = uiState.bookList.firstOrNull { item -> item.id == book.id } ?: return
+        val index = uiState.bookList.indexOfFirst { it.id == book.id }
+        val targetBook = uiState.bookList.getOrNull(index) ?: return
+        if (uiState.selectedBook?.id != targetBook.id) creation.inputChanged()
+        val position = index + 1
+        val listVisitId = bookListTracker.selectBook(uiState.bookList.map { it.id }, position)
+        savedStateHandle[BOOK_SELECTED_COUNT_KEY] = (savedStateHandle.get<Int>(BOOK_SELECTED_COUNT_KEY) ?: 0) + 1
+        detailVisit = BookDetailVisit()
         uiState.searchResultVersion?.let { version ->
             if (uiState.searchState is SearchState.Success) {
                 bookSearchTracker.resultsShown(version, uiState.bookList.size)
             }
         }
-        uiState = uiState.copy(
+        form = form.copy(
             selectedBook = targetBook,
             step = CreateStep.BookDetail,
         )
@@ -185,6 +233,13 @@ class CreateViewModel(
             GroupCreateBookSelected(
                 bookId = targetBook.id,
                 bookTitle = targetBook.title,
+                attemptId = attemptId,
+                card = BookCardContext(
+                    position = position,
+                    genreBadgeShown = targetBook.genres.any(String::isNotBlank),
+                    hashtagsShown = targetBook.hashtags.any { it.trim().trimStart('#').isNotBlank() },
+                    listVisitId = listVisitId,
+                ),
             ),
             bookSearchTracker.bookSelected(),
         )
@@ -198,19 +253,19 @@ class CreateViewModel(
 
     private fun loadBookDetail(bookId: Long) {
         bookDetailJob?.cancel()
-        uiState = uiState.copy(bookDetailState = BookDetailState.Loading)
+        form = form.copy(bookDetailState = BookDetailState.Loading)
         bookDetailJob = viewModelScope.launch {
             try {
                 val book = bookRepository.getBookDetail(bookId).toBookDetailUiModel()
                 if (uiState.selectedBook?.id == bookId && uiState.step == CreateStep.BookDetail) {
-                    uiState = uiState.copy(bookDetailState = BookDetailState.Success(book))
+                    form = form.copy(bookDetailState = BookDetailState.Success(book))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (uiState.selectedBook?.id == bookId && uiState.step == CreateStep.BookDetail) {
-                    uiState = uiState.copy(
-                        bookDetailState = BookDetailState.Failure(e.message ?: "책 정보를 불러오지 못했습니다."),
+                    form = form.copy(
+                        bookDetailState = BookDetailState.Failure(e.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.")),
                     )
                 }
             }
@@ -220,14 +275,23 @@ class CreateViewModel(
     fun moveToGroupName() {
         if (uiState.step != CreateStep.BookDetail || uiState.bookDetailState !is BookDetailState.Success) return
         val bookId = uiState.selectedBook?.id ?: return
-        analyticsTracker.track(BookDetailConfirmed(bookId, BookDetailEntryPoint.GROUP_CREATE))
-        uiState = uiState.copy(step = CreateStep.GroupName)
+        analyticsTracker.track(
+            BookDetailConfirmed(
+                bookId = bookId,
+                entryPoint = BookDetailEntryPoint.GROUP_CREATE,
+                groupCreateAttemptId = attemptId,
+                visit = detailVisit,
+            ),
+        )
+        savedStateHandle[BOOK_CONFIRMED_KEY] = true
+        form = form.copy(step = CreateStep.GroupName)
         savedStateHandle[CREATE_STEP_KEY] = CreateStep.GroupName.name
     }
 
     fun moveToBookDetail() {
         val selectedBook = uiState.selectedBook ?: return
-        uiState = uiState.copy(step = CreateStep.BookDetail)
+        detailVisit = BookDetailVisit()
+        form = form.copy(step = CreateStep.BookDetail)
         savedStateHandle[CREATE_STEP_KEY] = CreateStep.BookDetail.name
         if (uiState.bookDetailState !is BookDetailState.Success) {
             loadBookDetail(selectedBook.id)
@@ -236,90 +300,89 @@ class CreateViewModel(
 
     fun moveToBookSelection() {
         bookDetailJob?.cancel()
-        uiState = uiState.copy(
+        form = form.copy(
             step = CreateStep.BookSelection,
             bookDetailState = BookDetailState.Idle,
         )
         savedStateHandle[CREATE_STEP_KEY] = CreateStep.BookSelection.name
     }
 
-    fun createGroup() {
-        val selectedBook = uiState.selectedBook
-        val selectedBookId = selectedBook?.id
-        val groupName = uiState.groupNameValue
+    fun onMetadataViewed(section: BookMetadataSection) {
+        val book = uiState.selectedBook ?: return
+        detailVisit.observe(book.id, BookDetailEntryPoint.GROUP_CREATE.value, section)?.let {
+            analyticsTracker.track(it)
+        }
+    }
 
-        if (uiState.createState is CreateState.Loading) return
+    fun onFullyVisibleBooks(bookIds: List<Long>) {
+        if (uiState.step != CreateStep.BookSelection) return
+        val viewedSections = savedStateHandle.get<List<String>>(BOOK_LIST_METADATA_VIEWED_KEY).orEmpty().toMutableSet()
+        if (viewedSections.size == BookMetadataSection.entries.size) return
 
-        crashReporter.track(
-            level = CrashLogLevel.INFO,
-            context = CrashContext(
-                screen = TrackedScreen.GROUP_CREATE,
-                operation = CrashOperation.GROUP_CREATE_STARTED,
-                bookId = selectedBookId,
+        val visibleBooks = uiState.bookList.filter { it.id in bookIds }
+        BookMetadataSection.entries.forEach { section ->
+            if (section.value in viewedSections) return@forEach
+            val firstBook = visibleBooks.firstOrNull { book ->
+                when (section) {
+                    BookMetadataSection.GENRES -> book.genres.any(String::isNotBlank)
+                    BookMetadataSection.HASHTAGS -> book.hashtags.any { it.trim().trimStart('#').isNotBlank() }
+                }
+            } ?: return@forEach
+            viewedSections += section.value
+            analyticsTracker.track(BookListMetadataViewed(attemptId, firstBook.id, section))
+        }
+        savedStateHandle[BOOK_LIST_METADATA_VIEWED_KEY] = ArrayList(viewedSections)
+    }
+
+    fun abandon() {
+        val selectedCount = savedStateHandle.get<Int>(BOOK_SELECTED_COUNT_KEY) ?: 0
+        val furthestStep = when {
+            savedStateHandle.get<Boolean>(BOOK_CONFIRMED_KEY) == true -> "group_name"
+            selectedCount > 0 -> "book_detail"
+            else -> "book_selection"
+        }
+        analyticsTracker.track(
+            GroupCreateAbandoned(
+                hasName = uiState.groupNameValue.isNotBlank(),
+                hasBook = uiState.selectedBook != null,
+                attemptId = attemptId,
+                step = furthestStep,
+                bookSelectedCount = selectedCount,
+                bookList = bookListExposure(),
             ),
         )
+    }
 
-        uiState = uiState.copy(
-            createState = CreateState.Loading,
-        )
-
-        viewModelScope.launch {
-            try {
-                val bookId = selectedBookId ?: throw IllegalArgumentException("선택된 책이 없습니다.")
-
-                groupRepository.createGroup(
-                    groupName = groupName,
-                    bookId = bookId,
-                )
-
-                uiState = uiState.copy(
-                    createState = CreateState.Success,
-                )
-                crashReporter.track(
-                    level = CrashLogLevel.INFO,
-                    context = CrashContext(
-                        screen = TrackedScreen.GROUP_CREATE,
-                        operation = CrashOperation.GROUP_CREATE_SUCCEEDED,
-                        bookId = bookId,
-                    ),
-                )
-                analyticsTracker.track(
-                    GroupCreateSubmitted(
-                        result = EventResult.SUCCESS,
-                        bookId = bookId,
-                        bookTitle = selectedBook.title,
-                        bookList = bookListExposure(),
-                    ),
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                crashReporter.recordException(
-                    throwable = e,
-                    context = CrashContext(
-                        screen = TrackedScreen.GROUP_CREATE,
-                        operation = CrashOperation.GROUP_CREATE_FAILED,
-                        bookId = selectedBookId,
-                    ),
-                )
-                analyticsTracker.track(
-                    GroupCreateSubmitted(
-                        result = EventResult.FAILURE,
-                        bookId = selectedBookId,
-                        bookTitle = selectedBook?.title,
-                        bookList = bookListExposure(),
-                    ),
-                )
-                uiState = uiState.copy(
-                    createState = CreateState.Failure(e.message ?: "그룹 생성에 실패했습니다."),
-                )
+    fun createGroup() {
+        if (createConditionCheck()) return
+        val book = uiState.selectedBook ?: return
+        creation.submit(
+            name = uiState.groupNameValue,
+            bookId = book.id,
+            onStarted = {
+                crashReporter.track(CrashLogLevel.INFO, crashContext(CrashOperation.GROUP_CREATE_STARTED, book.id))
+            },
+        ) { failure ->
+            if (failure == null) {
+                crashReporter.track(CrashLogLevel.INFO, crashContext(CrashOperation.GROUP_CREATE_SUCCEEDED, book.id))
+            } else {
+                crashReporter.recordException(failure, crashContext(CrashOperation.GROUP_CREATE_FAILED, book.id))
             }
+            analyticsTracker.track(
+                GroupCreateSubmitted(
+                    result = if (failure == null) EventResult.SUCCESS else EventResult.FAILURE,
+                    attemptId = attemptId,
+                    bookId = book.id,
+                    bookTitle = book.title,
+                    bookList = bookListExposure(),
+                ),
+            )
         }
     }
 
     fun groupNameCheck() {
         val isGroupNameValid = uiState.groupNameValue.isNotBlank()
-        uiState = uiState.copy(
+        form = form.copy(
             groupNameValue = if (isGroupNameValid) uiState.groupNameValue else "",
             isGroupNameValid = isGroupNameValid,
         )
@@ -335,6 +398,10 @@ class CreateViewModel(
         private const val SELECTED_BOOK_ID_KEY = "selectedBookId"
         private const val CREATE_STEP_KEY = "createStep"
         private const val GROUP_NAME_KEY = "groupName"
+        private const val ATTEMPT_ID_KEY = "groupCreate.attemptId"
+        private const val BOOK_LIST_METADATA_VIEWED_KEY = "groupCreate.bookListMetadataViewed"
+        private const val BOOK_SELECTED_COUNT_KEY = "groupCreate.bookSelectedCount"
+        private const val BOOK_CONFIRMED_KEY = "groupCreate.bookConfirmed"
 
         fun createViewModelFactory(
             groupRepository: GroupRepository,
@@ -354,9 +421,10 @@ class CreateViewModel(
         }
     }
 
-    private fun crashContext(operation: CrashOperation) = CrashContext(
+    private fun crashContext(operation: CrashOperation, bookId: Long? = null) = CrashContext(
         screen = TrackedScreen.GROUP_CREATE,
         operation = operation,
+        bookId = bookId,
     )
 }
 
@@ -364,19 +432,12 @@ sealed class BookState {
     data object Idle : BookState()
     data object Loading : BookState()
     data object Success : BookState()
-    data class Failure(val message: String) : BookState()
-}
-
-sealed class CreateState {
-    data object Idle : CreateState()
-    data object Loading : CreateState()
-    data object Success : CreateState()
-    data class Failure(val message: String) : CreateState()
+    data class Failure(val error: ApiErrorUi) : BookState()
 }
 
 sealed class SearchState {
     data object Idle : SearchState()
     data object Loading : SearchState()
     data object Success : SearchState()
-    data class Failure(val message: String) : SearchState()
+    data class Failure(val error: ApiErrorUi) : SearchState()
 }

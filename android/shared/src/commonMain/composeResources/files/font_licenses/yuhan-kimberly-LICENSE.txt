@@ -1,0 +1,26 @@
+유한킴벌리 푸른숲체 사용 조건 및 저작권 안내
+
+공식 배포 페이지:
+https://www.yuhan-kimberly.co.kr/society/woopoopoofont
+확인일: 2026-12-02
+
+적용 폰트:
+- yuhan-kimberly-light.ttf
+- yuhan-kimberly-medium.ttf
+- yuhan-kimberly-bold.ttf
+
+폰트 파일에 포함된 저작권 표시(name ID 0):
+Copyright (c) 2026 Yuhan Kimberly. All rights reserved. Font designed by Yuhan Kimberly.
+
+이 문서는 공식 배포 페이지에 게시된 사용 조건을 출처와 함께 정리한 안내입니다.
+사용 조건은 위 공식 페이지의 유한킴벌리 푸른숲체 다운로드 안내를 기준으로 합니다.
+
+사용 범위 요약:
+- 누구나 별도 허가를 받지 않고 무료로 내려받아 이용할 수 있습니다.
+- 영상물, 인쇄물, 웹사이트, 로고, 간판 등에 사용할 수 있습니다.
+- 소프트웨어에 폰트를 포함하여 배포할 수 있습니다.
+- 폰트 파일 자체의 판매 및 유료 양도는 허용되지 않습니다.
+
+프로그램 배포와 유료 양도에 관한 공식 안내 인용:
+"프로그램에 탑재하여 배포하는 것도 가능합니다."
+"푸른숲체 폰트 자체를 그대로 판매하거나 유료로 양도하는 행위는 허용되지 않습니다."

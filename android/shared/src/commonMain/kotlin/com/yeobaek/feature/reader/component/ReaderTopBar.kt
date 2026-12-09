@@ -3,17 +3,18 @@ package com.yeobaek.feature.reader.component
 import android.shared.generated.resources.Res
 import android.shared.generated.resources.ic_back_arrow
 import android.shared.generated.resources.ic_comment
+import android.shared.generated.resources.ic_settings
 import android.shared.generated.resources.ic_table_of_contents
+import android.shared.generated.resources.reader_text_settings_open
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Icon
@@ -28,29 +29,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
-import com.yeobaek.feature.reader.model.ReaderFontSize
+import com.yeobaek.core.designsystem.theme.readerFontFamily
+import com.yeobaek.core.readersettings.ReaderFont
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun ReaderTopBar(
     title: String,
     author: String,
-    fontSize: Int,
     isNewComment: Boolean,
-    isTextSettingMenuExpanded: Boolean,
     onBackClick: () -> Unit,
     onTableOfContentsClick: () -> Unit,
     onTextSettingClick: () -> Unit,
-    onTextSettingDismiss: () -> Unit,
     onCommentCollectionsClick: () -> Unit,
-    onFontSizeChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    font: ReaderFont = ReaderFont.Default,
 ) {
+    val fontFamily = readerFontFamily(font)
     CenterAlignedTopAppBar(
         modifier = modifier,
+        windowInsets = windowInsets,
         title = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -59,9 +60,8 @@ fun ReaderTopBar(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontFamily = YeobaekMaruBuri,
+                        fontFamily = fontFamily,
                         fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.sp,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -69,7 +69,7 @@ fun ReaderTopBar(
 
                 Text(
                     text = author,
-                    fontFamily = YeobaekMaruBuri,
+                    fontFamily = fontFamily,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -126,41 +126,14 @@ fun ReaderTopBar(
                     }
                 }
 
-                Box {
-                    IconButton(
-                        onClick = onTextSettingClick,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "가",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            )
-
-                            Spacer(
-                                modifier = Modifier.width(1.dp),
-                            )
-
-                            Text(
-                                text = "가",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            )
-                        }
-                    }
-
-                    ReaderTextSettingMenu(
-                        expanded = isTextSettingMenuExpanded,
-                        fontSize = fontSize,
-                        onDismissRequest = onTextSettingDismiss,
-                        onFontSizeChange = onFontSizeChange,
+                IconButton(
+                    onClick = onTextSettingClick,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_settings),
+                        contentDescription = stringResource(Res.string.reader_text_settings_open),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -178,15 +151,11 @@ private fun ReaderTopBarPreview() {
         ReaderTopBar(
             title = "데미안",
             author = "헤르만 헤세",
-            fontSize = ReaderFontSize.DEFAULT,
             isNewComment = true,
-            isTextSettingMenuExpanded = true,
             onBackClick = {},
             onTableOfContentsClick = {},
             onTextSettingClick = {},
-            onTextSettingDismiss = {},
             onCommentCollectionsClick = {},
-            onFontSizeChange = {},
         )
     }
 }

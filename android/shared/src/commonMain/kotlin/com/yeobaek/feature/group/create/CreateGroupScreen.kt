@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +22,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.designsystem.component.BookCoverImage
@@ -34,6 +39,8 @@ fun CreateGroupContent(
     selectOtherBook: () -> Unit,
     onValueChangeGroupName: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onImeDone: () -> Unit = {},
+    enabled: Boolean = true,
 ) {
     Column(
         modifier = modifier.padding(16.dp).fillMaxWidth(),
@@ -54,11 +61,14 @@ fun CreateGroupContent(
             authors = selectedBook.authors,
             coverUrl = selectedBook.coverUrl,
             selectOtherBook = selectOtherBook,
+            enabled = enabled,
         )
         GroupNameTextField(
             value = groupName,
             onValueChange = onValueChangeGroupName,
             isError = !isGroupNameValid,
+            onImeDone = onImeDone,
+            enabled = enabled,
         )
     }
 }
@@ -70,6 +80,7 @@ private fun SelectBookCard(
     coverUrl: String?,
     selectOtherBook: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -102,6 +113,7 @@ private fun SelectBookCard(
                 }
                 TextButton(
                     onClick = selectOtherBook,
+                    enabled = enabled,
                 ) {
                     Text("다른 책 고르기", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -116,7 +128,11 @@ private fun GroupNameTextField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
+    onImeDone: () -> Unit,
+    enabled: Boolean = true,
 ) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     Column(
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -132,6 +148,7 @@ private fun GroupNameTextField(
                     onValueChange(it)
                 },
                 isError = isError,
+                enabled = enabled,
                 shape = MaterialTheme.shapes.medium,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -145,6 +162,12 @@ private fun GroupNameTextField(
                     Text("모임 이름을 입력해주세요")
                 },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    onImeDone()
+                    focusManager.clearFocus()
+                    keyboardController?.hide()
+                }),
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(

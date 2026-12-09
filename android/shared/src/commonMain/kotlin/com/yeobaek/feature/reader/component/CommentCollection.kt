@@ -16,12 +16,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yeobaek.core.analytics.CommentSentenceRevealTrigger
+import com.yeobaek.core.designsystem.theme.LocalReaderColors
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
 import kotlin.math.roundToInt
@@ -31,7 +32,7 @@ fun CommentCollectionContent(
     commentedSentenceUiModel: CommentedSentenceUiModel,
     isRevealed: Boolean,
     onCommentCardClick: (CommentedSentenceUiModel) -> Unit,
-    onReveal: () -> Unit,
+    onReveal: (CommentSentenceRevealTrigger) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isNewComment = commentedSentenceUiModel.isNewComment()
@@ -39,7 +40,7 @@ fun CommentCollectionContent(
     Card(
         onClick = {
             if (isContentHidden) {
-                onReveal()
+                onReveal(CommentSentenceRevealTrigger.CARD)
             } else {
                 onCommentCardClick(commentedSentenceUiModel)
             }
@@ -47,7 +48,7 @@ fun CommentCollectionContent(
         modifier = modifier.fillMaxWidth(),
         border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors().copy(
-            containerColor = if (isContentHidden) {
+            containerColor = if (commentedSentenceUiModel.requiresReveal) {
                 MaterialTheme.colorScheme.surfaceVariant
             } else {
                 MaterialTheme.colorScheme.surface
@@ -92,7 +93,7 @@ fun CommentCollectionContent(
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 if (isContentHidden) {
-                    TextButton(onClick = onReveal) {
+                    TextButton(onClick = { onReveal(CommentSentenceRevealTrigger.REVEAL_BUTTON) }) {
                         Text("문장 보기")
                     }
                 }
@@ -108,21 +109,24 @@ private fun CommentCard(
     modifier: Modifier = Modifier,
     isNewComment: Boolean = false,
 ) {
+    val labelColor = if (isNewComment) {
+        LocalReaderColors.current.newComment
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
     Row(
         modifier = modifier,
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                if (isNewComment) Color(0xFFC3692C) else MaterialTheme.colorScheme.onSecondaryContainer,
-            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = labelColor,
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             count.toString(),
-            style = MaterialTheme.typography.bodyMedium.copy(
-                if (isNewComment) Color(0xFFC3692C) else MaterialTheme.colorScheme.onSecondaryContainer,
-            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = labelColor,
         )
     }
 }

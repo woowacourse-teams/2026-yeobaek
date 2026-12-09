@@ -27,7 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
+import com.yeobaek.core.designsystem.theme.readerFontFamily
+import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.feature.reader.model.ChapterUiModel
 import org.jetbrains.compose.resources.painterResource
 
@@ -38,6 +39,7 @@ fun ReaderTableOfContents(
     onDismissRequest: () -> Unit,
     onChapterClick: (ChapterUiModel) -> Unit,
     modifier: Modifier = Modifier,
+    font: ReaderFont = ReaderFont.Default,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -53,14 +55,21 @@ fun ReaderTableOfContents(
                     .statusBarsPadding()
                     .navigationBarsPadding(),
             ) {
-                IconButton(
-                    onClick = onDismissRequest,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_close),
-                        contentDescription = "목차 닫기",
-                        modifier = Modifier.size(24.dp),
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    IconButton(
+                        onClick = onDismissRequest,
+                        modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_close),
+                            contentDescription = "목차 닫기",
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Text(
+                        text = "목차",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
 
@@ -101,7 +110,7 @@ fun ReaderTableOfContents(
                                 } else {
                                     FontWeight.Normal
                                 },
-                                fontFamily = YeobaekMaruBuri,
+                                fontFamily = readerFontFamily(font),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier
                                     .fillMaxWidth()

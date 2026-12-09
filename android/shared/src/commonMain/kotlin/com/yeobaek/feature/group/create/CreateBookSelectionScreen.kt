@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,11 +30,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.getGridCount
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.component.BookItem
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.component.YeobaekTextField
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.group.create.model.SelectBookUiModel
@@ -52,6 +60,8 @@ fun CreateBookSelectionContent(
     onClickBook: (SelectBookUiModel) -> Unit,
     onLastVisibleBookChanged: (lastVisibleIndex: Int) -> Unit,
     modifier: Modifier = Modifier,
+    onImeSearch: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val currentOnLastVisibleBookChanged by rememberUpdatedState(onLastVisibleBookChanged)
 
@@ -75,6 +85,7 @@ fun CreateBookSelectionContent(
             searchTextValue = searchTextValue,
             updateSearchTextValue = updateSearchTextValue,
             enabled = bookState is BookState.Success,
+            onImeSearch = onImeSearch,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         Spacer(modifier = Modifier.height(16.dp))
@@ -85,6 +96,7 @@ fun CreateBookSelectionContent(
             selectedBookId = selectedBookId,
             gridState = gridState,
             onClickBook = onClickBook,
+            onRetry = onRetry,
         )
     }
 }
@@ -113,8 +125,11 @@ private fun CreateBookSearchTextField(
     searchTextValue: String,
     updateSearchTextValue: (String) -> Unit,
     enabled: Boolean,
+    onImeSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     YeobaekTextField(
         value = searchTextValue,
         onValueChange = { value ->
@@ -123,6 +138,12 @@ private fun CreateBookSearchTextField(
         placeholder = "책 제목을 검색해 주세요",
         modifier = modifier,
         enabled = enabled,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = {
+            onImeSearch()
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        }),
         leadingIcon = {
             Icon(
                 painter = painterResource(Res.drawable.ic_search),
@@ -141,7 +162,16 @@ private fun BookSelectionContent(
     gridState: LazyGridState,
     onClickBook: (SelectBookUiModel) -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit,
 ) {
+    if (bookState is BookState.Failure) {
+        ApiErrorContent(bookState.error, onRetry = onRetry)
+        return
+    }
+    if (bookState !is BookState.Success) {
+        LoadingContent(modifier.fillMaxSize())
+        return
+    }
     when (searchState) {
         is SearchState.Idle, SearchState.Success -> {
             if (books.isEmpty()) {
@@ -160,15 +190,14 @@ private fun BookSelectionContent(
             }
         }
 
-        is SearchState.Failure -> BookSelectionStatus(
-            message = searchState.message,
+        is SearchState.Failure -> ApiErrorContent(
+            searchState.error,
             modifier = modifier,
-            isError = true,
+            onRetry = onRetry,
         )
 
-        is SearchState.Loading -> BookSelectionStatus(
-            message = "책 검색중...",
-            modifier = modifier,
+        is SearchState.Loading -> LoadingContent(
+            modifier = modifier.fillMaxSize(),
         )
     }
 }
@@ -210,6 +239,8 @@ private fun CreateBookSelectionContent(
                             title = book.title,
                             authors = book.authors,
                             coverUrl = book.coverUrl,
+                            genres = book.genres,
+                            hashtags = book.hashtags,
                             onClick = { onClickBook(book) },
                             modifier = Modifier
                                 .border(
@@ -228,14 +259,13 @@ private fun CreateBookSelectionContent(
         }
 
         is BookState.Failure -> BookSelectionStatus(
-            message = bookState.message,
+            message = bookState.error.message,
             modifier = modifier,
             isError = true,
         )
 
-        is BookState.Idle, BookState.Loading -> BookSelectionStatus(
-            message = "책 로딩중...",
-            modifier = modifier,
+        is BookState.Idle, BookState.Loading -> LoadingContent(
+            modifier = modifier.fillMaxSize(),
         )
     }
 }
@@ -337,7 +367,7 @@ private fun FailureCreateBookSelectionScreenPreview() {
             books = emptyList(),
             searchTextValue = "",
             updateSearchTextValue = {},
-            bookState = BookState.Failure("책 목록을 가져오는데 실패했습니다."),
+            bookState = BookState.Failure(ApiErrorUi("책 목록을 가져오는데 실패했습니다.")),
             searchState = SearchState.Idle,
             selectedBookId = null,
             gridState = rememberLazyGridState(),

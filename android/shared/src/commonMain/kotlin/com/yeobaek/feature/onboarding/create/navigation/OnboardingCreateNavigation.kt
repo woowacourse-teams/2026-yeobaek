@@ -11,7 +11,6 @@ import com.yeobaek.core.app.AppContainer
 import com.yeobaek.core.common.TrackScreen
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.feature.onboarding.create.CreateGroupScreen
-import com.yeobaek.feature.onboarding.create.CreateGroupState
 import com.yeobaek.feature.onboarding.create.CreateGroupViewModel
 import kotlinx.serialization.Serializable
 
@@ -37,11 +36,11 @@ fun NavController.navigateToOnboardingCreate(
 
 fun NavGraphBuilder.onboardingCreateNavGraph(
     appContainer: AppContainer,
+    navigateToBack: (entryId: String, beforePop: () -> Unit) -> Unit,
     navigateToHome: () -> Unit,
-    navigateToBack: () -> Unit,
 ) {
-    composable<OnboardingCreate> {
-        val route = it.toRoute<OnboardingCreate>()
+    composable<OnboardingCreate> { entry ->
+        val route = entry.toRoute<OnboardingCreate>()
         TrackScreen(
             crashReporter = appContainer.crashReporter,
             analyticsTracker = appContainer.analyticsTracker,
@@ -62,24 +61,21 @@ fun NavGraphBuilder.onboardingCreateNavGraph(
             createGroupViewModel.initSelectBook(route.bookId)
         }
 
+        val navigateBack = {
+            navigateToBack(entry.id, createGroupViewModel::abandon)
+        }
         CreateGroupScreen(
             uiState = createGroupViewModel.uiState,
-            onClickBack = {
-                createGroupViewModel.abandon()
-                navigateToBack()
-            },
-            selectOtherBook = {
-                createGroupViewModel.abandon()
-                navigateToBack()
-            },
+            onRetryBook = { createGroupViewModel.initSelectBook(route.bookId) },
+            onClickBack = navigateBack,
+            selectOtherBook = navigateBack,
             onValueChangeGroupName = createGroupViewModel::updateGroupNameValue,
             onClickCreateGroup = createGroupViewModel::createGroup,
-            navigateToHome = {
-                if (createGroupViewModel.uiState.createGroupState is CreateGroupState.Success) {
-                    navigateToHome()
-                    appContainer.guideOnboardingPreferences.saveOnboardingState(true)
-                }
+            onCreated = {
+                appContainer.guideOnboardingPreferences.saveOnboardingState(true)
+                navigateToHome()
             },
+            onCheckResult = navigateToHome,
         )
     }
 }

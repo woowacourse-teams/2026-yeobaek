@@ -53,6 +53,7 @@ fun JoinScreen(
             YeobaekButton(
                 text = "모임 참여하기",
                 onClick = onJoinClick,
+                enabled = !uiState.isJoining && !uiState.successJoin && uiState.error?.canRetry != false,
                 modifier = Modifier.navigationBarsPadding().padding(16.dp),
             )
         },
@@ -71,6 +72,8 @@ fun JoinScreen(
             JoinCodeTextField(
                 codeValue = uiState.codeValue,
                 codeState = uiState.codeState,
+                errorMessage = uiState.error?.message,
+                enabled = !uiState.isJoining,
                 onCodeValueChange = onCodeValueChange,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )

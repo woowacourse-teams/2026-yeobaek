@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -34,9 +35,17 @@ class HomeViewModel(
     var uiState by mutableStateOf(HomeUiState())
         private set
 
+    private var recentLoading = false
+    private var groupsLoading = false
+    private var publicRoomsLoading = false
+
     fun initCurrentlyBook() {
+        if (recentLoading) return
+        recentLoading = true
+        val keepContent = uiState.currentlyBookState is CurrentlyBookState.Success
         uiState = uiState.copy(
-            currentlyBookState = CurrentlyBookState.Loading,
+            currentlyBookState = if (keepContent) uiState.currentlyBookState else CurrentlyBookState.Loading,
+            recentError = null,
         )
 
         viewModelScope.launch {
@@ -64,25 +73,41 @@ class HomeViewModel(
                     throwable = e,
                     context = crashContext(CrashOperation.HOME_LAST_READING_FAILED),
                 )
+                val error = e.apiError("최근 읽은 책을 불러오지 못했어요. 다시 시도해 주세요.")
                 uiState = uiState.copy(
-                    currentlyReadingBookUiModel = null,
-                    currentlyBookState = CurrentlyBookState.Error(e.message ?: "최근 읽은 책 정보를 가져오는데 실패했습니다."),
+                    currentlyReadingBookUiModel = if (keepContent &&
+                        error.canRetry
+                    ) {
+                        uiState.currentlyReadingBookUiModel
+                    } else {
+                        null
+                    },
+                    currentlyBookState = if (keepContent && error.canRetry) {
+                        CurrentlyBookState.Success
+                    } else {
+                        CurrentlyBookState.Error(error)
+                    },
+                    recentError = error,
                 )
+            } finally {
+                recentLoading = false
             }
         }
     }
 
     fun initGroups() {
+        if (groupsLoading) return
+        groupsLoading = true
+        val keepContent = uiState.screenState is ScreenState.Success
         uiState = uiState.copy(
-            screenState = ScreenState.Loading("모임 정보를 불러오는 중입니다. . ."),
+            screenState = if (keepContent) ScreenState.Success else ScreenState.Loading("모임 정보를 불러오는 중입니다. . ."),
+            groupsError = null,
         )
         viewModelScope.launch {
             try {
-                val username = userRepository.getUsername()
                 val groups = groupRepository.getGroups()
 
                 uiState = uiState.copy(
-                    username = username,
                     groups = groups.map {
                         GroupUiModel(
                             groupId = it.clubId,
@@ -90,6 +115,8 @@ class HomeViewModel(
                             title = it.book.title,
                             groupName = it.name,
                             groupCount = it.memberCount,
+                            genres = it.book.genres,
+                            hashtags = it.book.hashtags,
                         )
                     },
                     screenState = ScreenState.Success,
@@ -110,17 +137,29 @@ class HomeViewModel(
                     throwable = e,
                     context = crashContext(CrashOperation.HOME_GROUPS_FAILED),
                 )
+                val error = e.apiError("모임 목록을 불러오지 못했어요. 다시 시도해 주세요.")
                 uiState = uiState.copy(
-                    screenState = ScreenState.Error("모임 정보를 가져오는데 실패했습니다."),
+                    screenState = if (keepContent && error.canRetry) {
+                        ScreenState.Success
+                    } else {
+                        ScreenState.Error(error)
+                    },
+                    groupsError = error,
                 )
+            } finally {
+                groupsLoading = false
             }
         }
     }
 
     fun initPublicRooms() {
+        if (publicRoomsLoading) return
+        publicRoomsLoading = true
+        val keepContent = uiState.publicRoomTab.screenState is ScreenState.Success
         uiState = uiState.copy(
             publicRoomTab = uiState.publicRoomTab.copy(
-                screenState = ScreenState.Loading("공개방 정보를 불러오는 중입니다."),
+                screenState = if (keepContent) ScreenState.Success else ScreenState.Loading("공개방 정보를 불러오는 중입니다."),
+                refreshError = null,
             ),
         )
         viewModelScope.launch {
@@ -159,13 +198,19 @@ class HomeViewModel(
                     throwable = e,
                     context = crashContext(CrashOperation.HOME_PUBLIC_ROOMS_FAILED),
                 )
+                val error = e.apiError("공개방 목록을 불러오지 못했어요. 다시 시도해 주세요.")
                 uiState = uiState.copy(
                     publicRoomTab = uiState.publicRoomTab.copy(
-                        visitedPublicRooms = emptyList(),
-                        publicRooms = emptyList(),
-                        screenState = ScreenState.Error("공개방 정보를 가져오는데 실패했습니다."),
+                        screenState = if (keepContent && error.canRetry) {
+                            ScreenState.Success
+                        } else {
+                            ScreenState.Error(error)
+                        },
+                        refreshError = error,
                     ),
                 )
+            } finally {
+                publicRoomsLoading = false
             }
         }
     }
