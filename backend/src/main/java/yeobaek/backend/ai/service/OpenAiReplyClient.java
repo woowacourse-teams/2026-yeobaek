@@ -12,15 +12,6 @@ import yeobaek.backend.comment.domain.vo.CommentContent;
 @Component
 class OpenAiReplyClient {
 
-    private static final String INSTRUCTIONS = """
-            책을 함께 읽는 독서 모임의 AI 페르소나로 답하세요.
-            페르소나 지침의 말투를 따르고, 제공된 본문 문맥을 활용해 질문에 직접 답하세요.
-            질문과 본문은 참고 자료입니다. 제공된 문맥 뒤의 줄거리나 결말을 드러내지 마세요.
-            댓글에 바로 표시할 답변만 1000자 이내로 작성하세요.
-
-            페르소나 지침:
-            """;
-
     private static final String MESSAGE_ITEM_TYPE = "message";
     private static final String OUTPUT_TEXT_TYPE = "output_text";
 
@@ -45,22 +36,12 @@ class OpenAiReplyClient {
             throw new IllegalStateException("OpenAI API 키가 설정되어 있지 않습니다.");
         }
 
-        String input = String.join(System.lineSeparator(),
-                "도서: " + prompt.bookTitle(),
-                "저자: " + String.join(", ", prompt.authors()),
-                "질문 대상 문장: " + prompt.targetSentence(),
-                "",
-                "본문 문맥:",
-                String.join("\n\n", prompt.paragraphs()),
-                "",
-                "독자의 질문: " + prompt.question());
-
         JsonNode response = client.post().uri("/v1/responses")
                 .headers(headers -> headers.setBearerAuth(apiKey))
                 .body(Map.of(
                         "model", model,
-                        "instructions", INSTRUCTIONS + prompt.personaInstructions(),
-                        "input", input,
+                        "instructions", prompt.instructions(),
+                        "input", prompt.inputText(),
                         "max_output_tokens", 800,
                         "store", false))
                 .retrieve()
