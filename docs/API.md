@@ -430,7 +430,6 @@
   모임 목록·상세 및 공개방 목록·방문 목록·상세의 `myProgress`, 본문 응답의 `resumePosition`,
   통합 최근 읽기, 모임·공개방의 진도 저장 v2 성공 응답에 동일하게 적용한다.
   진도 저장 v1은 정밀 위치 필드를 추가하지 않고 기존 응답 구조를 유지한다.
-  구버전 전용 `GET /api/members/me/last-reading`은 기존 응답을 유지한다.
 - 저장 기록이 없으면 `myProgress`·`resumePosition` 객체 자체가 `null`이다. 객체가 있으면 문장·offset은
   항상 값이 있으며, 해당 문장·글자가 있는 줄부터 복원한다.
   글꼴·화면 너비가 달라져도 같은 본문 위치를 기준으로 다시 배치한다.
@@ -533,28 +532,6 @@
   추가하지 않지만, 조회 API에서는 보정된 위치를 반환한다.
 - 권한·도서 이용 가능 여부·문단 소속 검증 및 최근 열람 덮어쓰기 정책은 v2와 동일하다.
   최신 클라이언트는 v2를 사용한다.
-
-### 홈 — 마지막으로 읽던 책
-`GET /api/members/me/last-reading`
-
-구버전 지원을 위해 모임 전용 계약을 유지한다. 공개방·모임 통합 조회는 10절의
-`GET /api/members/me/recent-reading`을 사용한다.
-
-응답 `200` — 전 모임 중 `lastReadAt`이 가장 최근인 것:
-```json
-{
-  "clubId": 1,
-  "clubName": "교환독서 1기",
-  "book": { "bookId": 1, "title": "운수 좋은 날", "authors": ["현진건"], "coverImageUrl": null, "passageCount": 312, "status": "DELETED" },
-  "lastReadPassageSequence": 42,
-  "progressRate": 13,
-  "lastReadAt": "2026-08-05T14:30:00"
-}
-```
-- 어떤 모임에서도 읽기 기록이 없으면 `204 No Content`.
-- 탈퇴한 모임의 읽기 기록은 재가입 전까지 후보에서 제외한다.
-- 가장 최근 기록의 도서가 삭제됐더라도 해당 기록을 건너뛰지 않는다. 저장된 위치·진도와
-  `book.status=DELETED`를 `200`으로 반환하며, Android는 이어 읽기 동작을 제공하지 않는다.
 
 ### 댓글 문장에서 본문으로 이동
 
@@ -746,16 +723,6 @@
   (`NOT_CLUB_MEMBER`), 존재하지 않는 문장은 `400` (`SENTENCE_NOT_FOUND`), 문장은 존재하지만
   모임 도서에 속하지 않으면 `400` (`SENTENCE_NOT_IN_CLUB_BOOK`)을 반환한다.
 - 모임 도서가 삭제된 경우 보존된 댓글을 반환하지 않고 `400` (`BOOK_NOT_AVAILABLE`)을 반환한다.
-
-### 문장의 댓글 목록 — deprecated 호환 API
-`GET /api/clubs/{clubId}/sentences/{sentenceId}/comments`
-
-- 기존 Android 클라이언트와의 호환을 위해 일시적으로 유지한다. 신규 클라이언트는 위의
-  `POST .../comment-detail-views`를 사용한다.
-- 응답과 오류 계약은 신규 상세 조회 API와 같다. 구버전 클라이언트의 조회도 누락되지 않도록
-  보이는 댓글 전체를 `VIEWED`로 전환한다.
-- 이 `GET`의 상태 전환은 마이그레이션 기간에만 허용하는 호환성 예외다. Android가 신규
-  `POST`로 전환되고 배포까지 완료됐음을 확인한 뒤 별도 변경에서 이 API를 제거한다.
 
 ### 댓글 작성
 `POST /api/clubs/{clubId}/sentences/{sentenceId}/comments`
@@ -1239,10 +1206,9 @@
 
 ### 공개방·모임 통합 이어 읽기
 
-- 신규 클라이언트는 `GET /api/members/me/recent-reading`을 사용한다. `space.type=PUBLIC_ROOM`이면
+- 홈 화면의 최근 읽은 책은 `GET /api/members/me/recent-reading`으로 조회한다. `space.type=PUBLIC_ROOM`이면
   `space.publicRoomId`, `space.type=CLUB`이면 `space.clubId`로 이동하고 `space.clubName`을 표시한다.
 - 방문만 하고 진도를 저장하지 않은 공개방은 후보가 아니다. 읽기 기록이 없으면 `204 No Content`다.
-- 기존 `GET /api/members/me/last-reading`은 구버전 지원을 위해 계속 모임만 반환한다.
 - 공개방 정보와 통합 최근 읽기에는 삭제된 도서가 `book.status=DELETED`로 남을 수 있다.
   `ACTIVE`일 때만 이어 읽기를 허용하고, 그 외 상태는 이용 불가로 처리한다.
 
@@ -1252,8 +1218,7 @@
   계정 삭제도 기존 API를 사용하며 공개방에 적용되는 범위는 10.9절을 따른다.
 - 공개방을 찾을 수 없으면 신규 오류 `400 PUBLIC_ROOM_NOT_FOUND`, 삭제 도서의 읽기·변경 요청에는
   `400 BOOK_NOT_AVAILABLE`을 처리한다. 공개방에는 `NOT_CLUB_MEMBER`를 적용하지 않는다.
-- 기존 도서·모임 API의 요청·응답은 변경하지 않는다. 이번 변경으로 기존 모임 응답 모델을
-  교체하거나 구버전의 최근 읽기 호출을 변경할 필요는 없다.
+- 기존 도서·모임 API의 요청·응답은 그대로 유지한다.
 
 ## 8. 엔드포인트 요약
 
@@ -1277,12 +1242,10 @@
 | GET | /api/clubs/{clubId}/passages | 본문 범위 조회 |
 | PUT | /api/clubs/{clubId}/progress | 진도 갱신 v1 (구버전 호환·첫 문장 보정) |
 | PUT | /api/v2/clubs/{clubId}/progress | 정밀 진도 갱신 v2 (구현 예정) |
-| GET | /api/members/me/last-reading | 홈: 마지막 읽던 책 |
 | GET | /api/clubs/{clubId}/comments/new-count?currentPassageId={passageId} | 탑바 새 댓글 개수 |
 | GET | /api/clubs/{clubId}/commented-sentences?currentPassageId={passageId} | 댓글 문장 목록 전체 조회 (deprecated 호환) |
 | GET | /api/v2/clubs/{clubId}/commented-sentences?currentPassageId={passageId}&filter={ALL 또는 NEW} | 댓글 문장 목록 탭별 조회 |
 | POST | /api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views | 댓글 상세 조회 + 직접 확인 |
-| GET | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 댓글 상세 조회 + 직접 확인 (deprecated 호환) |
 | POST | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 댓글 작성 |
 | PUT | /api/comments/{commentId} | 댓글 수정 |
 | DELETE | /api/comments/{commentId} | 댓글 삭제 |
@@ -1709,8 +1672,6 @@ v1 요청·응답 및 보정 규칙은 4번 「읽기 · 진도」의 ‘진도 
   Android는 `space.type`을 먼저 판별하여 해당 공간의 API·화면으로 이동한다.
 - 탈퇴한 모임의 기록은 제외한다. 가장 최근 기록의 도서가 삭제됐더라도 건너뛰지 않고
   `book.status=DELETED`와 저장된 진도를 반환한다. Android는 이어 읽기를 막는다.
-- 기존 `GET /api/members/me/last-reading`은 **참여 중인 모임만** 대상으로 기존 응답을 반환한다.
-  공개방 진도를 저장해도 기존 API에 공개방 기록이나 신규 필드를 섞지 않는다.
 
 ### 10.11 삭제 도서와 오류
 
