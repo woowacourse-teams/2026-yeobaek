@@ -48,7 +48,7 @@ public class AiReplyController {
     private final AnalyticsTracker analyticsTracker;
 
     @Operation(summary = "AI 답변 기다리기",
-            description = "질문 작성자가 최대 12초 동안 답변을 기다린다. "
+            description = "질문을 볼 수 있는 모임 회원이 최대 12초 동안 답변을 기다린다. "
                     + "답변을 반환하면 요청 회원의 읽음 상태에 반영한다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "AI 답변 댓글",

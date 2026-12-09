@@ -24,6 +24,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.domain.AiReplyJob.Status;
 import yeobaek.backend.ai.repository.AiReplyJobRepository;
 import yeobaek.backend.ai.repository.AiReplyLookup;
@@ -50,6 +51,7 @@ import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.dto.CommentLikeResponse;
 import yeobaek.backend.comment.dto.CommentResponse;
 import yeobaek.backend.comment.dto.CommentResponseV2;
+import yeobaek.backend.comment.dto.CommentResponseV2.AiReplyStatus;
 import yeobaek.backend.comment.dto.CommentedSentenceResponse;
 import yeobaek.backend.comment.dto.CommentedSentencesResponse;
 import yeobaek.backend.comment.dto.CommentsResponse;
@@ -109,11 +111,26 @@ public class CommentService {
     public CommentsResponseV2 findCommentsV2(Long memberId, Long clubId, Long sentenceId) {
         List<Comment> comments = loadComments(memberId, clubId, sentenceId, true);
         Map<Long, CommentLikeSummary> likes = loadLikes(memberId, comments);
+        Map<Long, AiReplyStatus> replyStatuses = loadAiReplyStatuses(comments);
         var response = new CommentsResponseV2(comments.stream()
-                .map(comment -> toResponseV2(comment, memberId, likes.get(comment.getId())))
+                .map(comment -> toResponseV2(comment, memberId, likes.get(comment.getId()),
+                        replyStatuses.get(comment.getId())))
                 .toList());
         recordCommentsView(memberId, clubId, sentenceId, comments);
         return response;
+    }
+
+    private Map<Long, AiReplyStatus> loadAiReplyStatuses(List<Comment> comments) {
+        List<Long> questionIds = comments.stream()
+                .filter(comment -> comment.getQuestionTargetAiParticipant() != null)
+                .map(Comment::getId)
+                .toList();
+        if (questionIds.isEmpty()) {
+            return Map.of();
+        }
+
+        return aiReplyJobRepository.findAllByQuestionCommentIdIn(questionIds).stream()
+                .collect(Collectors.toMap(AiReplyJob::getQuestionCommentId, AiReplyStatus::from));
     }
 
     private List<Comment> loadComments(Long memberId, Long clubId, Long sentenceId, boolean includeAi) {
@@ -155,8 +172,9 @@ public class CommentService {
     @Transactional
     public CommentResponseV2 createV2(Long memberId, Long clubId, Long sentenceId, CommentContent content,
                                   Long questionTargetAiParticipantId) {
-        return CommentResponseV2.withoutLike(
-                createComment(memberId, clubId, sentenceId, content, questionTargetAiParticipantId), memberId);
+        Comment comment = createComment(memberId, clubId, sentenceId, content, questionTargetAiParticipantId);
+        AiReplyStatus replyStatus = questionTargetAiParticipantId == null ? null : AiReplyStatus.PENDING;
+        return CommentResponseV2.of(comment, memberId, 0, false, replyStatus);
     }
 
     private Comment createComment(Long memberId, Long clubId, Long sentenceId, CommentContent content,
@@ -196,14 +214,15 @@ public class CommentService {
 
     @Transactional
     public Optional<CommentResponseV2> findAiReply(Long memberId, Long clubId, Long questionCommentId) {
-        if (!clubMemberRepository.existsJoinedByMemberIdAndClubId(memberId, clubId)) {
-            throw new BadRequestException(ErrorCode.NOT_CLUB_MEMBER, "모임 구성원만 AI 답변을 조회할 수 있습니다.");
-        }
+        ClubMember clubMember = clubMemberRepository.findJoinedByMemberIdAndClubId(memberId, clubId)
+                .orElseThrow(() -> new BadRequestException(
+                        ErrorCode.NOT_CLUB_MEMBER, "모임 구성원만 AI 답변을 조회할 수 있습니다."));
 
         AiReplyLookup state = aiReplyJobRepository.findReply(clubId, questionCommentId, memberId)
                 .orElseThrow(() -> new BadRequestException(
                         ErrorCode.AI_REPLY_JOB_NOT_FOUND, "이 질문에 대한 AI 답변 작업이 없습니다."));
 
+        clubMember.ensureBookAvailable();
         Status status = state.existingQuestionId() == null ? Status.CANCELLED : state.status();
         return switch (status) {
             case PENDING, PROCESSING -> Optional.empty();
@@ -224,17 +243,16 @@ public class CommentService {
         commentRepository.findByIdForUpdate(comment.getId())
                 .orElseThrow(() -> new NotFoundException(ErrorCode.COMMENT_NOT_FOUND,
                         "댓글이 존재하지 않습니다: commentId=" + comment.getId()));
-        comment.ensureBookAvailable();
-
         markAsViewed(requesterId, List.of(comment.getId()));
         CommentLikeSummary summary = commentLikeRepository.findSummaryByCommentId(requesterId, comment.getId())
                 .orElse(null);
-        return toResponseV2(comment, requesterId, summary);
+        return toResponseV2(comment, requesterId, summary, null);
     }
 
-    private CommentResponseV2 toResponseV2(Comment comment, Long memberId, CommentLikeSummary summary) {
+    private CommentResponseV2 toResponseV2(Comment comment, Long memberId, CommentLikeSummary summary,
+                                           AiReplyStatus replyStatus) {
         CommentResponseV2 response = CommentResponseV2.of(comment, memberId, summary == null ? 0 : summary.likeCount(),
-                summary != null && summary.likedByMe());
+                summary != null && summary.likedByMe(), replyStatus);
         if (response.profileImageUrl() == null) {
             return response;
         }

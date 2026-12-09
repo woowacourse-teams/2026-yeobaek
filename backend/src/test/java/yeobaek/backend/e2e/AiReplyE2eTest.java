@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static yeobaek.backend.e2e.utils.BookE2eUtils.createBook;
 import static yeobaek.backend.e2e.utils.ClubE2eUtils.createClub;
 import static yeobaek.backend.e2e.utils.ClubE2eUtils.findClubReadingIds;
+import static yeobaek.backend.e2e.utils.ClubE2eUtils.joinClub;
 import static yeobaek.backend.e2e.utils.E2eRequests.memberRequest;
 import static yeobaek.backend.e2e.utils.MemberE2eUtils.createMember;
 
@@ -19,6 +20,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -32,6 +35,9 @@ import yeobaek.backend.support.analytics.AnalyticsTracker;
 class AiReplyE2eTest extends E2eTest {
 
     private static final String FAILURE_QUESTION = "외부 호출 실패 시나리오";
+    private static final String WAITING_QUESTION = "답변을 기다리는 다른 모임 회원";
+    private static final CountDownLatch REPLY_REQUESTED = new CountDownLatch(1);
+    private static final CountDownLatch RELEASE_REPLY = new CountDownLatch(1);
     private static HttpServer provider;
 
     @MockitoBean
@@ -46,6 +52,19 @@ class AiReplyE2eTest extends E2eTest {
                 if (prompt.contains(FAILURE_QUESTION)) {
                     exchange.sendResponseHeaders(429, -1);
                     return;
+                }
+                if (prompt.contains(WAITING_QUESTION)) {
+                    REPLY_REQUESTED.countDown();
+                    try {
+                        if (!RELEASE_REPLY.await(10, TimeUnit.SECONDS)) {
+                            exchange.sendResponseHeaders(503, -1);
+                            return;
+                        }
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        exchange.sendResponseHeaders(503, -1);
+                        return;
+                    }
                 }
                 byte[] response = """
                         {"status":"completed","output":[{"type":"message","content":[
@@ -102,6 +121,72 @@ class AiReplyE2eTest extends E2eTest {
                 .post("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views", clubId, sentenceId)
                 .then().log().ifValidationFails().statusCode(200)
                 .body("comments.commentId", hasItem(replyId));
+    }
+
+    @Test
+    @DisplayName("모임 회원은 댓글 목록에서 답변 대기 중인 질문을 찾아 답변을 조회하고 본인의 읽음 상태에 반영한다")
+    void anotherMemberFindsWaitingQuestionAndReadsItsReply() throws InterruptedException {
+        long writerId = createMember(port, "질문 작성자");
+        long readerId = createMember(port, "답변을 기다리는 회원");
+        long bookId = createBook(port, "함께 답변을 읽는 도서");
+        var club = createClub(port, writerId, bookId, "함께 답변을 읽는 모임");
+        long clubId = club.clubId();
+        joinClub(port, readerId, club.joinCode());
+        ReadingIds reading = findClubReadingIds(port, readerId, clubId);
+        long participantId = invite(writerId, clubId);
+        int questionId = ask(writerId, clubId, reading.sentenceId(), participantId, WAITING_QUESTION);
+
+        try {
+            assertThat(REPLY_REQUESTED.await(5, TimeUnit.SECONDS)).isTrue();
+
+            memberRequest(port, readerId)
+                    .post("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views",
+                            clubId, reading.sentenceId())
+                    .then().log().ifValidationFails().statusCode(200)
+                    .body("comments[0].commentId", equalTo(questionId))
+                    .body("comments[0].aiReplyStatus", equalTo("PENDING"));
+        } finally {
+            RELEASE_REPLY.countDown();
+        }
+
+        memberRequest(port, readerId)
+                .get("/api/clubs/{clubId}/comments/{questionId}/ai-reply", clubId, questionId)
+                .then().log().ifValidationFails().statusCode(200)
+                .body("content", equalTo("문단을 함께 읽어볼까요?"));
+
+        memberRequest(port, readerId)
+                .queryParam("currentPassageId", reading.secondPassageId())
+                .get("/api/v2/clubs/{clubId}/comments/new-count", clubId)
+                .then().log().ifValidationFails().statusCode(200)
+                .body("newCommentCount", equalTo(0));
+
+        memberRequest(port, writerId)
+                .queryParam("currentPassageId", reading.secondPassageId())
+                .get("/api/v2/clubs/{clubId}/comments/new-count", clubId)
+                .then().log().ifValidationFails().statusCode(200)
+                .body("newCommentCount", equalTo(1));
+    }
+
+    @Test
+    @DisplayName("질문 작성자를 차단한 모임 회원은 해당 질문의 AI 답변을 조회할 수 없다")
+    void memberWhoBlockedQuestionWriterCannotReadReply() {
+        long writerId = createMember(port, "차단 대상 질문 작성자");
+        long readerId = createMember(port, "질문 작성자를 차단한 회원");
+        long bookId = createBook(port, "차단된 질문 검증 도서");
+        var club = createClub(port, writerId, bookId, "질문 공개 범위 검증 모임");
+        joinClub(port, readerId, club.joinCode());
+        long sentenceId = findClubReadingIds(port, writerId, club.clubId()).sentenceId();
+        long participantId = invite(writerId, club.clubId());
+        int questionId = ask(writerId, club.clubId(), sentenceId, participantId, "이 질문은 차단 후 보이지 않아요");
+
+        memberRequest(port, readerId)
+                .put("/api/members/me/blocks/{memberId}", writerId)
+                .then().log().ifValidationFails().statusCode(204);
+
+        memberRequest(port, readerId)
+                .get("/api/clubs/{clubId}/comments/{questionId}/ai-reply", club.clubId(), questionId)
+                .then().log().ifValidationFails().statusCode(400)
+                .body("code", equalTo("AI_REPLY_JOB_NOT_FOUND"));
     }
 
     @Test

@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.dto.CommentResponseV2;
+import yeobaek.backend.comment.dto.CommentResponseV2.AiReplyStatus;
 import yeobaek.backend.comment.dto.CommentResponse;
 import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.support.ControllerTest;
@@ -53,7 +54,7 @@ class AiQuestionCommentControllerTest extends ControllerTest {
         givenValidMember(2L);
         var createdAt = LocalDateTime.of(2026, 12, 2, 9, 0);
         var response = new CommentResponseV2(9L, 2L, "질문자", "왜일까요?", createdAt, null,
-                true, 0, false, "MEMBER", null, null, 5L, "소크라테스");
+                true, 0, false, "MEMBER", null, null, 5L, "소크라테스", AiReplyStatus.PENDING);
         given(commentService.createV2(2L, 10L, 1042L, new CommentContent("왜일까요?"), 5L)).willReturn(response);
 
         mockMvc.perform(post("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comments", 10L, 1042L)
@@ -77,7 +78,8 @@ class AiQuestionCommentControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.aiParticipantId").value((Object) null))
                 .andExpect(jsonPath("$.profileImageUrl").value((Object) null))
                 .andExpect(jsonPath("$.questionTargetAiParticipantId").value(5))
-                .andExpect(jsonPath("$.questionTargetName").value("소크라테스"));
+                .andExpect(jsonPath("$.questionTargetName").value("소크라테스"))
+                .andExpect(jsonPath("$.aiReplyStatus").value("PENDING"));
 
         verify(commentService, times(1)).createV2(2L, 10L, 1042L, new CommentContent("왜일까요?"), 5L);
     }

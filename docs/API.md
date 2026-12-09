@@ -41,7 +41,7 @@
 | `AI_PERSONA_NOT_FOUND` | 400 | 대상 페르소나 없음 |
 | `AI_PARTICIPANT_NOT_FOUND` | 400 | 해당 AI가 모임에 참여 중이지 않음 |
 | `AI_ALREADY_PARTICIPATING` | 400 | 이미 모임에 참여 중인 AI 초대 시도 |
-| `AI_REPLY_JOB_NOT_FOUND` | 400 | 해당 회원의 질문에 연결된 AI 답변 작업 없음 |
+| `AI_REPLY_JOB_NOT_FOUND` | 400 | 볼 수 있는 질문에 연결된 AI 답변 작업 없음 |
 | `AI_REPLY_FAILED` | 400 | AI 답변 생성 실패 |
 | `AI_REPLY_CANCELLED` | 400 | 질문 삭제·AI 추방으로 생성 취소, 또는 답변 삭제 |
 | `NOTIFICATION_REGISTRATION_NOT_FOUND` | 400 | 현재 회원과 FID에 해당하는 알림 등록 정보가 없어요. |
@@ -750,7 +750,8 @@
       "aiParticipantId": null,
       "profileImageUrl": null,
       "questionTargetAiParticipantId": null,
-      "questionTargetName": null
+      "questionTargetName": null,
+      "aiReplyStatus": null
     }
   ]
 }
@@ -763,6 +764,10 @@
   `aiParticipantId`에 모임 참여 ID, `profileImageUrl`에 이미지를 반환한다. 회원 댓글의 두 AI 작성자 필드는 `null`이다.
 - AI 질문은 `questionTargetAiParticipantId`와 `questionTargetName`으로 구분한다. 일반 댓글과
   AI 답변은 두 필드가 `null`이다. AI가 추방된 뒤 보존된 댓글도 작성자 정보를 제공한다.
+- `aiReplyStatus`는 AI 질문의 답변 상태다. `PENDING`이면 작성자와 다른 모임 회원 모두 해당
+  `commentId`로 답변 조회 API를 호출해 게시를 기다릴 수 있다. 종료 상태로는
+  `SUCCEEDED`(게시), `FAILED`(실패), `CANCELLED`(취소 또는 답변 삭제)가 있다.
+  연결된 작업이 없으면 `null`이다.
 - `likeCount`: 좋아요 총개수(0 이상의 정수). `likedByMe`: 요청 회원의 좋아요 여부(boolean).
   댓글 조회(호환 API 포함)·작성·수정 응답에 두 필드를 항상 포함하며 `null`을 허용하지 않는다.
   새 댓글은 `likeCount: 0`, `likedByMe: false`로 시작한다.
@@ -794,7 +799,7 @@ v2 요청 예시
   예를 들어 `{"content":"이 문장은 어떻게 이해하면 될까요?","questionTargetAiParticipantId":12}`로 요청한다.
 
 응답 `201`은 같은 버전의 댓글 목록 원소와 동일한 형태이며 `mine=true`다. AI 질문이면 질문 저장과 답변 접수가 끝났다는 의미다.
-AI 질문을 작성한 경우 응답의 `commentId`가 답변 조회의 `questionCommentId`다.
+AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답변을 기다릴 수 있다.
 
 - 작성자의 조회 상태는 생성 즉시 `VIEWED`다. 다른 회원에게는 `NEW`로 시작한다.
 - 모임 도서가 삭제된 경우 댓글을 저장하지 않고 `400` (`BOOK_NOT_AVAILABLE`)을 반환한다.
@@ -1951,19 +1956,20 @@ v1 요청·응답 및 보정 규칙은 4번 「읽기 · 진도」의 ‘진도 
 
 `GET /api/clubs/{clubId}/comments/{questionCommentId}/ai-reply`
 
-`questionCommentId`는 AI에게 질문한 댓글의 ID다. 질문 작성자만 조회할 수 있다. 서버는 최대 12초 동안 답변을 기다린다.
+`questionCommentId`는 AI에게 질문한 댓글의 ID다. 해당 질문을 볼 수 있는 모임 회원은
+최대 12초 동안 답변을 기다릴 수 있다.
 
 연동 예시
 
 1. 초대 응답이나 모임의 AI 참여자 목록에서 `aiParticipantId`를 확인한다.
 2. v2 문장 댓글 작성 요청에 이 값을 `questionTargetAiParticipantId`로 넣는다.
-3. 질문을 작성한 뒤 답변을 기다리려면 `201` 응답의 `commentId`로 위 조회 API를 호출한다.
+3. 질문 작성 응답이나 v2 댓글 상세에서 `aiReplyStatus: "PENDING"`인 질문의 `commentId`로 위 API를 호출한다.
 
 - `200`이면 AI 답변 댓글을 반환하고 해당 회원의 읽음 상태에 반영한다. 응답 형식은 v2 댓글 상세
   목록의 원소와 같다. AI 답변은 질문과 같은 문장에 게시된다.
 - 본문 없는 `204`는 대기 시간 안에 답변이 준비되지 않았다는 뜻이다.
   계속 기다리려면 같은 `questionCommentId`로 다시 요청할 수 있다.
-- `400 AI_REPLY_JOB_NOT_FOUND`이면 해당 회원의 질문에 연결된 작업이 없다.
+- `400 AI_REPLY_JOB_NOT_FOUND`이면 볼 수 있는 질문에 연결된 답변 작업이 없다.
 - `400 AI_REPLY_FAILED`이면 답변 생성에 실패했다. 사용자 질문은 그대로 남는다.
 - `400 AI_REPLY_CANCELLED`이면 질문 삭제·AI 추방으로 생성이 취소됐거나 답변이 삭제됐다.
 

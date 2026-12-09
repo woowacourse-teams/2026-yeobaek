@@ -81,7 +81,8 @@ public class CommentController {
     }
 
     @Operation(summary = "문장의 댓글 상세 조회와 직접 확인",
-            description = "회원 댓글과 AI 답변을 작성일 오름차순으로 반환하고 VIEWED로 전환한다.")
+            description = "회원 댓글과 AI 답변을 반환하고 읽음 처리한다. "
+                    + "AI 질문의 aiReplyStatus가 PENDING이면 그 댓글 ID로 답변을 기다릴 수 있다.")
     @PostMapping("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
     public CommentsResponseV2 findCommentDetailsV2(@AuthMember Long memberId,
                                                @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,

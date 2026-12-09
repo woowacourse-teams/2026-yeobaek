@@ -1,5 +1,6 @@
 package yeobaek.backend.ai.repository;
 
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -51,12 +52,19 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             """)
     int finishProcessing(@Param("jobId") Long jobId, @Param("status") AiReplyJob.Status status);
 
+    List<AiReplyJob> findAllByQuestionCommentIdIn(List<Long> questionCommentIds);
+
     @Query("""
             select new yeobaek.backend.ai.repository.AiReplyLookup(job.status, job.replyCommentId, question.id)
             from AiReplyJob job
             left join Comment question on question.id = job.questionCommentId
-            where job.clubId = :clubId and job.questionCommentId = :questionId and job.questionWriterId = :writerId
+            where job.clubId = :clubId and job.questionCommentId = :questionId
+              and (question.id is not null or job.questionWriterId = :memberId)
+              and not exists (
+                  select mb.id from MemberBlock mb
+                  where mb.blocker.id = :memberId and mb.blocked.id = job.questionWriterId
+              )
             """)
     Optional<AiReplyLookup> findReply(@Param("clubId") Long clubId, @Param("questionId") Long questionId,
-                                    @Param("writerId") Long writerId);
+                                    @Param("memberId") Long memberId);
 }
