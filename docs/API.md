@@ -3,6 +3,21 @@
 > 기반 문서: [`PRD.md`](PRD.md) · 상태: **구현 계약**
 > 이 문서는 백엔드 구현과 Android 연동이 따르는 API 계약의 기준이다. 런타임 OpenAPI 스펙(`/v3/api-docs`)과 Swagger UI(`/docs`)도 이 계약을 따른다.
 
+## 목차
+
+- [0. 공통 규약](#0-공통-규약)
+- [1. 회원](#1-회원)
+- [2. 도서](#2-도서)
+- [3. 모임](#3-모임)
+- [4. 공개방](#4-공개방)
+- [5. 읽기와 진도](#5-읽기와-진도)
+- [6. 댓글](#6-댓글)
+- [7. 기기별 알림 설정](#7-기기별-알림-설정)
+- [8. 관리자](#8-관리자)
+- [9. 엔드포인트 전체 목록](#9-엔드포인트-전체-목록)
+
+연동 흐름과 클라이언트 적용 안내는 [클라이언트 연동 가이드](API_연동_가이드.md), 배포 전 별도 과제는 [App Store 배포 전 후속 과제](App_Store_배포_전_후속_과제.md)를 참고한다.
+
 ## 0. 공통 규약
 
 - Base path: `/api` (호스트는 배포 후 공유)
@@ -78,6 +93,34 @@
 | 관리자 작가·작품 목록 | `status=ACTIVE`로 표시 | 삭제 도서도 `status=DELETED`로 표시 |
 | 동일 도서 업로드 | 활성 중복이면 차단 | 삭제된 중복만 있으면 새 ID로 허용 |
 
+### 공개방의 공통 API 적용
+
+아래 공통 API는 공개방에도 적용한다. 기존 모임 댓글의 요청·응답·권한은 유지한다.
+
+| 기존 API | 공개방에 적용할 계약 |
+|---|---|
+| `PUT /api/comments/{commentId}` | 요청 `{"content": "수정된 내용"}`, 1~1000자. 본인 댓글만 수정, `200` 댓글 객체 |
+| `DELETE /api/comments/{commentId}` | 본인 댓글만 삭제, `204 No Content` |
+| `POST /api/comments/{commentId}/reports` | 본문 없음. 보이는 타인 댓글 신고, 반복 신고도 `204 No Content` |
+| `PUT /api/comments/{commentId}/likes` | 좋아요 추가. 요청·응답·정책은 [댓글](#6-댓글)과 동일, 모임 소속·방문 기록 불필요 |
+| `DELETE /api/comments/{commentId}/likes` | 좋아요 취소. 요청·응답·정책은 [댓글](#6-댓글)과 동일, 모임 소속·방문 기록 불필요 |
+| `GET /api/members/me/blocks` | 기존 차단 목록 계약 그대로 사용 |
+| `PUT /api/members/me/blocks/{memberId}` | 기존 서비스 전체 단방향 차단을 공개방 댓글에도 적용 |
+| `DELETE /api/members/me/blocks/{memberId}` | 기존 차단 해제 계약 그대로 사용 |
+| `DELETE /api/members/me` | 공개방 방문·진도·작성 댓글·확인 상태·좋아요도 기존 계정 삭제 완료 시점에 함께 제거 |
+
+- `commentId`는 모임·공개방 전체에서 댓글 하나를 유일하게 식별한다. 이는 단일 테이블이나
+  공통 내부 모델을 요구하지 않는다. 수정·삭제·신고·좋아요에 공간 종류나 ID를 추가로 보내지 않는다.
+- 공개방 댓글에는 모임 소속 조건을 적용하지 않는다. 본인 댓글의 수정·삭제는 회원과 도서가
+  유효하면 가능하다. 모임 댓글에는 기존 모임 소속 조건을 계속 적용한다.
+- 없는 댓글의 수정·삭제·신고는 `400 COMMENT_NOT_FOUND`, 남의 댓글 수정·삭제는
+  `403 NOT_COMMENT_OWNER`, 본인 댓글 신고는 `400 CANNOT_REPORT_OWN_COMMENT`다.
+- 차단한 작성자의 댓글은 목록·집계에서 제외하고, 해당 댓글의 신고에는 `400 COMMENT_NOT_FOUND`를
+  반환한다. 차단은 단방향이며 상대방의 댓글 작성·수정·삭제 권한을 바꾸지 않는다.
+- 신고만으로 댓글을 숨기지 않는다. 같은 회원의 같은 댓글 재신고는 중복 접수하지 않는다.
+- 계정 삭제 후 해당 회원의 방문은 인기순 집계에서도 제외한다. 공개방 자체와 다른 회원의
+  데이터는 유지한다. 즉시 삭제의 범위와 완료 시점은 기존 계정 삭제 계약을 확장한 것이다.
+
 ## 1. 회원
 
 ### 회원 생성
@@ -148,7 +191,7 @@
 ### 계정 삭제
 `DELETE /api/members/me`
 
-공개방 도입 후의 방문·진도·댓글 데이터 삭제 범위는 10.9절에서 이 계약을 확장한다.
+공개방 도입 후의 방문·진도·댓글 데이터 삭제 범위는 [공개방의 공통 API 적용](#공개방의-공통-api-적용)에서 이 계약을 확장한다.
 
 요청 본문은 없다.
 
@@ -356,7 +399,7 @@
 - 삭제된 도서의 모임도 목록에서 제거하지 않는다. 도서 식별 정보와 저장된 진도는 그대로
   반환하고 `book.status`만 `DELETED`로 내려준다.
 
-### 모임 상세 (2026-08-07 추가 — 프로토타입 대조 결정)
+### 모임 상세
 `GET /api/clubs/{clubId}`
 
 모임 상세 화면용: 초대 코드 표시·복사, 참여자 목록, 내 진행률.
@@ -389,11 +432,222 @@
 - 삭제된 도서의 기존 모임도 상세 정보를 반환한다. 모임·참여자·초대 코드·저장된 진도는
   유지하고 `book.status`를 `DELETED`로 반환하지만, 해당 코드로 신규 참여하는 요청은 차단한다.
 
-## 4. 읽기 · 진도
+## 4. 공개방
 
-모임에서의 읽기는 해당 모임 맥락에서 이루어진다 (진도·댓글이 모임 단위이므로).
+기능 범위는 [P-156 공개방](https://linear.app/yeobaek/issue/P-156/공개방)과 2026-09-23 API 계약
+논의를 따른다. [P-269 구조 개편](https://linear.app/yeobaek/issue/P-269/스키마-and-코드-구조-개편)과
+독립적인 HTTP 계약이며, 테이블·모듈·클래스·집계 저장 방식은 규정하지 않는다.
 
-이 절은 기존 모임 읽기 계약이다. 공개방의 독립 진도와 통합 최근 읽기는 10절에서 정의한다.
+### 공개방 범위와 공통 규칙
+
+- 이용 가능한 책마다 공개방을 하나 제공한다. 공개방에는 모임 이름·참여 코드·가입/탈퇴 상태가 없다.
+  생성·삭제·가입/탈퇴 API는 제공하지 않는다.
+- [공통 규약](#0-공통-규약)의 `X-Member-Id`, JSON, 시각 형식, 오류 응답 규약을 적용한다. 여기서 자유로운 접근은
+  유효한 회원이 모임 가입 없이 이용할 수 있다는 뜻이다. 비회원 접근은 추가하지 않는다.
+- 공개방의 진도·댓글·댓글 확인 상태는 같은 책의 다른 모임과 분리한다. 사용자 차단은 서비스
+  전체에 적용한다. 공개방의 방문 기록은 읽기·댓글 기능을 사용할 수 있는 권한의 조건이 아니다.
+- 본문·목차, 이어 읽기·진도, 댓글 작성·수정·삭제, 새 댓글·직접 확인·미래 문장 가림,
+  신고·차단을 제공한다. 리뷰와 공개방 인원수 표시는 포함하지 않는다.
+- `publicRoomId`는 책·모임 ID와 별개의 식별자다. 클라이언트는 ID를 서로 변환하거나 값이 같다고
+  가정하지 않는다. 신규 계약의 ID는 양의 64비트 정수이며, 순서·내부 저장 구조를 의미하지 않는다.
+- 전체 공개방과 방문한 공개방은 모두 **전체 반환**한다. `page`, `size`, `cursor`, `nextCursor`를
+  계약에 추가하지 않는다. 필요성이 확인되면 기존 전체 반환을 유지하면서 페이지네이션 계약을 별도로 추가한다.
+- 인원수·누적 방문 회원 수 필드는 응답에 포함하지 않는다. 댓글의 `commentCount` 등 독서에
+  필요한 기존 집계 필드는 유지한다.
+- 이 절에서 별도로 바꾸지 않은 독서·댓글의 요청·응답·행동 규칙은 [읽기와 진도](#5-읽기와-진도)와 [댓글](#6-댓글)의 공개 계약을 따른다.
+  기존 절의 DB·트랜잭션·저장 행 등에 대한 구현 설명은 공개방의 구현 제약으로 가져오지 않는다.
+
+### 공개방 응답 데이터
+
+아래 이름은 JSON 구조를 설명하기 위한 명칭이며 서버 내부 타입을 지정하지 않는다.
+표의 필드는 모두 존재한다. `null` 허용을 명시한 필드만 `null`일 수 있다.
+
+| 구조 | 필드 | 타입·의미 |
+|---|---|---|
+| 도서 요약 | `bookId` | 도서 ID |
+| 도서 요약 | `title` | 문자열, 제목 |
+| 도서 요약 | `authors` | 문자열 배열, 작가명 |
+| 도서 요약 | `coverImageUrl` | 문자열 또는 `null`; 없으면 클라이언트 기본 표지 사용 |
+| 도서 요약 | `passageCount` | 정수, 전체 문단 수 |
+| 도서 요약 | `status` | `ACTIVE`일 때만 읽기 허용 |
+| 진도 | `lastReadPassageSequence` | 정수, 최근 열람 문단의 도서 전체 순서 |
+| 진도 | `lastReadSentenceId` | 문장 ID. 기존 기록·v1 저장 요청은 저장 문단의 첫 문장 ID로 보완 |
+| 진도 | `lastReadCharacterOffset` | 0부터 시작하는 UTF-16 코드 단위 offset. 기존 기록·v1 저장 요청은 `0`으로 보완 |
+| 진도 | `progressRate` | 0~100 정수. `lastReadPassageSequence / passageCount * 100` 반올림 |
+| 진도 | `lastReadAt` | 마지막 진도 저장 시각 |
+| 공개방 요약 | `publicRoomId` | 공개방 ID |
+| 공개방 요약 | `book` | 도서 요약 |
+| 공개방 요약 | `myProgress` | 진도. 저장한 적이 없으면 `null` |
+
+방문만 해서는 진도를 만들지 않는다. 공개방에 진입할 때 `myProgress=null`이면 첫 문단부터
+시작하고, 값이 있으면 `lastReadPassageSequence`를 포함한 본문을 조회한 뒤 저장된 문장·글자가
+있는 줄부터 이어 읽는다. 위치 규칙은 [정밀 이어 읽기 위치](#정밀-이어-읽기-위치-구현-예정)을 따른다.
+
+### 공개방 목록과 검색
+
+`GET /api/public-rooms?keyword={검색어}&sort=MOST_VISITED`
+
+| 쿼리 | 필수 | 계약 |
+|---|---|---|
+| `keyword` | 아니오 | 도서 제목 **또는** 작가 이름에 부분 일치하는 공개방만 반환. 미지정·빈 문자열·공백만 있으면 전체 목록 |
+| `sort` | 아니오 | 생략하면 서비스 기본 정렬. 현재 명시적으로 지원하는 값은 `MOST_VISITED` |
+
+- 현재 기본 정렬과 `MOST_VISITED`는 **중복을 제외한 누적 방문 회원 수 내림차순**이다.
+  한 회원의 같은 방 재방문은 순위 계산에 사용하는 회원 수를 늘리지 않는다.
+- 생략한 `sort`의 기본 기준은 서비스 정책에 따라 향후 바뀔 수 있다. 명시한 `MOST_VISITED`의
+  의미를 주간 독서순이나 주간 댓글순으로 바꾸지는 않는다.
+- 향후 정렬은 별도 `sort` 값으로 추가한다. 최근 7일 독서순·댓글순의 값 이름과 집계 정책은
+  아직 지원 계약에 포함하지 않는다. 정렬이 추가되어도 같은 목록 경로와 응답 구조를 사용한다.
+- 빈 문자열 또는 지원하지 않는 `sort`는 `400 INVALID_REQUEST`다. 무시하거나 기본값으로 대체하지 않는다.
+- 도서 목록 · 검색과 동일하게 `keyword`가 제목 또는 작가 이름 중 하나에 부분 일치하면 검색 결과에 포함한다.
+  작가가 여러 명이면 한 명의 이름에만 일치해도 포함하며, 공개방 하나는 결과에 한 번만 반환한다.
+  예를 들어 `keyword=운수`는 제목이 “운수 좋은 날”인 공개방을, `keyword=현진`은 작가가
+  “현진건”인 공개방을 검색한다.
+- `keyword`가 없거나 빈 문자열·공백만 있으면 모든 이용 가능한 책의 공개방을 반환한다.
+  검색 결과에도 방문한 공개방을 포함하며, 목록·검색 모두 삭제 도서의 공개방은 제외한다.
+- 검색 결과에도 `sort`의 정렬 기준을 동일하게 적용하며, 결과는 페이지네이션 없이 전체 반환한다.
+  응답 구조는 기존 공개방 목록과 같다.
+- 같은 누적 방문 회원 수 사이의 상대 순서는 보장하지 않는다. 클라이언트는 자체 재정렬하지 않고
+  서버가 반환한 배열 순서를 표시한다.
+
+응답 `200`:
+
+```json
+{
+  "publicRooms": [
+    {
+      "publicRoomId": 12,
+      "book": {
+        "bookId": 1,
+        "title": "운수 좋은 날",
+        "authors": ["현진건"],
+        "coverImageUrl": null,
+        "passageCount": 312,
+        "status": "ACTIVE"
+      },
+      "myProgress": null
+    }
+  ]
+}
+```
+
+향후 정렬 선택 UI에서는 서버가 지원한다고 명세된 `sort` 값만 요청한다.
+결과가 없으면 `publicRooms: []`다.
+
+목록 항목의 `publicRoomId`로 공개방에 진입한다.
+기존 `GET /api/books`와 도서 상세 응답은 변경하지 않는다.
+
+### 방문한 공개방 목록
+
+`GET /api/members/me/public-rooms`
+
+요청 본문과 쿼리 파라미터는 없다. 응답 `200`:
+
+```json
+{
+  "publicRooms": [
+    {
+      "publicRoomId": 12,
+      "book": {
+        "bookId": 1,
+        "title": "운수 좋은 날",
+        "authors": ["현진건"],
+        "coverImageUrl": null,
+        "passageCount": 312,
+        "status": "ACTIVE"
+      },
+      "myProgress": null,
+      "lastVisitedAt": "2026-09-23T14:30:00"
+    }
+  ]
+}
+```
+
+- 각 항목은 공개방 요약과 `lastVisitedAt`(최근 방문 시각, `null` 불가)이다. 방마다 최대 한 항목만 반환한다.
+- `lastVisitedAt` 내림차순이며 재방문하면 맨 앞으로 이동한다. 같은 시각끼리의 상대 순서는 보장하지 않는다.
+- 삭제 도서의 공개방은 숨긴다. 남은 항목이 없으면 `publicRooms: []`다.
+- 조회는 방문 시각·진도·댓글 확인 상태를 변경하지 않는다.
+
+### 공개방 상세
+
+`GET /api/public-rooms/{publicRoomId}`
+
+응답 `200`은 공개방 요약에 `lastVisitedAt`을 추가한 객체다.
+
+```json
+{
+  "publicRoomId": 12,
+  "book": {
+    "bookId": 1,
+    "title": "운수 좋은 날",
+    "authors": ["현진건"],
+    "coverImageUrl": null,
+    "passageCount": 312,
+    "status": "ACTIVE"
+  },
+  "myProgress": null,
+  "lastVisitedAt": null
+}
+```
+
+- 방문 기록이 없으면 `lastVisitedAt=null`이다. 방문 여부와 관계없이 조회할 수 있다.
+- 목차는 `book.bookId`로 기존 `GET /api/books/{bookId}`를 호출해 얻는다.
+- 삭제된 책도 이미 알고 있는 공개방 ID로 조회하면 식별 정보·저장 진도와 `book.status=DELETED`를
+  반환한다. 이 조회는 읽기 허용을 뜻하지 않는다.
+- 조회는 방문 기록·진도·댓글 확인 상태를 변경하지 않는다.
+
+### 공개방 방문 기록
+
+`POST /api/public-rooms/{publicRoomId}/visits`
+
+요청 본문은 없다. 응답 `204 No Content`.
+
+- 클라이언트는 공개방 독서 화면에 진입하면 즉시 호출한다. 목록 카드·진입 확인창을 보는 것만으로
+  호출하지 않는다. 통합 최근 읽기를 통해 공개방에 다시 진입할 때도 호출한다.
+- 성공하면 최초 방문은 방문 목록에 추가하고, 재방문은 `lastVisitedAt`을 이번 방문 시각으로 갱신한다.
+- 재요청·동시 최초 요청으로 방문 목록 항목이나 누적 방문 회원 수가 중복 증가하지 않는다.
+  다만 성공한 호출마다 방문 시각이 갱신되므로 전체 응답 상태가 불변인 멱등 요청으로 취급하지 않는다.
+- 응답 유실로 재시도해도 방문자는 중복 집계되지 않는다. 이미 성공한 요청의 방문 기록은 응답
+  유실만으로 취소되지 않는다.
+- 방문은 진도·`lastReadAt`·댓글 확인 상태를 변경하지 않는다. 방문만 한 공개방은 통합 최근 읽기의 후보가 아니다.
+- 삭제 도서에는 `400 BOOK_NOT_AVAILABLE`을 반환하며 방문 시각을 갱신하지 않는다.
+
+### 공개방의 삭제 도서와 오류
+
+| 영역 | 도서 삭제 후 동작 |
+|---|---|
+| 전체·방문 공개방 목록 | 해당 공개방을 숨김 |
+| 이미 아는 ID로 공개방 정보 조회 | 식별 정보·저장 진도와 `book.status=DELETED` 반환 |
+| 통합 최근 읽기 | 가장 최근이면 기록과 `DELETED` 유지, 다른 책으로 대체하지 않음 |
+| 방문 기록 | `400 BOOK_NOT_AVAILABLE`, 방문 시각 갱신 없음 |
+| 목차·본문·진도·댓글 조회/작성/수정/삭제/신고·좋아요 | `400 BOOK_NOT_AVAILABLE` |
+
+도서 삭제만으로 기존 댓글·진도·방문 기록·좋아요를 지우지는 않는다. 삭제 도서에서 읽기·댓글 기능을
+다시 제공하는 계약은 이번 범위에 포함하지 않는다.
+
+| 조건 | HTTP | `code` |
+|---|---|---|
+| 회원 헤더 누락·형식 오류, 입력 필드·쿼리·경로 ID 형식 오류 | 400 | `INVALID_REQUEST` |
+| 존재하지 않는 요청 회원 | 400 | `MEMBER_NOT_FOUND` |
+| 존재하지 않는 공개방 | 400 | `PUBLIC_ROOM_NOT_FOUND` |
+| 삭제 도서에서 위 표의 읽기·변경 동작 시도 | 400 | `BOOK_NOT_AVAILABLE` |
+| 진도 요청의 문단이 없거나 다른 책 소속 | 400 | `PASSAGE_NOT_FOUND` |
+| 진도 요청에 값이 있는 문장 ID가 존재하지 않음 | 400 | `SENTENCE_NOT_FOUND` |
+| 진도 v2 필드 누락·`null`, 문장이 요청 문단 소속이 아님, 필드 타입·범위·문자 경계 오류 | 400 | `INVALID_REQUEST` |
+| 댓글 발견 요청의 현재 문단이 없거나 다른 책 소속 | 400 | `INVALID_REQUEST` |
+| 댓글 상세·작성 요청의 문장이 없거나 다른 책 소속 | 400 | `SENTENCE_NOT_FOUND` |
+| 없는 댓글 또는 신고·좋아요 요청자에게 보이지 않는 댓글 | 400 | `COMMENT_NOT_FOUND` |
+| 본인 댓글 신고 | 400 | `CANNOT_REPORT_OWN_COMMENT` |
+| 타인 댓글 수정·삭제 | 403 | `NOT_COMMENT_OWNER` |
+
+공개방 경로에는 `NOT_CLUB_MEMBER`를 적용하지 않는다. 오류 본문은 `{code, message}`이며
+`message`는 클라이언트 분기 기준이 아니다. 여러 오류 조건을 동시에 만족할 때 코드의 우선순위는
+별도 보장하지 않는다.
+
+## 5. 읽기와 진도
+
+모임·공개방에 공통으로 적용하는 위치 규칙과 통합 최근 읽기를 먼저 정의하고, 공간별 본문 조회·진도 저장 API를 정리한다.
+진도는 공간별로 독립적으로 저장하며 같은 책의 공개방·다른 모임과 섞지 않는다.
 
 ### 정밀 이어 읽기 위치 (구현 예정)
 
@@ -439,7 +693,54 @@
   본문과 텍스트 레이아웃을 준비한 뒤 정밀 위치로 한 번 이동한다. 복원 완료 전 임시 화면 위치를
   저장하지 않는다. 저장 문장을 찾지 못하거나 offset으로 복원할 수 없으면 저장 문단의 처음으로 이동한다.
 
-### 본문 범위 조회
+### 통합 최근 읽기 (홈)
+
+`GET /api/members/me/recent-reading`
+
+공개방과 현재 참여 중인 모임에서 저장한 진도 중 `lastReadAt`이 가장 최근인 기록 하나를 반환한다.
+방문만 하고 진도를 저장하지 않은 공개방은 후보가 아니며, 후보가 없으면 `204 No Content`다.
+동일한 최신 시각의 후보가 여러 개면 그중 하나를 반환하며 동률 선택 기준에 의존하지 않는다.
+
+공개방 응답 `200`:
+
+```json
+{
+  "space": { "type": "PUBLIC_ROOM", "publicRoomId": 12 },
+  "book": {
+    "bookId": 1,
+    "title": "운수 좋은 날",
+    "authors": ["현진건"],
+    "coverImageUrl": null,
+    "passageCount": 312,
+    "status": "ACTIVE"
+  },
+  "lastReadPassageSequence": 42,
+  "lastReadSentenceId": 5012,
+  "lastReadCharacterOffset": 7,
+  "progressRate": 13,
+  "lastReadAt": "2026-09-23T14:35:00"
+}
+```
+
+모임인 경우 같은 응답 구조의 `space`가 다음 객체다.
+
+```json
+{ "type": "CLUB", "clubId": 1, "clubName": "교환독서 1기" }
+```
+
+| `space.type` | 필수 필드 | 포함하지 않는 필드 |
+|---|---|---|
+| `PUBLIC_ROOM` | `publicRoomId` | `clubId`, `clubName` |
+| `CLUB` | `clubId`, `clubName` | `publicRoomId` |
+
+- `space`, `book`, 진도 필드는 모두 필수이며 `null`이 아니다. `book.coverImageUrl`만 `null`일 수 있다.
+  정밀 위치와 기존 데이터 보완 규칙은 [정밀 이어 읽기 위치](#정밀-이어-읽기-위치-구현-예정)을 따른다.
+  Android는 `space.type`을 먼저 판별하여 해당 공간의 API·화면으로 이동한다.
+- 탈퇴한 모임의 기록은 제외한다. 가장 최근 기록의 도서가 삭제됐더라도 건너뛰지 않고
+  `book.status=DELETED`와 저장된 진도를 반환한다. Android는 이어 읽기를 막는다.
+
+### 모임 본문 범위 조회
+
 `GET /api/clubs/{clubId}/passages?from={sequence}&to={sequence}`
 
 - `from`·`to`: 전체 순서 기준 범위 (양 끝 포함). `to - from + 1 ≤ 100`, 초과 시 `400`.
@@ -484,7 +785,8 @@
   한 문단의 문장 `content`를 `sequence` 순서로 연결하면 원래 문단 원문이 복원된다.
 - 모임 도서가 삭제된 경우 본문을 반환하지 않고 `400` (`BOOK_NOT_AVAILABLE`)을 반환한다.
 
-### 진도 갱신 v2 (최근 열람 보고 · 구현 예정)
+### 모임 진도 갱신 v2 (구현 예정)
+
 `PUT /api/v2/clubs/{clubId}/progress`
 
 요청:
@@ -504,11 +806,11 @@
 ```
 - 항상 마지막 열람 본문으로 덮어쓴다 (앞부분 재열람 시 진도율 후퇴 — PRD 3.4 트레이드오프).
 - 클라이언트는 일반 뷰어를 종료할 때 화면 상단 읽기 위치의 문단 ID·문장 ID·offset으로 호출한다.
-  v2의 필수 필드 검증·복원은 4번 「읽기 · 진도」의 ‘정밀 이어 읽기 위치’ 항목을 따른다. 본문을 읽는 동안에는 진도 갱신
+  v2의 필수 필드 검증·복원은 [정밀 이어 읽기 위치](#정밀-이어-읽기-위치-구현-예정)을 따른다. 본문을 읽는 동안에는 진도 갱신
   호출을 늘리지 않고, 댓글 발견 API에 현재 문단 ID를 조회 경계로 전달한다.
 - 모임 도서가 삭제된 경우 저장된 진도를 변경하지 않고 `400` (`BOOK_NOT_AVAILABLE`)을 반환한다.
 
-### 진도 갱신 v1 (구버전 호환)
+### 모임 진도 갱신 v1 (구버전 호환)
 
 `PUT /api/clubs/{clubId}/progress`
 
@@ -533,6 +835,64 @@
 - 권한·도서 이용 가능 여부·문단 소속 검증 및 최근 열람 덮어쓰기 정책은 v2와 동일하다.
   최신 클라이언트는 v2를 사용한다.
 
+### 공개방 본문 범위 조회
+
+`GET /api/public-rooms/{publicRoomId}/passages?from={sequence}&to={sequence}`
+
+`from`, `to`는 필수 정수다. `1 <= from <= to`, `to - from + 1 <= 100`을 만족해야 하며,
+위반하면 `400 INVALID_REQUEST`다. 양 끝을 포함하는 범위에서 존재하는 문단을 순서대로 반환한다.
+마지막 문단을 넘는 구간은 제외하고, 해당 범위에 문단이 없으면 `passages: []`다.
+
+응답 `200`의 구조는 [모임 본문 범위 조회](#모임-본문-범위-조회)와 같다. `passages[]`는 `passageId`, `sequence`,
+`chapterId`, `sentences[]`를 포함하고, 각 문장은 `sentenceId`, 문단 내 `sequence`, `content`,
+`commentCount`를 포함한다. 문자열의 공백·개행은 보존한다. `commentCount`는 **이 공개방에서
+요청 회원에게 보이는 댓글 수**이며 모임 댓글이나 차단한 작성자의 댓글을 섞지 않는다.
+
+`resumePosition`은 요청 회원의 **이 공개방** 마지막 저장 위치이며, 다른 모임의 위치를 섞지 않는다.
+저장 기록이 없으면 `null`이다. 범위 밖 위치 반환과 최초 복원 규칙은 [모임 본문 범위 조회](#모임-본문-범위-조회)을 따른다.
+본문 조회는 방문·진도·댓글 확인 상태를 변경하지 않는다.
+
+### 공개방 진도 갱신 v2 (구현 예정)
+
+`PUT /api/v2/public-rooms/{publicRoomId}/progress`
+
+요청:
+
+```json
+{ "passageId": 1042, "sentenceId": 5012, "characterOffset": 7 }
+```
+
+응답 `200`:
+
+```json
+{
+  "lastReadPassageSequence": 42,
+  "lastReadSentenceId": 5012,
+  "lastReadCharacterOffset": 7,
+  "progressRate": 13,
+  "lastReadAt": "2026-09-23T14:35:00"
+}
+```
+
+- 기존 모임처럼 일반 뷰어 종료 시 화면 상단 읽기 위치의 문단 ID·문장 ID·offset으로 호출한다.
+  v2의 필수 필드 검증·복원은 [정밀 이어 읽기 위치](#정밀-이어-읽기-위치-구현-예정)을 따른다. 최근 열람 위치로 덮어쓰며
+  앞부분 재열람을 저장하면 진도율이 후퇴할 수 있다.
+- 성공하면 이 공개방의 내 진도와 `lastReadAt`만 갱신하고 통합 최근 읽기 선정에 반영한다.
+  모임 진도·방문 시각·댓글 확인 상태는 변경하지 않는다.
+- 본문 이동·목차 이동·댓글 문장의 “보러 가기”와 원래 위치로 돌아가기도 [댓글 문장에서 본문으로 이동](#댓글-문장에서-본문으로-이동)의 일반 뷰어 규칙을
+  따른다. 서버에 이전 진도를 보관·복원하는 별도 API를 추가하지 않는다.
+- `passageId` 누락·형식 오류는 `400 INVALID_REQUEST`, 없거나 이 책에 속하지 않는 문단은
+  `400 PASSAGE_NOT_FOUND`다.
+
+### 공개방 진도 갱신 v1 (구버전 호환)
+
+`PUT /api/public-rooms/{publicRoomId}/progress`
+
+요청은 `{ "passageId": 1042 }`이며, 응답은 기존의 `lastReadPassageSequence`, `progressRate`,
+`lastReadAt`만 포함한다. 서버가 요청 문단의 첫 문장 ID와 offset `0`으로 보정해 저장한다.
+v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-갱신-v1-구버전-호환)과 같고, 권한·문단 소속·도서 이용 가능 여부와
+갱신 대상은 이 공개방의 규칙을 따른다. 최신 클라이언트는 v2를 사용한다.
+
 ### 댓글 문장에서 본문으로 이동
 
 댓글 바텀시트의 “보러 가기”는 별도 뷰어 모드를 만들지 않고 일반 뷰어의 해당 위치로 이동한다.
@@ -546,10 +906,10 @@
 - 돌아가기는 기억한 문단으로 일반 뷰어를 다시 이동하는 동작이다. 서버에 이전 진도를 보관하거나
   복원하는 별도 API를 추가하지 않으며, 돌아간 뒤에도 일반 뷰어의 진도 저장 규칙을 적용한다.
 
-## 5. 댓글
+## 6. 댓글
 
 이 절의 모임 소속·탈퇴 조건은 모임 댓글에 적용한다. 공개방 도입 후 공통 댓글 수정·삭제·신고·좋아요
-경로에 공개방 댓글을 전달하는 경우의 권한과 오류는 10.9절에서 정의한다.
+경로에 공개방 댓글을 전달하는 경우의 권한과 오류는 [공개방의 공통 API 적용](#공개방의-공통-api-적용)에서 정의한다.
 
 댓글 목록 조회와 작성은 문장을 대상으로 한다. 존재하지 않는 문장을 지정하면 `400`
 (`SENTENCE_NOT_FOUND`), 문장은 존재하지만 모임 도서에 속하지 않으면 `400`
@@ -819,7 +1179,155 @@
 - 클라이언트는 신고 성공 후 “이 사용자를 차단할까요?”를 제안할 수 있다. 사용자가 차단을
   선택하면 별도의 사용자 차단 API를 호출한다.
 
-## 6. 관리자 (안드로이드 비대상)
+### 공개방 댓글 조회와 작성
+
+모든 집계·목록·직접 확인은 해당 공개방의 댓글 중 요청 회원에게 보이는 댓글만 대상으로 한다.
+진도 경계는 저장 진도가 아니라 요청의 `currentPassageId`다. 이 파라미터는 진도와 방문 시각을 변경하지 않는다.
+아래 API 모두 없는 공개방에는 `400 PUBLIC_ROOM_NOT_FOUND`, 삭제 도서에는
+`400 BOOK_NOT_AVAILABLE`을 반환한다. 모임 소속 조건은 적용하지 않는다.
+
+| 기능과 경로 | 요청 | 성공 응답 및 [댓글](#6-댓글)과 공유하는 규칙 |
+|---|---|---|
+| `GET /api/public-rooms/{publicRoomId}/comments/new-count` | 필수 쿼리 `currentPassageId` | `200 {"newCommentCount": 3}`. 현재 문단까지의 보이는 `NEW` 댓글 수. 상태 변경 없음 |
+| `GET /api/public-rooms/{publicRoomId}/commented-sentences` (deprecated) | 필수 쿼리 `currentPassageId` | `200 {"commentedSentences": [...]}`. [댓글 문장 목록 전체 조회](#댓글-문장-목록-전체-조회-deprecated)의 모든 필드·정렬·가림·전체 반환 규칙 유지 |
+| `GET /api/v2/public-rooms/{publicRoomId}/commented-sentences` | 필수 쿼리 `currentPassageId`, `filter=ALL\|NEW` | [댓글 문장 목록 조회 v2](#댓글-문장-목록-조회-v2)의 요청·응답·동작을 그대로 적용 |
+| `POST /api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comment-detail-views` | 본문 없음 | `200 {"comments": [...]}`. 작성일 오름차순의 댓글 객체와 직접 확인 처리 |
+| `POST /api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comments` | `{"content": "이 문장에서 멈칫했어요."}`. `content` 1~1000자 | `201`, 생성한 댓글 객체 하나. 작성자에게 즉시 `VIEWED` |
+
+댓글 객체는 아래와 같다. `updatedAt`만 `null`을 허용한다. 조회·작성·수정 응답의
+`likeCount`·`likedByMe`와 좋아요 정책은 [댓글](#6-댓글)을 따른다.
+
+```json
+{
+  "commentId": 7,
+  "memberId": 2,
+  "nickname": "지수",
+  "content": "이 문장에서 멈칫했어요.",
+  "createdAt": "2026-09-23T14:30:00",
+  "updatedAt": null,
+  "mine": false,
+  "likeCount": 3,
+  "likedByMe": true
+}
+```
+
+- 댓글 문장 항목은 [댓글](#6-댓글)과 동일하게 `sentenceId`, `content`, `passageId`, `passageSequence`,
+  `sentenceSequence`, `future`, `commentCount`, `unreadCommentCount`, `contentVisibility`,
+  `latestCommentCreatedAt`을 모두 포함한다.
+- 기존 댓글 문장 목록은 보이는 댓글이 있는 책 전체의 문장을 반환한다. 새 댓글 문장 → 미래 문장 →
+  확인한 문장 순이며, 그룹 안에서는 `passageSequence` 오름차순, `sentenceSequence` 오름차순,
+  두 순번이 같으면 `sentenceId` 내림차순이다. `latestCommentCreatedAt`은 정렬에 사용하지 않는다.
+  받은 목록을 탐색 동안 유지하고 새 조회에서 이후 변경을 반영한다.
+- `future=true`이고 `unreadCommentCount>0`일 때 `contentVisibility=REVEAL_REQUIRED`, 그 외에는
+  `VISIBLE`이다. 가림 상태여도 `content`는 포함한다. 클라이언트는 이 정책 값을 따르며, 화면에서
+  가림을 해제하는 것만으로 서버의 댓글 확인 상태는 바뀌지 않는다.
+- 회원이 직접 확인하지 않은 과거 댓글도 `NEW`다. 상세 조회는 응답 대상 댓글을 `VIEWED`로
+  전환한다. 상세 확인과 응답 대상 결정은 하나의 성공 결과로 처리하며, 실패 시 확인 상태를 변경하지 않는다.
+  처리가 성공한 뒤 응답만 유실되면 확인 상태는 유지된다. 댓글 수정은 확인 상태와 `createdAt`을 바꾸지 않는다.
+- 목록에 댓글이 없으면 해당 배열은 빈 배열이다. 모든 작성자를 차단했거나 목록 조회 후 댓글이
+  삭제된 경우에도 문장 상세는 `200 {"comments": []}`를 반환할 수 있다.
+- `currentPassageId` 누락·형식 오류·없거나 다른 책의 문단이면 `400 INVALID_REQUEST`다.
+  경로의 `sentenceId`가 없거나 다른 책 소속이면 `400 SENTENCE_NOT_FOUND`다.
+- 공개방에는 구버전 호환용 `GET .../sentences/{sentenceId}/comments`를 새로 추가하지 않는다.
+
+## 7. 기기별 알림 설정
+
+이 절에서 기기는 FID로 구분하는 앱 설치 단위를 뜻해요. 앱을 재설치해 FID가 바뀌면 별도 등록으로 취급해요.
+
+### 알림 등록
+
+`POST /api/notifications/registrations`
+
+요청은 `{ "fid": "기기의 FID" }`이며, 기존과 같이 `200`과 빈 본문을 반환해요.
+최초 등록 시 전체 설정과 세 유형의 설정을 모두 ON으로 생성해요.
+동일한 회원·FID의 재등록은 같은 등록 정보와 기존 설정을 유지해요.
+
+### 알림 설정 조회
+
+`GET /api/notifications/preferences?fid={FID}`
+
+현재 회원에게 등록된 기기의 알림 설정을 조회해요. 응답은 `200`이에요.
+
+```json
+{
+  "enabled": true,
+  "clubJoin": true,
+  "clubComment": false,
+  "publicRoomComment": true
+}
+```
+
+`enabled`는 전체 알림 설정이에요. 나머지 필드는 각 유형의 저장된 설정이며,
+전체 OFF 상태에서도 유형별 값을 그대로 반환해요.
+
+### 알림 설정 부분 변경
+
+`PATCH /api/notifications/preferences?fid={FID}`
+
+```json
+{ "enabled": false, "clubComment": false }
+```
+
+- 바꿀 항목만 전달해요. 생략하거나 null인 항목은 기존 값을 유지해요.
+- 전체 OFF는 개별 설정을 바꾸지 않으며, 전체 ON으로 돌아오면 기존 개별 설정을 적용해요.
+- 변경 성공 시 `204 No Content`를 반환해요.
+- GET과 PATCH 모두 기존 `X-Member-Id` 헤더로 회원을 식별해요.
+- 회원·FID에 맞는 등록이 없으면 `400 NOTIFICATION_REGISTRATION_NOT_FOUND`를 반환해요.
+- FID 누락이나 형식 오류는 `400 INVALID_REQUEST`를 반환해요.
+- 같은 회원의 다른 기기와 OS 알림 권한에는 영향을 주지 않아요.
+- 설정은 최초 발송 대상 선정과 각 재시도 직전에 확인해요. 재시도 조회에서 전체 또는 해당 유형이 OFF이면 발송하지 않고 종료해요. 조회 후 설정이 바뀌거나 이미 FCM에 접수된 메시지까지 취소하는 것은 보장하지 않아요.
+- `clubJoin`은 모임 최초 가입·재가입 시 구성원에게 보내는 알림에 적용해요. 이미 가입 중인 상태로 조회된 입장 요청에는 발송하지 않아요. 동시 재가입 요청에 대한 알림 중복 방지는 보장하지 않아요.
+
+### 기기별 모임 알림 설정
+
+`GET /api/clubs/{clubId}/notifications/preferences?fid={FID}`
+
+현재 회원이 등록한 기기의 해당 모임 알림 설정을 조회하고 `200`을 반환해요.
+
+```json
+{ "enabled": true }
+```
+
+모임별 알림 설정의 기본값은 ON이에요.
+응답은 해당 모임의 알림 설정이에요. 실제 알림 수신에는 전체 알림과 해당 유형의 알림도 켜져 있어야 해요.
+
+`PATCH /api/clubs/{clubId}/notifications/preferences?fid={FID}`
+
+```json
+{ "enabled": false }
+```
+
+- `enabled`는 필수예요. 누락·null은 `400 INVALID_REQUEST`로 거부해요.
+- 변경 성공 시 `204 No Content`와 빈 본문을 반환해요.
+- 두 API 모두 `X-Member-Id`로 회원을 식별해요. 회원·FID에 맞는 등록이 없으면
+  `400 NOTIFICATION_REGISTRATION_NOT_FOUND`를 반환해요.
+- FID 누락·형식 오류는 `400 INVALID_REQUEST`로 거부해요.
+- 해당 회원이 참여 중인 모임만 조회·변경할 수 있어요. 참여 중이 아니거나 모임이 없으면
+  `403 NOT_CLUB_MEMBER`를 반환해요.
+- OFF는 해당 기기에서 해당 모임의 `CLUB_JOIN`·`CLUB_COMMENT`를 모두 제외해요.
+  다른 기기·다른 모임·공개방 댓글 알림에는 영향을 주지 않아요.
+- 실제 발송에는 전체 설정, 해당 유형 설정, 해당 모임 설정이 모두 ON이어야 해요.
+- 같은 회원·FID의 재등록과 모임 탈퇴 후 재가입은 저장된 모임 설정을 유지해요.
+  기기의 알림 등록 또는 모임이 삭제되면 관련 설정도 삭제해요. 새 알림 등록의 기본값은 ON이에요.
+- 최초 발송과 각 재시도 직전에 모임 설정과 참여 상태를 확인해요.
+  조회 이후 설정 변경이나 이미 FCM에 접수된 메시지의 취소는 보장하지 않아요.
+
+### 모임 입장 푸시 데이터
+
+가입 트랜잭션 커밋 후 비동기로 발송해요. 입장자 본인·탈퇴자·입장자를 차단한 수신자는 제외하고,
+전체 설정·`clubJoin`·해당 모임 설정이 모두 ON인 기기를 선택해요.
+
+```json
+{ "type": "CLUB_JOIN", "clubId": "5", "memberId": "7" }
+```
+
+`memberId`는 입장한 회원 ID예요. 알림 클릭 시 모임 화면으로 이동하는 처리는 앱에서 연결해야 해요.
+알림 실패나 실행기 포화로 가입을 롤백하지 않아요. 실패·재시도는 기존 알림 정책을 재사용하며,
+입장 시각부터 30분이 지나면 종료하고 최초 발송 외 최대 5회, 접수 불명확은 최대 1회 추가 시도해요.
+
+저장 구조와 신규 유형 추가 절차는 [알림 설정 구현 설명](../backend/docs/알림_설정.md)을 참고해요.
+
+## 8. 관리자
 
 모든 `/api/admin/**` API는 `X-Admin-Token: {고정 토큰}` 헤더가 필수다. 앱은 사용하지 않는다.
 토큰 누락·불일치는 `401` (`UNAUTHORIZED`). 서버에 토큰이 설정되지 않은 경우에도 전부 `401`이다 (기동은 정상).
@@ -1177,642 +1685,107 @@
 - 삭제 전 도서명이 포함된 확인 창을 한 번 표시한다.
 - 삭제된 작품은 “삭제됨” 상태를 표시하고 삭제 버튼을 비활성화한다.
 
-## 7. Android 개발자 변경 안내
+## 9. 엔드포인트 전체 목록
 
-공개방 신규 API와 기존 공통 API의 공개방 확장을 구현했다. 운영 환경에서는 스키마 전환과 서버 배포 이후 사용할 수 있다. 상세 요청·응답과 호출 흐름은 10절을 따른다.
+메서드·경로별 전체 목록이다. 경로에는 쿼리 문자열을 섞지 않으며, 필수 여부와 요청·응답은 각 명세를 따른다.
 
-### 공개방 목록과 정렬
+### 회원 API 목록
 
-- 전체 목록은 `GET /api/public-rooms`, 방문 목록은 `GET /api/members/me/public-rooms`로 조회한다.
-  두 목록 모두 전체 반환하며 페이지네이션은 사용하지 않는다.
-- 전체 목록의 `sort`를 생략하면 서비스 기본 정렬을 사용한다. 현재는 `MOST_VISITED`이며,
-  명시적으로 지정하면 중복을 제외한 누적 방문 회원 수 내림차순을 사용한다.
-- 목록은 응답 순서대로 표시한다. 방문 목록은 최근 방문순이며 재방문하면 맨 앞으로 이동한다.
-- 목록 항목의 `publicRoomId`로 공개방에 진입한다.
-  공개방 인원수는 제공하지 않으며, 삭제된 도서의 공개방은 두 목록에서 제외된다.
-
-### 공개방 독서와 방문·진도
-
-- 공개방의 본문·댓글 발견·확인·작성과 구버전 진도 저장은 `/api/public-rooms/{publicRoomId}` 아래
-  API를 사용한다. 최신 클라이언트의 정밀 진도 저장은 `/api/v2/public-rooms/{publicRoomId}/progress`를 사용한다.
-  같은 책이어도 공개방과 각 모임의 진도·댓글·확인 상태는 독립적이다.
-- 독서 화면 진입 즉시 `POST /api/public-rooms/{publicRoomId}/visits`를 호출한다. 카드나 진입 확인창만
-  보는 단계에서는 호출하지 않는다. 방문 기록은 진도나 최근 읽기를 갱신하지 않는다.
-- 일반 뷰어 종료 시 `PUT /api/v2/public-rooms/{publicRoomId}/progress`로 화면 상단 읽기 위치의
-  문단·문장·offset을 저장한다.
-  이때 통합 최근 읽기가 갱신된다. `myProgress=null`이면 첫 문단부터 시작한다.
-- 목차는 `book.bookId`로 기존 `GET /api/books/{bookId}`를 조회한다. 본문·댓글의 응답 구조와
-  새 댓글·가림·직접 확인 규칙은 기존 계약을 공개방 범위에 적용한다 (10.7~10.8절).
-
-### 공개방·모임 통합 이어 읽기
-
-- 홈 화면의 최근 읽은 책은 `GET /api/members/me/recent-reading`으로 조회한다. `space.type=PUBLIC_ROOM`이면
-  `space.publicRoomId`, `space.type=CLUB`이면 `space.clubId`로 이동하고 `space.clubName`을 표시한다.
-- 방문만 하고 진도를 저장하지 않은 공개방은 후보가 아니다. 읽기 기록이 없으면 `204 No Content`다.
-- 공개방 정보와 통합 최근 읽기에는 삭제된 도서가 `book.status=DELETED`로 남을 수 있다.
-  `ACTIVE`일 때만 이어 읽기를 허용하고, 그 외 상태는 이용 불가로 처리한다.
-
-### 공통 API와 오류 처리
-
-- 댓글 수정·삭제·신고·좋아요는 공통 `/api/comments/{commentId}` 경로를 사용한다. 사용자 차단·차단 해제와
-  계정 삭제도 기존 API를 사용하며 공개방에 적용되는 범위는 10.9절을 따른다.
-- 공개방을 찾을 수 없으면 신규 오류 `400 PUBLIC_ROOM_NOT_FOUND`, 삭제 도서의 읽기·변경 요청에는
-  `400 BOOK_NOT_AVAILABLE`을 처리한다. 공개방에는 `NOT_CLUB_MEMBER`를 적용하지 않는다.
-- 기존 도서·모임 API의 요청·응답은 그대로 유지한다.
-
-## 8. 엔드포인트 요약
-
-아래는 기존 API 목록이다. 공개방 신규 API 11개는 [10.2절](#102-신규-api-목록),
-기존 공통 API의 공개방 확장은 [10.9절](#109-공통-api의-공개방-적용)에 정리한다.
-
-| 메서드 | 경로 | 설명 |
+| 메서드 | 경로 | 설명·명세 |
 |---|---|---|
-| POST | /api/members | 회원 생성 |
-| DELETE | /api/members/me | 계정 삭제 |
-| GET | /api/members/me/blocks | 차단 목록 |
-| PUT | /api/members/me/blocks/{memberId} | 사용자 차단 |
-| DELETE | /api/members/me/blocks/{memberId} | 사용자 차단 해제 |
-| GET | /api/books | 도서 목록 · 검색 (`keyword`) |
-| GET | /api/books/{bookId} | 도서 상세 + 목차 |
-| POST | /api/clubs | 모임 생성 |
-| POST | /api/clubs/join | 참여 코드로 참여 |
-| DELETE | /api/clubs/{clubId}/members/me | 모임 탈퇴 |
-| GET | /api/clubs | 내 모임 목록 |
-| GET | /api/clubs/{clubId} | 모임 상세 (초대 코드 · 참여자 목록) |
-| GET | /api/clubs/{clubId}/passages | 본문 범위 조회 |
-| PUT | /api/clubs/{clubId}/progress | 진도 갱신 v1 (구버전 호환·첫 문장 보정) |
-| PUT | /api/v2/clubs/{clubId}/progress | 정밀 진도 갱신 v2 (구현 예정) |
-| GET | /api/clubs/{clubId}/comments/new-count?currentPassageId={passageId} | 탑바 새 댓글 개수 |
-| GET | /api/clubs/{clubId}/commented-sentences?currentPassageId={passageId} | 댓글 문장 목록 전체 조회 (deprecated 호환) |
-| GET | /api/v2/clubs/{clubId}/commented-sentences?currentPassageId={passageId}&filter={ALL 또는 NEW} | 댓글 문장 목록 탭별 조회 |
-| POST | /api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views | 댓글 상세 조회 + 직접 확인 |
-| POST | /api/clubs/{clubId}/sentences/{sentenceId}/comments | 댓글 작성 |
-| PUT | /api/comments/{commentId} | 댓글 수정 |
-| DELETE | /api/comments/{commentId} | 댓글 삭제 |
-| POST | /api/comments/{commentId}/reports | 댓글 신고 |
-| PUT | /api/comments/{commentId}/likes | 댓글 좋아요 추가 |
-| DELETE | /api/comments/{commentId}/likes | 댓글 좋아요 취소 |
-| POST | /api/admin/book-covers/upload-url | (관리자) S3 표지 업로드 URL 발급 |
-| POST | /api/admin/books | (관리자) 도서 업로드 |
-| GET | /api/admin/books | (관리자) 업로드된 전체 도서 목록 조회 |
-| PUT | /api/admin/books/{bookId}/genres | (관리자) 장르 목록 전체 교체·빈 값 저장으로 제거 |
-| PUT | /api/admin/books/{bookId}/hashtags | (관리자) 해시태그 목록 전체 교체·빈 값 저장으로 제거 |
-| PUT | /api/admin/books/{bookId}/description | (관리자) 도서 소개 교체 |
-| DELETE | /api/admin/books/{bookId}/description | (관리자) 도서 소개 제거 |
-| PUT | /api/admin/books/{bookId}/cover | (관리자) 기존 도서 표지 교체 |
-| DELETE | /api/admin/books/{bookId}/cover | (관리자) 기존 도서 표지 제거 |
-| DELETE | /api/admin/books/{bookId} | (관리자) 도서 소프트 삭제 |
-| GET | /api/admin/authors | (관리자) 작가 목록 조회 |
-| GET | /api/admin/dashboard/clubs | (관리자) 모임 목록·댓글 수 |
-| GET | /api/admin/dashboard/books | (관리자) 책별 모임 수 |
-| GET | /api/admin/dashboard/members | (관리자) 회원별 참여 수·평균·분포 |
-| GET | /admin | (관리자) 관리자 페이지 (HTML) |
-| GET | /admin/dashboard | (관리자) 통계 대시보드 (HTML) |
+| POST | `/api/members` | [회원 생성](#회원-생성) |
+| PUT | `/api/members/me/nickname` | [닉네임 변경](#닉네임-변경) |
+| GET | `/api/members/me/survey-requirement` | [설문 필요 여부 조회](#설문-필요-여부-조회) |
+| DELETE | `/api/members/me` | [계정 삭제](#계정-삭제) |
+| GET | `/api/members/me/blocks` | [차단 목록](#차단-목록) |
+| PUT | `/api/members/me/blocks/{memberId}` | [사용자 차단](#사용자-차단) |
+| DELETE | `/api/members/me/blocks/{memberId}` | [사용자 차단 해제](#사용자-차단-해제) |
 
-## 9. App Store 배포 전 후속 과제
+### 도서 API 목록
 
-이번 계약은 계정 삭제, 댓글 신고, 사용자 차단의 클라이언트 API만 정의한다. 다음 항목은 이번
-API 계약에서 확정하지 않으며 App Store 배포 전에 별도 정책과 구현으로 준비한다.
-
-- 부적절한 댓글이 게시되는 것을 막는 콘텐츠 필터링
-- 사용자가 운영자에게 연락할 수 있는 공개 연락처
-- 접수된 신고의 심사 기준, 적시 대응, 위반 댓글 제거와 사용자 제재 절차
-
-계정 삭제 시 데이터를 즉시 제거하는 현재 계약의 법적 적합성과 삭제 대신 보존·익명화할 수 있는
-범위는 일정 여유가 생기면 재검토한다. 후속 검토 전까지는 이 문서의 즉시 삭제 계약을 따른다.
-
-참고:
-
-- [Apple App Review Guidelines 1.2 — User-Generated Content](https://developer.apple.com/app-store/review/guidelines/)
-- [Apple — Offering account deletion in your app](https://developer.apple.com/support/offering-account-deletion-in-your-app/)
-
-## 10. 공개방 계약
-
-기능 범위는 [P-156 공개방](https://linear.app/yeobaek/issue/P-156/공개방)과 2026-09-23 API 계약
-논의를 따른다. [P-269 구조 개편](https://linear.app/yeobaek/issue/P-269/스키마-and-코드-구조-개편)과
-독립적인 HTTP 계약이며, 테이블·모듈·클래스·집계 저장 방식은 규정하지 않는다.
-
-### 10.1 범위와 공통 규칙
-
-- 이용 가능한 책마다 공개방을 하나 제공한다. 공개방에는 모임 이름·참여 코드·가입/탈퇴 상태가 없다.
-  생성·삭제·가입/탈퇴 API는 제공하지 않는다.
-- 0절의 `X-Member-Id`, JSON, 시각 형식, 오류 응답 규약을 적용한다. 여기서 자유로운 접근은
-  유효한 회원이 모임 가입 없이 이용할 수 있다는 뜻이다. 비회원 접근은 추가하지 않는다.
-- 공개방의 진도·댓글·댓글 확인 상태는 같은 책의 다른 모임과 분리한다. 사용자 차단은 서비스
-  전체에 적용한다. 공개방의 방문 기록은 읽기·댓글 기능을 사용할 수 있는 권한의 조건이 아니다.
-- 본문·목차, 이어 읽기·진도, 댓글 작성·수정·삭제, 새 댓글·직접 확인·미래 문장 가림,
-  신고·차단을 제공한다. 리뷰와 공개방 인원수 표시는 포함하지 않는다.
-- `publicRoomId`는 책·모임 ID와 별개의 식별자다. 클라이언트는 ID를 서로 변환하거나 값이 같다고
-  가정하지 않는다. 신규 계약의 ID는 양의 64비트 정수이며, 순서·내부 저장 구조를 의미하지 않는다.
-- 전체 공개방과 방문한 공개방은 모두 **전체 반환**한다. `page`, `size`, `cursor`, `nextCursor`를
-  계약에 추가하지 않는다. 필요성이 확인되면 기존 전체 반환을 유지하면서 페이지네이션 계약을 별도로 추가한다.
-- 인원수·누적 방문 회원 수 필드는 응답에 포함하지 않는다. 댓글의 `commentCount` 등 독서에
-  필요한 기존 집계 필드는 유지한다.
-- 이 절에서 별도로 바꾸지 않은 독서·댓글의 요청·응답·행동 규칙은 4·5절의 공개 계약을 따른다.
-  기존 절의 DB·트랜잭션·저장 행 등에 대한 구현 설명은 공개방의 구현 제약으로 가져오지 않는다.
-
-### 10.2 신규 API 목록
-
-아래 공개방 API를 제공하며 기존 모임 경로는 유지한다.
-
-| 메서드 | 경로 | 기능 |
+| 메서드 | 경로 | 설명·명세 |
 |---|---|---|
-| GET | `/api/public-rooms` | 공개방 목록 · 검색, 선택 쿼리 `sort`, `keyword` |
-| GET | `/api/members/me/public-rooms` | 최근 방문순 공개방 목록 |
-| GET | `/api/public-rooms/{publicRoomId}` | 공개방 정보·내 진도 |
-| POST | `/api/public-rooms/{publicRoomId}/visits` | 방문 기록 |
-| GET | `/api/public-rooms/{publicRoomId}/passages` | 본문 범위, 필수 쿼리 `from`, `to` |
-| PUT | `/api/public-rooms/{publicRoomId}/progress` | 진도 저장 v1 (구버전 호환·첫 문장 보정) |
-| PUT | `/api/v2/public-rooms/{publicRoomId}/progress` | 정밀 진도 저장 v2 (구현 예정) |
-| GET | `/api/public-rooms/{publicRoomId}/comments/new-count` | 새 댓글 수, 필수 쿼리 `currentPassageId` |
-| GET | `/api/public-rooms/{publicRoomId}/commented-sentences` | 댓글 문장 목록 (deprecated), 필수 쿼리 `currentPassageId` |
-| GET | `/api/v2/public-rooms/{publicRoomId}/commented-sentences` | 탭별 댓글 문장 목록, 필수 쿼리 `currentPassageId`, `filter=ALL\|NEW` |
-| POST | `/api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comment-detail-views` | 댓글 상세·직접 확인 |
-| POST | `/api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comments` | 댓글 작성 |
-| GET | `/api/members/me/recent-reading` | 공개방·모임 통합 최근 읽기 |
+| GET | `/api/books` | [도서 목록 · 검색 (keyword)](#도서-목록--검색-모임-생성-시-선택용) |
+| GET | `/api/books/{bookId}` | [도서 상세 + 목차](#도서-상세--목차) |
 
-### 10.3 응답 데이터
+### 모임 API 목록
 
-아래 이름은 JSON 구조를 설명하기 위한 명칭이며 서버 내부 타입을 지정하지 않는다.
-표의 필드는 모두 존재한다. `null` 허용을 명시한 필드만 `null`일 수 있다.
-
-| 구조 | 필드 | 타입·의미 |
+| 메서드 | 경로 | 설명·명세 |
 |---|---|---|
-| 도서 요약 | `bookId` | 도서 ID |
-| 도서 요약 | `title` | 문자열, 제목 |
-| 도서 요약 | `authors` | 문자열 배열, 작가명 |
-| 도서 요약 | `coverImageUrl` | 문자열 또는 `null`; 없으면 클라이언트 기본 표지 사용 |
-| 도서 요약 | `passageCount` | 정수, 전체 문단 수 |
-| 도서 요약 | `status` | `ACTIVE`일 때만 읽기 허용 |
-| 진도 | `lastReadPassageSequence` | 정수, 최근 열람 문단의 도서 전체 순서 |
-| 진도 | `lastReadSentenceId` | 문장 ID. 기존 기록·v1 저장 요청은 저장 문단의 첫 문장 ID로 보완 |
-| 진도 | `lastReadCharacterOffset` | 0부터 시작하는 UTF-16 코드 단위 offset. 기존 기록·v1 저장 요청은 `0`으로 보완 |
-| 진도 | `progressRate` | 0~100 정수. `lastReadPassageSequence / passageCount * 100` 반올림 |
-| 진도 | `lastReadAt` | 마지막 진도 저장 시각 |
-| 공개방 요약 | `publicRoomId` | 공개방 ID |
-| 공개방 요약 | `book` | 도서 요약 |
-| 공개방 요약 | `myProgress` | 진도. 저장한 적이 없으면 `null` |
+| POST | `/api/clubs` | [모임 생성](#모임-생성) |
+| POST | `/api/clubs/join` | [참여 코드로 참여](#참여-코드로-모임-참여) |
+| DELETE | `/api/clubs/{clubId}/members/me` | [모임 탈퇴](#모임-탈퇴) |
+| GET | `/api/clubs` | [내 모임 목록](#내-모임-목록) |
+| GET | `/api/clubs/{clubId}` | [모임 상세 (초대 코드 · 참여자 목록)](#모임-상세) |
 
-방문만 해서는 진도를 만들지 않는다. 공개방에 진입할 때 `myProgress=null`이면 첫 문단부터
-시작하고, 값이 있으면 `lastReadPassageSequence`를 포함한 본문을 조회한 뒤 저장된 문장·글자가
-있는 줄부터 이어 읽는다. 위치 규칙은 4번 「읽기 · 진도」의 ‘정밀 이어 읽기 위치’ 항목을 따른다.
+### 공개방 API 목록
 
-### 10.4 공개방 목록 · 검색과 정렬 확장
-
-`GET /api/public-rooms?keyword={검색어}&sort=MOST_VISITED`
-
-| 쿼리 | 필수 | 계약 |
+| 메서드 | 경로 | 설명·명세 |
 |---|---|---|
-| `keyword` | 아니오 | 도서 제목 **또는** 작가 이름에 부분 일치하는 공개방만 반환. 미지정·빈 문자열·공백만 있으면 전체 목록 |
-| `sort` | 아니오 | 생략하면 서비스 기본 정렬. 현재 명시적으로 지원하는 값은 `MOST_VISITED` |
+| GET | `/api/public-rooms` | [공개방 목록·검색 (keyword, sort)](#공개방-목록과-검색) |
+| GET | `/api/members/me/public-rooms` | [방문한 공개방 목록](#방문한-공개방-목록) |
+| GET | `/api/public-rooms/{publicRoomId}` | [공개방 상세](#공개방-상세) |
+| POST | `/api/public-rooms/{publicRoomId}/visits` | [공개방 방문 기록](#공개방-방문-기록) |
 
-- 현재 기본 정렬과 `MOST_VISITED`는 **중복을 제외한 누적 방문 회원 수 내림차순**이다.
-  한 회원의 같은 방 재방문은 순위 계산에 사용하는 회원 수를 늘리지 않는다.
-- 생략한 `sort`의 기본 기준은 서비스 정책에 따라 향후 바뀔 수 있다. 명시한 `MOST_VISITED`의
-  의미를 주간 독서순이나 주간 댓글순으로 바꾸지는 않는다.
-- 향후 정렬은 별도 `sort` 값으로 추가한다. 최근 7일 독서순·댓글순의 값 이름과 집계 정책은
-  아직 지원 계약에 포함하지 않는다. 정렬이 추가되어도 같은 목록 경로와 응답 구조를 사용한다.
-- 빈 문자열 또는 지원하지 않는 `sort`는 `400 INVALID_REQUEST`다. 무시하거나 기본값으로 대체하지 않는다.
-- 도서 목록 · 검색과 동일하게 `keyword`가 제목 또는 작가 이름 중 하나에 부분 일치하면 검색 결과에 포함한다.
-  작가가 여러 명이면 한 명의 이름에만 일치해도 포함하며, 공개방 하나는 결과에 한 번만 반환한다.
-  예를 들어 `keyword=운수`는 제목이 “운수 좋은 날”인 공개방을, `keyword=현진`은 작가가
-  “현진건”인 공개방을 검색한다.
-- `keyword`가 없거나 빈 문자열·공백만 있으면 모든 이용 가능한 책의 공개방을 반환한다.
-  검색 결과에도 방문한 공개방을 포함하며, 목록·검색 모두 삭제 도서의 공개방은 제외한다.
-- 검색 결과에도 `sort`의 정렬 기준을 동일하게 적용하며, 결과는 페이지네이션 없이 전체 반환한다.
-  응답 구조는 기존 공개방 목록과 같다.
-- 같은 누적 방문 회원 수 사이의 상대 순서는 보장하지 않는다. 클라이언트는 자체 재정렬하지 않고
-  서버가 반환한 배열 순서를 표시한다.
+### 읽기와 진도 API 목록
 
-응답 `200`:
-
-```json
-{
-  "publicRooms": [
-    {
-      "publicRoomId": 12,
-      "book": {
-        "bookId": 1,
-        "title": "운수 좋은 날",
-        "authors": ["현진건"],
-        "coverImageUrl": null,
-        "passageCount": 312,
-        "status": "ACTIVE"
-      },
-      "myProgress": null
-    }
-  ]
-}
-```
-
-향후 정렬 선택 UI에서는 서버가 지원한다고 명세된 `sort` 값만 요청한다.
-결과가 없으면 `publicRooms: []`다.
-
-목록 항목의 `publicRoomId`로 공개방에 진입한다.
-기존 `GET /api/books`와 도서 상세 응답은 변경하지 않는다.
-
-### 10.5 내가 방문한 공개방 목록
-
-`GET /api/members/me/public-rooms`
-
-요청 본문과 쿼리 파라미터는 없다. 응답 `200`:
-
-```json
-{
-  "publicRooms": [
-    {
-      "publicRoomId": 12,
-      "book": {
-        "bookId": 1,
-        "title": "운수 좋은 날",
-        "authors": ["현진건"],
-        "coverImageUrl": null,
-        "passageCount": 312,
-        "status": "ACTIVE"
-      },
-      "myProgress": null,
-      "lastVisitedAt": "2026-09-23T14:30:00"
-    }
-  ]
-}
-```
-
-- 각 항목은 공개방 요약과 `lastVisitedAt`(최근 방문 시각, `null` 불가)이다. 방마다 최대 한 항목만 반환한다.
-- `lastVisitedAt` 내림차순이며 재방문하면 맨 앞으로 이동한다. 같은 시각끼리의 상대 순서는 보장하지 않는다.
-- 삭제 도서의 공개방은 숨긴다. 남은 항목이 없으면 `publicRooms: []`다.
-- 조회는 방문 시각·진도·댓글 확인 상태를 변경하지 않는다.
-
-### 10.6 공개방 정보와 방문 기록
-
-#### 공개방 정보
-
-`GET /api/public-rooms/{publicRoomId}`
-
-응답 `200`은 공개방 요약에 `lastVisitedAt`을 추가한 객체다.
-
-```json
-{
-  "publicRoomId": 12,
-  "book": {
-    "bookId": 1,
-    "title": "운수 좋은 날",
-    "authors": ["현진건"],
-    "coverImageUrl": null,
-    "passageCount": 312,
-    "status": "ACTIVE"
-  },
-  "myProgress": null,
-  "lastVisitedAt": null
-}
-```
-
-- 방문 기록이 없으면 `lastVisitedAt=null`이다. 방문 여부와 관계없이 조회할 수 있다.
-- 목차는 `book.bookId`로 기존 `GET /api/books/{bookId}`를 호출해 얻는다.
-- 삭제된 책도 이미 알고 있는 공개방 ID로 조회하면 식별 정보·저장 진도와 `book.status=DELETED`를
-  반환한다. 이 조회는 읽기 허용을 뜻하지 않는다.
-- 조회는 방문 기록·진도·댓글 확인 상태를 변경하지 않는다.
-
-#### 방문 기록
-
-`POST /api/public-rooms/{publicRoomId}/visits`
-
-요청 본문은 없다. 응답 `204 No Content`.
-
-- 클라이언트는 공개방 독서 화면에 진입하면 즉시 호출한다. 목록 카드·진입 확인창을 보는 것만으로
-  호출하지 않는다. 통합 최근 읽기를 통해 공개방에 다시 진입할 때도 호출한다.
-- 성공하면 최초 방문은 방문 목록에 추가하고, 재방문은 `lastVisitedAt`을 이번 방문 시각으로 갱신한다.
-- 재요청·동시 최초 요청으로 방문 목록 항목이나 누적 방문 회원 수가 중복 증가하지 않는다.
-  다만 성공한 호출마다 방문 시각이 갱신되므로 전체 응답 상태가 불변인 멱등 요청으로 취급하지 않는다.
-- 응답 유실로 재시도해도 방문자는 중복 집계되지 않는다. 이미 성공한 요청의 방문 기록은 응답
-  유실만으로 취소되지 않는다.
-- 방문은 진도·`lastReadAt`·댓글 확인 상태를 변경하지 않는다. 방문만 한 공개방은 통합 최근 읽기의 후보가 아니다.
-- 삭제 도서에는 `400 BOOK_NOT_AVAILABLE`을 반환하며 방문 시각을 갱신하지 않는다.
-
-### 10.7 본문과 진도
-
-#### 본문 범위 조회
-
-`GET /api/public-rooms/{publicRoomId}/passages?from={sequence}&to={sequence}`
-
-`from`, `to`는 필수 정수다. `1 <= from <= to`, `to - from + 1 <= 100`을 만족해야 하며,
-위반하면 `400 INVALID_REQUEST`다. 양 끝을 포함하는 범위에서 존재하는 문단을 순서대로 반환한다.
-마지막 문단을 넘는 구간은 제외하고, 해당 범위에 문단이 없으면 `passages: []`다.
-
-응답 `200`의 구조는 4절 본문 범위 조회와 같다. `passages[]`는 `passageId`, `sequence`,
-`chapterId`, `sentences[]`를 포함하고, 각 문장은 `sentenceId`, 문단 내 `sequence`, `content`,
-`commentCount`를 포함한다. 문자열의 공백·개행은 보존한다. `commentCount`는 **이 공개방에서
-요청 회원에게 보이는 댓글 수**이며 모임 댓글이나 차단한 작성자의 댓글을 섞지 않는다.
-
-`resumePosition`은 요청 회원의 **이 공개방** 마지막 저장 위치이며, 다른 모임의 위치를 섞지 않는다.
-저장 기록이 없으면 `null`이다. 범위 밖 위치 반환과 최초 복원 규칙은 4번 「읽기 · 진도」의 ‘본문 범위 조회’ 항목을 따른다.
-본문 조회는 방문·진도·댓글 확인 상태를 변경하지 않는다.
-
-#### 진도 갱신 v2 (구현 예정)
-
-`PUT /api/v2/public-rooms/{publicRoomId}/progress`
-
-요청:
-
-```json
-{ "passageId": 1042, "sentenceId": 5012, "characterOffset": 7 }
-```
-
-응답 `200`:
-
-```json
-{
-  "lastReadPassageSequence": 42,
-  "lastReadSentenceId": 5012,
-  "lastReadCharacterOffset": 7,
-  "progressRate": 13,
-  "lastReadAt": "2026-09-23T14:35:00"
-}
-```
-
-- 기존 모임처럼 일반 뷰어 종료 시 화면 상단 읽기 위치의 문단 ID·문장 ID·offset으로 호출한다.
-  v2의 필수 필드 검증·복원은 4번 「읽기 · 진도」의 ‘정밀 이어 읽기 위치’ 항목을 따른다. 최근 열람 위치로 덮어쓰며
-  앞부분 재열람을 저장하면 진도율이 후퇴할 수 있다.
-- 성공하면 이 공개방의 내 진도와 `lastReadAt`만 갱신하고 통합 최근 읽기 선정에 반영한다.
-  모임 진도·방문 시각·댓글 확인 상태는 변경하지 않는다.
-- 본문 이동·목차 이동·댓글 문장의 “보러 가기”와 원래 위치로 돌아가기도 4절의 일반 뷰어 규칙을
-  따른다. 서버에 이전 진도를 보관·복원하는 별도 API를 추가하지 않는다.
-- `passageId` 누락·형식 오류는 `400 INVALID_REQUEST`, 없거나 이 책에 속하지 않는 문단은
-  `400 PASSAGE_NOT_FOUND`다.
-
-#### 진도 갱신 v1 (구버전 호환)
-
-`PUT /api/public-rooms/{publicRoomId}/progress`
-
-요청은 `{ "passageId": 1042 }`이며, 응답은 기존의 `lastReadPassageSequence`, `progressRate`,
-`lastReadAt`만 포함한다. 서버가 요청 문단의 첫 문장 ID와 offset `0`으로 보정해 저장한다.
-v1 요청·응답 및 보정 규칙은 4번 「읽기 · 진도」의 ‘진도 갱신 v1 (구버전 호환)’ 항목과 같고, 권한·문단 소속·도서 이용 가능 여부와
-갱신 대상은 이 공개방의 규칙을 따른다. 최신 클라이언트는 v2를 사용한다.
-
-### 10.8 댓글 발견·확인·작성
-
-모든 집계·목록·직접 확인은 해당 공개방의 댓글 중 요청 회원에게 보이는 댓글만 대상으로 한다.
-진도 경계는 저장 진도가 아니라 요청의 `currentPassageId`다. 이 파라미터는 진도와 방문 시각을 변경하지 않는다.
-아래 API 모두 없는 공개방에는 `400 PUBLIC_ROOM_NOT_FOUND`, 삭제 도서에는
-`400 BOOK_NOT_AVAILABLE`을 반환한다. 모임 소속 조건은 적용하지 않는다.
-
-| 기능과 경로 | 요청 | 성공 응답 및 5절과 공유하는 규칙 |
+| 메서드 | 경로 | 설명·명세 |
 |---|---|---|
-| `GET /api/public-rooms/{publicRoomId}/comments/new-count` | 필수 쿼리 `currentPassageId` | `200 {"newCommentCount": 3}`. 현재 문단까지의 보이는 `NEW` 댓글 수. 상태 변경 없음 |
-| `GET /api/public-rooms/{publicRoomId}/commented-sentences` (deprecated) | 필수 쿼리 `currentPassageId` | `200 {"commentedSentences": [...]}`. 5절 호환 목록의 모든 필드·정렬·가림·전체 반환 규칙 유지 |
-| `GET /api/v2/public-rooms/{publicRoomId}/commented-sentences` | 필수 쿼리 `currentPassageId`, `filter=ALL\|NEW` | 5절 「댓글 문장 목록 조회 v2」의 요청·응답·동작을 그대로 적용 |
-| `POST /api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comment-detail-views` | 본문 없음 | `200 {"comments": [...]}`. 작성일 오름차순의 댓글 객체와 직접 확인 처리 |
-| `POST /api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comments` | `{"content": "이 문장에서 멈칫했어요."}`. `content` 1~1000자 | `201`, 생성한 댓글 객체 하나. 작성자에게 즉시 `VIEWED` |
+| GET | `/api/members/me/recent-reading` | [홈 통합 최근 읽기](#통합-최근-읽기-홈) |
+| GET | `/api/clubs/{clubId}/passages` | [모임 본문 범위 조회 (from, to)](#모임-본문-범위-조회) |
+| PUT | `/api/v2/clubs/{clubId}/progress` | [정밀 진도 갱신 v2 (구현 예정)](#모임-진도-갱신-v2-구현-예정) |
+| PUT | `/api/clubs/{clubId}/progress` | [진도 갱신 v1 (구버전 호환·첫 문장 보정)](#모임-진도-갱신-v1-구버전-호환) |
+| GET | `/api/public-rooms/{publicRoomId}/passages` | [공개방 본문 범위 조회 (from, to)](#공개방-본문-범위-조회) |
+| PUT | `/api/v2/public-rooms/{publicRoomId}/progress` | [정밀 진도 저장 v2 (구현 예정)](#공개방-진도-갱신-v2-구현-예정) |
+| PUT | `/api/public-rooms/{publicRoomId}/progress` | [진도 저장 v1 (구버전 호환·첫 문장 보정)](#공개방-진도-갱신-v1-구버전-호환) |
 
-댓글 객체는 아래와 같다. `updatedAt`만 `null`을 허용한다. 조회·작성·수정 응답의
-`likeCount`·`likedByMe`와 좋아요 정책은 5절을 따른다.
+### 댓글 API 목록
 
-```json
-{
-  "commentId": 7,
-  "memberId": 2,
-  "nickname": "지수",
-  "content": "이 문장에서 멈칫했어요.",
-  "createdAt": "2026-09-23T14:30:00",
-  "updatedAt": null,
-  "mine": false,
-  "likeCount": 3,
-  "likedByMe": true
-}
-```
-
-- 댓글 문장 항목은 5절과 동일하게 `sentenceId`, `content`, `passageId`, `passageSequence`,
-  `sentenceSequence`, `future`, `commentCount`, `unreadCommentCount`, `contentVisibility`,
-  `latestCommentCreatedAt`을 모두 포함한다.
-- 기존 댓글 문장 목록은 보이는 댓글이 있는 책 전체의 문장을 반환한다. 새 댓글 문장 → 미래 문장 →
-  확인한 문장 순이며, 그룹 안에서는 `passageSequence` 오름차순, `sentenceSequence` 오름차순,
-  두 순번이 같으면 `sentenceId` 내림차순이다. `latestCommentCreatedAt`은 정렬에 사용하지 않는다.
-  받은 목록을 탐색 동안 유지하고 새 조회에서 이후 변경을 반영한다.
-- `future=true`이고 `unreadCommentCount>0`일 때 `contentVisibility=REVEAL_REQUIRED`, 그 외에는
-  `VISIBLE`이다. 가림 상태여도 `content`는 포함한다. 클라이언트는 이 정책 값을 따르며, 화면에서
-  가림을 해제하는 것만으로 서버의 댓글 확인 상태는 바뀌지 않는다.
-- 회원이 직접 확인하지 않은 과거 댓글도 `NEW`다. 상세 조회는 응답 대상 댓글을 `VIEWED`로
-  전환한다. 상세 확인과 응답 대상 결정은 하나의 성공 결과로 처리하며, 실패 시 확인 상태를 변경하지 않는다.
-  처리가 성공한 뒤 응답만 유실되면 확인 상태는 유지된다. 댓글 수정은 확인 상태와 `createdAt`을 바꾸지 않는다.
-- 목록에 댓글이 없으면 해당 배열은 빈 배열이다. 모든 작성자를 차단했거나 목록 조회 후 댓글이
-  삭제된 경우에도 문장 상세는 `200 {"comments": []}`를 반환할 수 있다.
-- `currentPassageId` 누락·형식 오류·없거나 다른 책의 문단이면 `400 INVALID_REQUEST`다.
-  경로의 `sentenceId`가 없거나 다른 책 소속이면 `400 SENTENCE_NOT_FOUND`다.
-- 공개방에는 구버전 호환용 `GET .../sentences/{sentenceId}/comments`를 새로 추가하지 않는다.
-
-### 10.9 공통 API의 공개방 적용
-
-아래 공통 API는 공개방에도 적용한다. 기존 모임 댓글의 요청·응답·권한은 유지한다.
-
-| 기존 API | 공개방에 적용할 계약 |
-|---|---|
-| `PUT /api/comments/{commentId}` | 요청 `{"content": "수정된 내용"}`, 1~1000자. 본인 댓글만 수정, `200` 댓글 객체 |
-| `DELETE /api/comments/{commentId}` | 본인 댓글만 삭제, `204 No Content` |
-| `POST /api/comments/{commentId}/reports` | 본문 없음. 보이는 타인 댓글 신고, 반복 신고도 `204 No Content` |
-| `PUT /api/comments/{commentId}/likes` | 좋아요 추가. 요청·응답·정책은 5절과 동일, 모임 소속·방문 기록 불필요 |
-| `DELETE /api/comments/{commentId}/likes` | 좋아요 취소. 요청·응답·정책은 5절과 동일, 모임 소속·방문 기록 불필요 |
-| `GET /api/members/me/blocks` | 기존 차단 목록 계약 그대로 사용 |
-| `PUT /api/members/me/blocks/{memberId}` | 기존 서비스 전체 단방향 차단을 공개방 댓글에도 적용 |
-| `DELETE /api/members/me/blocks/{memberId}` | 기존 차단 해제 계약 그대로 사용 |
-| `DELETE /api/members/me` | 공개방 방문·진도·작성 댓글·확인 상태·좋아요도 기존 계정 삭제 완료 시점에 함께 제거 |
-
-- `commentId`는 모임·공개방 전체에서 댓글 하나를 유일하게 식별한다. 이는 단일 테이블이나
-  공통 내부 모델을 요구하지 않는다. 수정·삭제·신고·좋아요에 공간 종류나 ID를 추가로 보내지 않는다.
-- 공개방 댓글에는 모임 소속 조건을 적용하지 않는다. 본인 댓글의 수정·삭제는 회원과 도서가
-  유효하면 가능하다. 모임 댓글에는 기존 모임 소속 조건을 계속 적용한다.
-- 없는 댓글의 수정·삭제·신고는 `400 COMMENT_NOT_FOUND`, 남의 댓글 수정·삭제는
-  `403 NOT_COMMENT_OWNER`, 본인 댓글 신고는 `400 CANNOT_REPORT_OWN_COMMENT`다.
-- 차단한 작성자의 댓글은 목록·집계에서 제외하고, 해당 댓글의 신고에는 `400 COMMENT_NOT_FOUND`를
-  반환한다. 차단은 단방향이며 상대방의 댓글 작성·수정·삭제 권한을 바꾸지 않는다.
-- 신고만으로 댓글을 숨기지 않는다. 같은 회원의 같은 댓글 재신고는 중복 접수하지 않는다.
-- 계정 삭제 후 해당 회원의 방문은 인기순 집계에서도 제외한다. 공개방 자체와 다른 회원의
-  데이터는 유지한다. 즉시 삭제의 범위와 완료 시점은 기존 계정 삭제 계약을 확장한 것이다.
-
-### 10.10 공개방·모임 통합 최근 읽기
-
-`GET /api/members/me/recent-reading`
-
-공개방과 현재 참여 중인 모임에서 저장한 진도 중 `lastReadAt`이 가장 최근인 기록 하나를 반환한다.
-방문만 하고 진도를 저장하지 않은 공개방은 후보가 아니며, 후보가 없으면 `204 No Content`다.
-동일한 최신 시각의 후보가 여러 개면 그중 하나를 반환하며 동률 선택 기준에 의존하지 않는다.
-
-공개방 응답 `200`:
-
-```json
-{
-  "space": { "type": "PUBLIC_ROOM", "publicRoomId": 12 },
-  "book": {
-    "bookId": 1,
-    "title": "운수 좋은 날",
-    "authors": ["현진건"],
-    "coverImageUrl": null,
-    "passageCount": 312,
-    "status": "ACTIVE"
-  },
-  "lastReadPassageSequence": 42,
-  "lastReadSentenceId": 5012,
-  "lastReadCharacterOffset": 7,
-  "progressRate": 13,
-  "lastReadAt": "2026-09-23T14:35:00"
-}
-```
-
-모임인 경우 같은 응답 구조의 `space`가 다음 객체다.
-
-```json
-{ "type": "CLUB", "clubId": 1, "clubName": "교환독서 1기" }
-```
-
-| `space.type` | 필수 필드 | 포함하지 않는 필드 |
+| 메서드 | 경로 | 설명·명세 |
 |---|---|---|
-| `PUBLIC_ROOM` | `publicRoomId` | `clubId`, `clubName` |
-| `CLUB` | `clubId`, `clubName` | `publicRoomId` |
+| GET | `/api/clubs/{clubId}/comments/new-count` | [탑바 새 댓글 개수](#탑바-새-댓글-개수) |
+| GET | `/api/clubs/{clubId}/commented-sentences` | [댓글 문장 목록 전체 조회 (deprecated 호환)](#댓글-문장-목록-전체-조회-deprecated) |
+| GET | `/api/v2/clubs/{clubId}/commented-sentences` | [댓글 문장 목록 탭별 조회](#댓글-문장-목록-조회-v2) |
+| POST | `/api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views` | [댓글 상세 조회 + 직접 확인](#문장의-댓글-상세-조회--직접-확인) |
+| POST | `/api/clubs/{clubId}/sentences/{sentenceId}/comments` | [댓글 작성](#댓글-작성) |
+| PUT | `/api/comments/{commentId}` | [댓글 수정](#댓글-수정) |
+| DELETE | `/api/comments/{commentId}` | [댓글 삭제](#댓글-삭제) |
+| PUT | `/api/comments/{commentId}/likes` | [댓글 좋아요 추가](#댓글-좋아요) |
+| DELETE | `/api/comments/{commentId}/likes` | [댓글 좋아요 취소](#댓글-좋아요) |
+| POST | `/api/comments/{commentId}/reports` | [댓글 신고](#댓글-신고) |
+| GET | `/api/public-rooms/{publicRoomId}/comments/new-count` | [공개방 새 댓글 수 (currentPassageId)](#공개방-댓글-조회와-작성) |
+| GET | `/api/public-rooms/{publicRoomId}/commented-sentences` | [공개방 댓글 문장 목록 (deprecated)](#공개방-댓글-조회와-작성) |
+| GET | `/api/v2/public-rooms/{publicRoomId}/commented-sentences` | [공개방 댓글 문장 목록 v2 (currentPassageId, filter)](#공개방-댓글-조회와-작성) |
+| POST | `/api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comment-detail-views` | [공개방 댓글 상세 조회·직접 확인](#공개방-댓글-조회와-작성) |
+| POST | `/api/public-rooms/{publicRoomId}/sentences/{sentenceId}/comments` | [공개방 댓글 작성](#공개방-댓글-조회와-작성) |
 
-- `space`, `book`, 진도 필드는 모두 필수이며 `null`이 아니다. `book.coverImageUrl`만 `null`일 수 있다.
-  정밀 위치와 기존 데이터 보완 규칙은 4번 「읽기 · 진도」의 ‘정밀 이어 읽기 위치’ 항목을 따른다.
-  Android는 `space.type`을 먼저 판별하여 해당 공간의 API·화면으로 이동한다.
-- 탈퇴한 모임의 기록은 제외한다. 가장 최근 기록의 도서가 삭제됐더라도 건너뛰지 않고
-  `book.status=DELETED`와 저장된 진도를 반환한다. Android는 이어 읽기를 막는다.
+### 기기별 알림 설정 API 목록
 
-### 10.11 삭제 도서와 오류
-
-| 영역 | 도서 삭제 후 동작 |
-|---|---|
-| 전체·방문 공개방 목록 | 해당 공개방을 숨김 |
-| 이미 아는 ID로 공개방 정보 조회 | 식별 정보·저장 진도와 `book.status=DELETED` 반환 |
-| 통합 최근 읽기 | 가장 최근이면 기록과 `DELETED` 유지, 다른 책으로 대체하지 않음 |
-| 방문 기록 | `400 BOOK_NOT_AVAILABLE`, 방문 시각 갱신 없음 |
-| 목차·본문·진도·댓글 조회/작성/수정/삭제/신고·좋아요 | `400 BOOK_NOT_AVAILABLE` |
-
-도서 삭제만으로 기존 댓글·진도·방문 기록·좋아요를 지우지는 않는다. 삭제 도서에서 읽기·댓글 기능을
-다시 제공하는 계약은 이번 범위에 포함하지 않는다.
-
-| 조건 | HTTP | `code` |
+| 메서드 | 경로 | 설명·명세 |
 |---|---|---|
-| 회원 헤더 누락·형식 오류, 입력 필드·쿼리·경로 ID 형식 오류 | 400 | `INVALID_REQUEST` |
-| 존재하지 않는 요청 회원 | 400 | `MEMBER_NOT_FOUND` |
-| 존재하지 않는 공개방 | 400 | `PUBLIC_ROOM_NOT_FOUND` |
-| 삭제 도서에서 위 표의 읽기·변경 동작 시도 | 400 | `BOOK_NOT_AVAILABLE` |
-| 진도 요청의 문단이 없거나 다른 책 소속 | 400 | `PASSAGE_NOT_FOUND` |
-| 진도 요청에 값이 있는 문장 ID가 존재하지 않음 | 400 | `SENTENCE_NOT_FOUND` |
-| 진도 v2 필드 누락·`null`, 문장이 요청 문단 소속이 아님, 필드 타입·범위·문자 경계 오류 | 400 | `INVALID_REQUEST` |
-| 댓글 발견 요청의 현재 문단이 없거나 다른 책 소속 | 400 | `INVALID_REQUEST` |
-| 댓글 상세·작성 요청의 문장이 없거나 다른 책 소속 | 400 | `SENTENCE_NOT_FOUND` |
-| 없는 댓글 또는 신고·좋아요 요청자에게 보이지 않는 댓글 | 400 | `COMMENT_NOT_FOUND` |
-| 본인 댓글 신고 | 400 | `CANNOT_REPORT_OWN_COMMENT` |
-| 타인 댓글 수정·삭제 | 403 | `NOT_COMMENT_OWNER` |
+| POST | `/api/notifications/registrations` | [알림 등록](#알림-등록) |
+| GET | `/api/notifications/preferences` | [기기별 알림 설정 조회 (fid)](#알림-설정-조회) |
+| PATCH | `/api/notifications/preferences` | [기기별 알림 설정 부분 변경 (fid)](#알림-설정-부분-변경) |
+| GET | `/api/clubs/{clubId}/notifications/preferences` | [기기별 모임 알림 설정 조회 (fid)](#기기별-모임-알림-설정) |
+| PATCH | `/api/clubs/{clubId}/notifications/preferences` | [기기별 모임 알림 설정 변경 (fid)](#기기별-모임-알림-설정) |
 
-공개방 경로에는 `NOT_CLUB_MEMBER`를 적용하지 않는다. 오류 본문은 `{code, message}`이며
-`message`는 클라이언트 분기 기준이 아니다. 여러 오류 조건을 동시에 만족할 때 코드의 우선순위는
-별도 보장하지 않는다.
+### 관리자 API 목록
 
-### 10.12 Android 호출 흐름
-
-1. 홈에서 통합 최근 읽기를 조회한다. 공개방 탭에서는 방문 목록과 전체 목록을 조회한다.
-   세 조회는 서로 독립적이며 병렬 호출할 수 있다.
-2. 목록에서 선택한 항목의 `publicRoomId`로 공개방에 진입한다.
-3. 공개방 독서 화면에 진입하면 방문을 기록한다. 공개방 정보의 내 진도와 도서 상세의 목차,
-   필요한 범위의 본문을 조회한다. 방문 기록은 읽기 권한이나 진도 저장을 대신하지 않는다.
-4. 본문과 레이아웃 준비 후 저장된 문장·offset으로 한 번 복원한다.
-5. 독서 중 현재 문단을 댓글 발견 API에 전달한다. 댓글 문장을 선택하면 상세 확인 API를 호출한다.
-6. 일반 뷰어 종료 시 v2 API에 화면 상단의 문단·문장·offset으로 공개방 진도를 저장한다. 이후 통합 최근 읽기에 반영된다.
-
-모든 신규 `GET`은 방문·진도·댓글 확인 상태를 변경하지 않는다. 방문 직후 본문 조회가 실패해도
-이미 성공한 방문 기록은 유지된다. 방문 요청의 응답을 받지 못하면 기록 반영 여부가 불확실할 수
-있으며, 재요청은 같은 회원을 중복 방문자로 집계하지 않는다.
-
-## 11. 기기별 알림 설정
-
-이 절에서 기기는 FID로 구분하는 앱 설치 단위를 뜻해요. 앱을 재설치해 FID가 바뀌면 별도 등록으로 취급해요.
-
-### 알림 등록
-
-`POST /api/notifications/registrations`
-
-요청은 `{ "fid": "기기의 FID" }`이며, 기존과 같이 `200`과 빈 본문을 반환해요.
-최초 등록 시 전체 설정과 세 유형의 설정을 모두 ON으로 생성해요.
-동일한 회원·FID의 재등록은 같은 등록 정보와 기존 설정을 유지해요.
-
-### 알림 설정 조회
-
-`GET /api/notifications/preferences?fid={FID}`
-
-현재 회원에게 등록된 기기의 알림 설정을 조회해요. 응답은 `200`이에요.
-
-```json
-{
-  "enabled": true,
-  "clubJoin": true,
-  "clubComment": false,
-  "publicRoomComment": true
-}
-```
-
-`enabled`는 전체 알림 설정이에요. 나머지 필드는 각 유형의 저장된 설정이며,
-전체 OFF 상태에서도 유형별 값을 그대로 반환해요.
-
-### 알림 설정 부분 변경
-
-`PATCH /api/notifications/preferences?fid={FID}`
-
-```json
-{ "enabled": false, "clubComment": false }
-```
-
-- 바꿀 항목만 전달해요. 생략하거나 null인 항목은 기존 값을 유지해요.
-- 전체 OFF는 개별 설정을 바꾸지 않으며, 전체 ON으로 돌아오면 기존 개별 설정을 적용해요.
-- 변경 성공 시 `204 No Content`를 반환해요.
-- GET과 PATCH 모두 기존 `X-Member-Id` 헤더로 회원을 식별해요.
-- 회원·FID에 맞는 등록이 없으면 `400 NOTIFICATION_REGISTRATION_NOT_FOUND`를 반환해요.
-- FID 누락이나 형식 오류는 `400 INVALID_REQUEST`를 반환해요.
-- 같은 회원의 다른 기기와 OS 알림 권한에는 영향을 주지 않아요.
-- 설정은 최초 발송 대상 선정과 각 재시도 직전에 확인해요. 재시도 조회에서 전체 또는 해당 유형이 OFF이면 발송하지 않고 종료해요. 조회 후 설정이 바뀌거나 이미 FCM에 접수된 메시지까지 취소하는 것은 보장하지 않아요.
-- `clubJoin`은 모임 최초 가입·재가입 시 구성원에게 보내는 알림에 적용해요. 이미 가입 중인 상태로 조회된 입장 요청에는 발송하지 않아요. 동시 재가입 요청에 대한 알림 중복 방지는 보장하지 않아요.
-
-### 기기별 모임 알림 설정
-
-`GET /api/clubs/{clubId}/notifications/preferences?fid={FID}`
-
-현재 회원이 등록한 기기의 해당 모임 알림 설정을 조회하고 `200`을 반환해요.
-
-```json
-{ "enabled": true }
-```
-
-모임별 알림 설정의 기본값은 ON이에요.
-응답은 해당 모임의 알림 설정이에요. 실제 알림 수신에는 전체 알림과 해당 유형의 알림도 켜져 있어야 해요.
-
-`PATCH /api/clubs/{clubId}/notifications/preferences?fid={FID}`
-
-```json
-{ "enabled": false }
-```
-
-- `enabled`는 필수예요. 누락·null은 `400 INVALID_REQUEST`로 거부해요.
-- 변경 성공 시 `204 No Content`와 빈 본문을 반환해요.
-- 두 API 모두 `X-Member-Id`로 회원을 식별해요. 회원·FID에 맞는 등록이 없으면
-  `400 NOTIFICATION_REGISTRATION_NOT_FOUND`를 반환해요.
-- FID 누락·형식 오류는 `400 INVALID_REQUEST`로 거부해요.
-- 해당 회원이 참여 중인 모임만 조회·변경할 수 있어요. 참여 중이 아니거나 모임이 없으면
-  `403 NOT_CLUB_MEMBER`를 반환해요.
-- OFF는 해당 기기에서 해당 모임의 `CLUB_JOIN`·`CLUB_COMMENT`를 모두 제외해요.
-  다른 기기·다른 모임·공개방 댓글 알림에는 영향을 주지 않아요.
-- 실제 발송에는 전체 설정, 해당 유형 설정, 해당 모임 설정이 모두 ON이어야 해요.
-- 같은 회원·FID의 재등록과 모임 탈퇴 후 재가입은 저장된 모임 설정을 유지해요.
-  기기의 알림 등록 또는 모임이 삭제되면 관련 설정도 삭제해요. 새 알림 등록의 기본값은 ON이에요.
-- 최초 발송과 각 재시도 직전에 모임 설정과 참여 상태를 확인해요.
-  조회 이후 설정 변경이나 이미 FCM에 접수된 메시지의 취소는 보장하지 않아요.
-
-### 모임 입장 푸시 데이터
-
-가입 트랜잭션 커밋 후 비동기로 발송해요. 입장자 본인·탈퇴자·입장자를 차단한 수신자는 제외하고,
-전체 설정·`clubJoin`·해당 모임 설정이 모두 ON인 기기를 선택해요.
-
-```json
-{ "type": "CLUB_JOIN", "clubId": "5", "memberId": "7" }
-```
-
-`memberId`는 입장한 회원 ID예요. 알림 클릭 시 모임 화면으로 이동하는 처리는 앱에서 연결해야 해요.
-알림 실패나 실행기 포화로 가입을 롤백하지 않아요. 실패·재시도는 기존 알림 정책을 재사용하며,
-입장 시각부터 30분이 지나면 종료하고 최초 발송 외 최대 5회, 접수 불명확은 최대 1회 추가 시도해요.
-
-저장 구조와 신규 유형 추가 절차는 [알림 설정 구현 설명](../backend/docs/알림_설정.md)을 참고해요.
+| 메서드 | 경로 | 설명·명세 |
+|---|---|---|
+| GET | `/api/admin/dashboard/clubs` | [(관리자) 모임 목록·댓글 수](#관리자-통계-모임-목록과-댓글-수) |
+| GET | `/api/admin/dashboard/books` | [(관리자) 책별 모임 수](#관리자-통계-책별-모임-수) |
+| GET | `/api/admin/dashboard/members` | [(관리자) 회원별 참여 수·평균·분포](#관리자-통계-회원별-참여-수평균분포) |
+| GET | `/admin/dashboard` | [(관리자) 통계 대시보드 (HTML)](#관리자-통계-페이지) |
+| POST | `/api/admin/book-covers/upload-url` | [(관리자) S3 표지 업로드 URL 발급](#표지-업로드-url-발급) |
+| POST | `/api/admin/books` | [(관리자) 도서 업로드](#도서-업로드-인제스트-규격-json--문장-단위-계약) |
+| PUT | `/api/admin/books/{bookId}/genres` | [(관리자) 장르 목록 전체 교체·빈 값 저장으로 제거](#도서-장르해시태그-교체-및-비우기) |
+| PUT | `/api/admin/books/{bookId}/hashtags` | [(관리자) 해시태그 목록 전체 교체·빈 값 저장으로 제거](#도서-장르해시태그-교체-및-비우기) |
+| PUT | `/api/admin/books/{bookId}/description` | [(관리자) 도서 소개 교체](#도서-소개-교체) |
+| DELETE | `/api/admin/books/{bookId}/description` | [(관리자) 도서 소개 제거](#도서-소개-제거) |
+| PUT | `/api/admin/books/{bookId}/cover` | [(관리자) 기존 도서 표지 교체](#도서-표지-교체) |
+| DELETE | `/api/admin/books/{bookId}/cover` | [(관리자) 기존 도서 표지 제거](#도서-표지-제거) |
+| GET | `/api/admin/books` | [(관리자) 업로드된 전체 도서 목록 조회](#업로드된-도서-목록-조회) |
+| GET | `/api/admin/authors` | [(관리자) 작가 목록 조회](#작가-목록-조회-업로드-전-기존-작가-확인용) |
+| DELETE | `/api/admin/books/{bookId}` | [(관리자) 도서 소프트 삭제](#도서-삭제) |
+| GET | `/admin` | [(관리자) 관리자 페이지 (HTML)](#관리자-페이지) |
