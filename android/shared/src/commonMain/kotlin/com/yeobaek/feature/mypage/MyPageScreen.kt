@@ -60,15 +60,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.common.ExternalLinkOpener
 import com.yeobaek.core.common.rememberExternalLinkOpener
-import com.yeobaek.core.config.SupportConfig
 import com.yeobaek.core.designsystem.theme.SettingsTokens
 import com.yeobaek.core.designsystem.theme.YeobaekTextStrong
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.mypage.component.MyPageDeleteDialog
 import com.yeobaek.feature.mypage.component.MyPageFeatureCard
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
@@ -89,6 +88,7 @@ fun MyPageScreen(
     nicknameChanged: Boolean = false,
     onNicknameChangeMessageShown: () -> Unit = {},
     linkOpener: ExternalLinkOpener = rememberExternalLinkOpener(),
+    onSupportEvent: (AnalyticsEvent) -> Unit = {},
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var openingSupport by remember { mutableStateOf(false) }
@@ -239,11 +239,7 @@ fun MyPageScreen(
                         openingSupport = true
                         supportRequestJob = coroutineScope.launch {
                             val opened = try {
-                                linkOpener.open(SupportConfig.CHAT_URL)
-                            } catch (exception: CancellationException) {
-                                throw exception
-                            } catch (_: Exception) {
-                                false
+                                openSupportInquiry(linkOpener, onSupportEvent)
                             } finally {
                                 openingSupport = false
                             }
