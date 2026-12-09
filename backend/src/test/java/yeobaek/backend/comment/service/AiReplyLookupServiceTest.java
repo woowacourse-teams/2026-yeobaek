@@ -23,6 +23,11 @@ import yeobaek.backend.support.ErrorCode;
 @ExtendWith(MockitoExtension.class)
 class AiReplyLookupServiceTest {
 
+    private static final long REQUESTER_ID = 1L;
+    private static final long CLUB_ID = 30L;
+    private static final long QUESTION_COMMENT_ID = 40L;
+    private static final long REPLY_COMMENT_ID = 50L;
+
     @Mock
     private ClubMemberRepository clubMemberRepository;
     @Mock
@@ -33,9 +38,9 @@ class AiReplyLookupServiceTest {
     @Test
     @DisplayName("모임에 참여하지 않은 회원은 AI 답변을 조회할 수 없다")
     void nonMemberCannotFindAiReply() {
-        given(clubMemberRepository.findJoinedByMemberIdAndClubId(1L, 30L)).willReturn(Optional.empty());
+        given(clubMemberRepository.findJoinedByMemberIdAndClubId(REQUESTER_ID, CLUB_ID)).willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> commentService.findAiReply(1L, 30L, 40L))
+        assertThatThrownBy(() -> commentService.findAiReply(REQUESTER_ID, CLUB_ID, QUESTION_COMMENT_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
     }
@@ -43,12 +48,12 @@ class AiReplyLookupServiceTest {
     @Test
     @DisplayName("원본 질문이 삭제되면 게시된 AI 답변도 취소로 응답한다")
     void reportsCancellationWhenOriginalQuestionWasDeleted() {
-        given(clubMemberRepository.findJoinedByMemberIdAndClubId(1L, 30L))
+        given(clubMemberRepository.findJoinedByMemberIdAndClubId(REQUESTER_ID, CLUB_ID))
                 .willReturn(Optional.of(mock(ClubMember.class)));
-        given(aiReplyJobRepository.findReply(30L, 40L, 1L))
-                .willReturn(Optional.of(new AiReplyLookup(Status.SUCCEEDED, 50L, null)));
+        given(aiReplyJobRepository.findReply(CLUB_ID, QUESTION_COMMENT_ID, REQUESTER_ID))
+                .willReturn(Optional.of(new AiReplyLookup(Status.SUCCEEDED, REPLY_COMMENT_ID, null)));
 
-        assertThatThrownBy(() -> commentService.findAiReply(1L, 30L, 40L))
+        assertThatThrownBy(() -> commentService.findAiReply(REQUESTER_ID, CLUB_ID, QUESTION_COMMENT_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_REPLY_CANCELLED));
     }

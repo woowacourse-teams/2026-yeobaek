@@ -252,33 +252,39 @@ class ClubControllerTest extends ControllerTest {
     @Test
     @DisplayName("모임 상세 v2는 AI 참여자를 포함하는 응답 계약을 반환한다")
     void findClubDetailV2() throws Exception {
-        givenValidMember(4L);
-        var response = new ClubDetailV2Response(10L, "독서 모임", "A3F9KQ",
-                new ClubBookResponse(5L, "운수 좋은 날", List.of("현진건"), null, 312,
+        long memberId = 4L;
+        long clubId = 10L;
+        long bookId = 5L;
+        long aiParticipantId = 12L;
+        int passageCount = 312;
+
+        givenValidMember(memberId);
+        var response = new ClubDetailV2Response(clubId, "독서 모임", "A3F9KQ",
+                new ClubBookResponse(bookId, "운수 좋은 날", List.of("현진건"), null, passageCount,
                         BookStatus.ACTIVE, List.of(), List.of()),
                 null,
-                List.of(new ClubParticipantResponse(4L, "민서", true, false, "MEMBER", null, null),
-                        new ClubParticipantResponse(null, "독서 친구", false, false, "AI", 12L,
+                List.of(new ClubParticipantResponse(memberId, "민서", true, false, "MEMBER", null, null),
+                        new ClubParticipantResponse(null, "독서 친구", false, false, "AI", aiParticipantId,
                                 "https://images.test/ai-profile")));
-        given(clubService.findDetailV2(4L, 10L)).willReturn(response);
+        given(clubService.findDetailV2(memberId, clubId)).willReturn(response);
 
-        mockMvc.perform(get("/api/v2/clubs/{clubId}", 10L).header("X-Member-Id", "4"))
+        mockMvc.perform(get("/api/v2/clubs/{clubId}", clubId).header("X-Member-Id", String.valueOf(memberId)))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.clubId").value(10))
+                .andExpect(jsonPath("$.clubId").value(clubId))
                 .andExpect(jsonPath("$.name").value("독서 모임"))
                 .andExpect(jsonPath("$.joinCode").value("A3F9KQ"))
-                .andExpect(jsonPath("$.book.bookId").value(5))
+                .andExpect(jsonPath("$.book.bookId").value(bookId))
                 .andExpect(jsonPath("$.book.title").value("운수 좋은 날"))
                 .andExpect(jsonPath("$.book.authors[0]").value("현진건"))
                 .andExpect(jsonPath("$.book.coverImageUrl").value((Object) null))
-                .andExpect(jsonPath("$.book.passageCount").value(312))
+                .andExpect(jsonPath("$.book.passageCount").value(passageCount))
                 .andExpect(jsonPath("$.book.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.book.genres").isEmpty())
                 .andExpect(jsonPath("$.book.hashtags").isEmpty())
                 .andExpect(jsonPath("$.myProgress").value((Object) null))
                 .andExpect(jsonPath("$.members.length()").value(2))
-                .andExpect(jsonPath("$.members[0].memberId").value(4))
+                .andExpect(jsonPath("$.members[0].memberId").value(memberId))
                 .andExpect(jsonPath("$.members[0].nickname").value("민서"))
                 .andExpect(jsonPath("$.members[0].mine").value(true))
                 .andExpect(jsonPath("$.members[0].blocked").value(false))
@@ -290,11 +296,11 @@ class ClubControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.members[1].mine").value(false))
                 .andExpect(jsonPath("$.members[1].blocked").value(false))
                 .andExpect(jsonPath("$.members[1].type").value("AI"))
-                .andExpect(jsonPath("$.members[1].aiParticipantId").value(12))
+                .andExpect(jsonPath("$.members[1].aiParticipantId").value(aiParticipantId))
                 .andExpect(jsonPath("$.members[1].profileImageUrl").value("https://images.test/ai-profile"));
 
-        verify(clubService).findDetailV2(4L, 10L);
-        verify(analyticsTracker).track(4L, AnalyticsEvent.clubView(10L, 5L, 2, null, "ACTIVE"));
+        verify(clubService).findDetailV2(memberId, clubId);
+        verify(analyticsTracker).track(memberId, AnalyticsEvent.clubView(clubId, bookId, 2, null, "ACTIVE"));
     }
 
     @Test

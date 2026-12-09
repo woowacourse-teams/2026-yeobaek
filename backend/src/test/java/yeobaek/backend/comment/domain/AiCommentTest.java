@@ -19,11 +19,14 @@ import yeobaek.backend.member.domain.Member;
 
 class AiCommentTest {
 
+    private static final long CLUB_ID = 7L;
+    private static final long MEMBER_ID = 1L;
+
     @Test
     @DisplayName("AI 질문은 작성자와 질문 대상이 지정된 상태로 생성된다")
     void createsQuestionWithWriterAndTarget() {
         Club club = mock(Club.class);
-        given(club.getId()).willReturn(7L);
+        given(club.getId()).willReturn(CLUB_ID);
         ClubMember membership = mock(ClubMember.class);
         given(membership.getClub()).willReturn(club);
         Member writer = mock(Member.class);
@@ -40,7 +43,7 @@ class AiCommentTest {
     @DisplayName("추방된 AI를 질문 대상으로 지정할 수 없다")
     void rejectsExpelledQuestionTarget() {
         Club club = mock(Club.class);
-        given(club.getId()).willReturn(7L);
+        given(club.getId()).willReturn(CLUB_ID);
         ClubMember membership = mock(ClubMember.class);
         given(membership.getClub()).willReturn(club);
         AiParticipant participant = new AiParticipant(club, new AiPersona("독서 친구", "ai/image.png", "지침"));
@@ -55,7 +58,7 @@ class AiCommentTest {
     @DisplayName("AI 답변은 질문과 같은 문장과 모임에 속한다")
     void replyBelongsToTheQuestionSentenceAndClub() {
         Club club = mock(Club.class);
-        given(club.getId()).willReturn(7L);
+        given(club.getId()).willReturn(CLUB_ID);
         ClubMember membership = mock(ClubMember.class);
         given(membership.getClub()).willReturn(club);
         given(membership.getMember()).willReturn(mock(Member.class));
@@ -66,7 +69,7 @@ class AiCommentTest {
         Comment reply = Comment.aiReply(question, participant, new CommentContent("다른 관점에서 생각해 봅시다."));
 
         assertThat(reply).extracting(Comment::getSentence, Comment::getClubId)
-                .containsExactly(sentence, 7L);
+                .containsExactly(sentence, CLUB_ID);
     }
 
     @Test
@@ -75,8 +78,8 @@ class AiCommentTest {
         Comment reply = aiReply();
 
         assertThat(reply.isAiComment()).isTrue();
-        assertThat(reply.isWrittenBy(1L)).isFalse();
-        assertThat(reply.isWrittenByAny(Set.of(1L))).isFalse();
+        assertThat(reply.isWrittenBy(MEMBER_ID)).isFalse();
+        assertThat(reply.isWrittenByAny(Set.of(MEMBER_ID))).isFalse();
     }
 
     @Test
@@ -84,7 +87,7 @@ class AiCommentTest {
     void memberCanReportAiReply() {
         Comment reply = aiReply();
 
-        assertThatCode(() -> reply.ensureReportableBy(1L)).doesNotThrowAnyException();
+        assertThatCode(() -> reply.ensureReportableBy(MEMBER_ID)).doesNotThrowAnyException();
     }
 
     @Test
@@ -94,7 +97,7 @@ class AiCommentTest {
         AiParticipant participant = new AiParticipant(club, new AiPersona("페르소나", "ai/image.png", "지침"));
         participant.expel();
         Comment question = mock(Comment.class);
-        given(question.getClubId()).willReturn(7L);
+        given(question.getClubId()).willReturn(CLUB_ID);
 
         assertThatThrownBy(() -> Comment.aiReply(question, participant, new CommentContent("답변")))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -102,10 +105,10 @@ class AiCommentTest {
 
     private Comment aiReply() {
         Club club = mock(Club.class);
-        given(club.getId()).willReturn(7L);
+        given(club.getId()).willReturn(CLUB_ID);
         AiParticipant participant = new AiParticipant(club, new AiPersona("소크라테스", "ai/image.png", "지침"));
         Comment question = mock(Comment.class);
-        given(question.getClubId()).willReturn(7L);
+        given(question.getClubId()).willReturn(CLUB_ID);
         return Comment.aiReply(question, participant, new CommentContent("답변"));
     }
 }

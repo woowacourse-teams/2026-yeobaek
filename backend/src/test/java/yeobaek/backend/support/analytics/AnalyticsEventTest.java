@@ -20,6 +20,9 @@ class AnalyticsEventTest {
     }
 
     private static Stream<Arguments> events() {
+        long clubId = 10L;
+        long currentPassageId = 1042L;
+
         return Stream.of(
                 arguments(AnalyticsEvent.memberCreate(), "backend_member_create", Map.of()),
                 arguments(AnalyticsEvent.memberDelete(), "backend_member_delete", Map.of()),
@@ -68,9 +71,9 @@ class AnalyticsEventTest {
                         Map.of("club_id", 10L, "current_passage_id", 1042L,
                                 "commented_sentence_count", 2, "reading_space", "group",
                                 "api_version", 2, "filter", "new")),
-                arguments(AnalyticsEvent.clubCommentedSentencesViewV3(10L, 1042L, 2, "NEW"),
+                arguments(AnalyticsEvent.clubCommentedSentencesViewV3(clubId, currentPassageId, 2, "NEW"),
                         "backend_commented_sentences_view",
-                        Map.of("club_id", 10L, "current_passage_id", 1042L,
+                        Map.of("club_id", clubId, "current_passage_id", currentPassageId,
                                 "commented_sentence_count", 2, "reading_space", "group",
                                 "api_version", 3, "filter", "new")),
                 arguments(AnalyticsEvent.publicRoomCommentedSentencesViewV2(2L, 1042L, 0, "NEW"),

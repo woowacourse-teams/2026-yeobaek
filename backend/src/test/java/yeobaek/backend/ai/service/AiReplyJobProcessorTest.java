@@ -44,6 +44,15 @@ import yeobaek.backend.comment.service.CommentService;
 @ExtendWith(MockitoExtension.class)
 class AiReplyJobProcessorTest {
 
+    private static final long JOB_ID = 3L;
+    private static final long AI_PARTICIPANT_ID = 4L;
+    private static final long QUESTION_COMMENT_ID = 5L;
+    private static final long REPLY_COMMENT_ID = 6L;
+    private static final long BOOK_ID = 20L;
+    private static final int PREVIOUS_PASSAGE_SEQUENCE = 1;
+    private static final int QUESTION_PASSAGE_SEQUENCE = 2;
+    private static final int NEXT_PASSAGE_SEQUENCE = 3;
+
     @Mock
     private AiParticipantRepository participants;
     @Mock
@@ -75,28 +84,29 @@ class AiReplyJobProcessorTest {
         @BeforeEach
         void setUpContext(@Mock Club club, @Mock Comment question, @Mock Comment reply) {
             var book = new Book(new BookTitle("문맥을 읽는 책"), null, null, 3, null, null, null, null, null);
-            ReflectionTestUtils.setField(book, "id", 20L);
+            ReflectionTestUtils.setField(book, "id", BOOK_ID);
             var chapter = new Chapter(book, new ChapterTitle("첫 장"), 1);
-            Passage previous = passage(chapter, 1, "앞 문단");
-            Passage current = passage(chapter, 2, "질문 대상 문장");
-            Passage next = passage(chapter, 3, "뒤 문단");
+            Passage previous = passage(chapter, PREVIOUS_PASSAGE_SEQUENCE, "앞 문단");
+            Passage current = passage(chapter, QUESTION_PASSAGE_SEQUENCE, "질문 대상 문장");
+            Passage next = passage(chapter, NEXT_PASSAGE_SEQUENCE, "뒤 문단");
             Sentence sentence = current.getSentences().getFirst();
             var participant = new AiParticipant(club, new AiPersona("독서 친구", "profile-key", "따뜻한 말투로 답한다"));
 
-            given(participants.findParticipantById(4L)).willReturn(Optional.of(participant));
-            given(comments.findById(5L)).willReturn(Optional.of(question));
+            given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
             given(question.getSentence()).willReturn(sentence);
             given(question.getContent()).willReturn("이 문장은 어떤 의미인가요?");
-            given(passages.findRangeByBookId(20L, 1, 3)).willReturn(List.of(previous, current, next));
-            given(authors.findAllWithAuthorByBookIdIn(List.of(20L)))
+            given(passages.findRangeByBookId(BOOK_ID, PREVIOUS_PASSAGE_SEQUENCE, NEXT_PASSAGE_SEQUENCE))
+                    .willReturn(List.of(previous, current, next));
+            given(authors.findAllWithAuthorByBookIdIn(List.of(BOOK_ID)))
                     .willReturn(List.of(new AuthorBook(new Author(new AuthorName("테스트 작가")), book)));
             var answer = new CommentContent("함께 생각해 봅시다.");
             given(client.generate(any())).willReturn(answer);
-            given(participants.findParticipantByIdForUpdate(4L)).willReturn(Optional.of(participant));
-            given(jobs.lockProcessing(3L)).willReturn(true);
-            given(comments.findByIdForUpdate(5L)).willReturn(Optional.of(question));
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockProcessing(JOB_ID)).willReturn(true);
+            given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
             given(commentService.publishAiReply(question, participant, answer)).willReturn(reply);
-            given(reply.getId()).willReturn(6L);
+            given(reply.getId()).willReturn(REPLY_COMMENT_ID);
         }
 
         @Test
@@ -104,7 +114,7 @@ class AiReplyJobProcessorTest {
         void loadsQuestionAndAdjacentPassagesInBookOrder() {
             AiReplyPrompt prompt = processAndCapturePrompt();
 
-            verify(passages).findRangeByBookId(20L, 1, 3);
+            verify(passages).findRangeByBookId(BOOK_ID, PREVIOUS_PASSAGE_SEQUENCE, NEXT_PASSAGE_SEQUENCE);
             assertThat(prompt.paragraphs()).containsExactly("앞 문단", "질문 대상 문장", "뒤 문단");
         }
 
@@ -121,7 +131,7 @@ class AiReplyJobProcessorTest {
         }
 
         private AiReplyPrompt processAndCapturePrompt() {
-            processor.process(new AiReplyJobs.Work(3L, 5L, 4L));
+            processor.process(new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID));
 
             ArgumentCaptor<AiReplyPrompt> prompt = ArgumentCaptor.forClass(AiReplyPrompt.class);
             verify(client).generate(prompt.capture());
@@ -136,24 +146,24 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("질문이 삭제되면 AI를 호출하지 않고 작업을 취소한다")
         void cancelsJobWhenQuestionWasDeleted(@Mock AiParticipant participant) {
-            given(participants.findParticipantById(4L)).willReturn(Optional.of(participant));
-            given(comments.findById(5L)).willReturn(Optional.empty());
+            given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.empty());
 
-            processor.process(new AiReplyJobs.Work(3L, 5L, 4L));
+            processor.process(new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID));
 
-            verify(jobs).cancel(3L);
+            verify(jobs).cancel(JOB_ID);
             verifyNoInteractions(client, commentService);
         }
 
         @Test
         @DisplayName("AI가 추방되면 AI를 호출하지 않고 작업을 취소한다")
         void cancelsJobWhenParticipantWasExpelled(@Mock Comment question) {
-            given(participants.findParticipantById(4L)).willReturn(Optional.empty());
-            given(comments.findById(5L)).willReturn(Optional.of(question));
+            given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
+            given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
 
-            processor.process(new AiReplyJobs.Work(3L, 5L, 4L));
+            processor.process(new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID));
 
-            verify(jobs).cancel(3L);
+            verify(jobs).cancel(JOB_ID);
             verifyNoInteractions(client, commentService);
         }
     }

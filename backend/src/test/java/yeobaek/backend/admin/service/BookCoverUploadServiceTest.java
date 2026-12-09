@@ -32,6 +32,9 @@ import yeobaek.backend.support.storage.S3StorageProperties;
 
 class BookCoverUploadServiceTest {
 
+    private static final long ORIGINAL_IMAGE_BYTES = 1024L;
+    private static final long COMPRESSED_IMAGE_BYTES = 256L;
+
     private final S3Presigner s3Presigner = mock(S3Presigner.class);
     private final PresignedPutObjectRequest presignedRequest = mock(PresignedPutObjectRequest.class);
     private AdminImageUploadService service;
@@ -49,7 +52,7 @@ class BookCoverUploadServiceTest {
         stubSuccessfulPresign(expiration);
 
         BookCoverUploadUrlResponse response = service.issueBookCoverUploadUrl(
-                new BookCoverUploadUrlRequest("image/webp", 1024L, 256L));
+                new BookCoverUploadUrlRequest("image/webp", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES));
 
         assertThat(response.coverImageKey()).matches(
                 "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
@@ -66,7 +69,7 @@ class BookCoverUploadServiceTest {
         stubSuccessfulPresign(Instant.parse("2026-08-26T12:10:00Z"));
 
         BookCoverUploadUrlResponse response = service.issueBookCoverUploadUrl(
-                new BookCoverUploadUrlRequest("image/webp", 1024L, 256L));
+                new BookCoverUploadUrlRequest("image/webp", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES));
 
         ArgumentCaptor<PutObjectPresignRequest> captor = ArgumentCaptor.forClass(PutObjectPresignRequest.class);
         verify(s3Presigner, times(3)).presignPutObject(captor.capture());
@@ -85,11 +88,11 @@ class BookCoverUploadServiceTest {
         stubSuccessfulPresign(Instant.parse("2026-08-26T12:10:00Z"));
 
         try (var logs = new LogCapture(AdminImageUploadService.class.getName())) {
-            service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/webp", 1024L, 256L));
+            service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/webp", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES));
 
             var event = logs.event("admin.bookCover.issueBookCoverUploadUrl", "success");
             assertThat(logs.field(event, "contentType")).isEqualTo("image/webp");
-            assertThat(logs.field(event, "contentLength")).isEqualTo(1024L);
+            assertThat(logs.field(event, "contentLength")).isEqualTo(ORIGINAL_IMAGE_BYTES);
             assertThat(logs.structuredText()).doesNotContain("https://s3.example/upload");
         }
     }
@@ -107,7 +110,7 @@ class BookCoverUploadServiceTest {
                             "cover-bucket", "ap-northeast-2", "https://cover.example", "custom-prefix"));
 
             BookCoverUploadUrlResponse response = realService.issueBookCoverUploadUrl(
-                    new BookCoverUploadUrlRequest("image/jpeg", AdminImageUploadService.MAX_CONTENT_LENGTH, 256L));
+                    new BookCoverUploadUrlRequest("image/jpeg", AdminImageUploadService.MAX_CONTENT_LENGTH, COMPRESSED_IMAGE_BYTES));
 
             assertThat(response.original().uploadUrl()).startsWith(
                     "https://cover-bucket.s3.ap-northeast-2.amazonaws.com/custom-prefix/book-covers/orgin/");
@@ -120,14 +123,14 @@ class BookCoverUploadServiceTest {
     @Test
     @DisplayName("지원하지 않는 형식과 범위를 벗어난 크기는 URL 발급 전에 거부한다")
     void rejectInvalidFileMetadata() {
-        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/gif", 1024L, 256L)))
+        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/gif", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest(null, 1024L, 256L)))
+        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest(null, ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", 0L, 256L)))
+        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", 0L, COMPRESSED_IMAGE_BYTES)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.issueBookCoverUploadUrl(
-                new BookCoverUploadUrlRequest("image/jpeg", AdminImageUploadService.MAX_CONTENT_LENGTH + 1, 256L)))
+                new BookCoverUploadUrlRequest("image/jpeg", AdminImageUploadService.MAX_CONTENT_LENGTH + 1, COMPRESSED_IMAGE_BYTES)))
                 .isInstanceOf(IllegalArgumentException.class);
 
         verifyNoInteractions(s3Presigner);
@@ -137,7 +140,7 @@ class BookCoverUploadServiceTest {
     @DisplayName("압축본과 구버전용 객체는 확장자 없는 같은 UUID를 쓰고 JPEG 메타데이터를 가진다")
     void issueJpegVariants() throws Exception {
         stubSuccessfulPresign(Instant.parse("2026-08-26T12:10:00Z"));
-        var response = service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", 1024L, 256L));
+        var response = service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES));
         var captor = ArgumentCaptor.forClass(PutObjectPresignRequest.class);
         verify(s3Presigner, times(3)).presignPutObject(captor.capture());
         assertThat(captor.getAllValues()).extracting(put -> put.putObjectRequest().key())
@@ -156,7 +159,7 @@ class BookCoverUploadServiceTest {
     @DisplayName("압축본 크기가 누락되거나 범위를 벗어나면 모든 서명을 시작하기 전에 거부한다")
     void rejectInvalidLowContentLength() {
         for (Long length : java.util.Arrays.asList(null, 0L, AdminImageUploadService.MAX_CONTENT_LENGTH + 1)) {
-            assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", 1024L, length)))
+            assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", ORIGINAL_IMAGE_BYTES, length)))
                     .isInstanceOf(IllegalArgumentException.class);
         }
         verifyNoInteractions(s3Presigner);
@@ -175,7 +178,7 @@ class BookCoverUploadServiceTest {
         given(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
                 .willThrow(SdkClientException.builder().message("credential detail").build());
 
-        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/jpeg", 1024L, 256L)))
+        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/jpeg", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("표지 이미지 업로드 URL 발급에 실패했습니다.");
     }

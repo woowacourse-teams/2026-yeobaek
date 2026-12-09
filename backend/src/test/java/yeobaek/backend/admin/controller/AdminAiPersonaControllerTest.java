@@ -36,6 +36,9 @@ import yeobaek.backend.support.ControllerTest;
 @TestPropertySource(properties = "admin.token=controller-test-token")
 class AdminAiPersonaControllerTest extends ControllerTest {
 
+    private static final long PERSONA_ID = 7L;
+    private static final long PROFILE_IMAGE_BYTES = 120L;
+
     @MockitoBean
     private AdminAiPersonaService personaService;
 
@@ -55,7 +58,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.personaId").value(7))
+                .andExpect(jsonPath("$.personaId").value((int) PERSONA_ID))
                 .andExpect(jsonPath("$.name").value("소크라테스"))
                 .andExpect(jsonPath("$.profileImageKey").value("prefix/profiles/ai-personas/key"))
                 .andExpect(jsonPath("$.profileImageUrl").value("https://images.example/profile"))
@@ -72,20 +75,20 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     @DisplayName("수정 요청에서 생략하거나 null인 이미지 키는 null로 전달한다")
     void bindUnspecifiedImageOnUpdate(String body) throws Exception {
         var request = new AdminAiPersonaUpdateRequest("소크라테스", null, "질문한다");
-        given(personaService.update(7L, request)).willReturn(persona());
+        given(personaService.update(PERSONA_ID, request)).willReturn(persona());
 
-        mockMvc.perform(patch("/api/admin/ai-personas/7").header("X-Admin-Token", "controller-test-token")
+        mockMvc.perform(patch("/api/admin/ai-personas/{personaId}", PERSONA_ID).header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.personaId").value(7))
+                .andExpect(jsonPath("$.personaId").value((int) PERSONA_ID))
                 .andExpect(jsonPath("$.name").value("소크라테스"))
                 .andExpect(jsonPath("$.profileImageKey").value("prefix/profiles/ai-personas/key"))
                 .andExpect(jsonPath("$.profileImageUrl").value("https://images.example/profile"))
                 .andExpect(jsonPath("$.instructions").value("질문한다"));
 
-        verify(personaService, times(1)).update(7L, request);
+        verify(personaService, times(1)).update(PERSONA_ID, request);
     }
 
     @Test
@@ -97,7 +100,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].personaId").value(7))
+                .andExpect(jsonPath("$[0].personaId").value((int) PERSONA_ID))
                 .andExpect(jsonPath("$[0].name").value("소크라테스"))
                 .andExpect(jsonPath("$[0].profileImageKey").value("prefix/profiles/ai-personas/key"))
                 .andExpect(jsonPath("$[0].profileImageUrl").value("https://images.example/profile"))
@@ -109,7 +112,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     @Test
     @DisplayName("파일 메타데이터를 전달하고 업로드 URL과 필수 헤더를 반환한다")
     void issueImageUploadUrl() throws Exception {
-        var request = new AiPersonaImageUploadRequest("image/png", 120L);
+        var request = new AiPersonaImageUploadRequest("image/png", PROFILE_IMAGE_BYTES);
         var response = new AiPersonaImageUploadResponse("prefix/profiles/ai-personas/key", "https://s3.example/upload",
                 Instant.parse("2026-12-02T01:00:00Z"), Map.of("Content-Type", "image/png"));
         given(imageUploadService.issueAiPersonaUploadUrl(request)).willReturn(response);
@@ -117,7 +120,8 @@ class AdminAiPersonaControllerTest extends ControllerTest {
         mockMvc.perform(post("/api/admin/ai-persona-images/upload-url")
                         .header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"contentType\":\"image/png\",\"contentLength\":120}"))
+                        .content("{\"contentType\":\"image/png\",\"contentLength\":%d}"
+                                .formatted(PROFILE_IMAGE_BYTES)))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.profileImageKey").value(response.profileImageKey()))
@@ -155,17 +159,17 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     void propagateServiceException() throws Exception {
         var request = new AdminAiPersonaUpdateRequest(null, null, "질문한다");
         var failure = new IllegalArgumentException("페르소나 없음");
-        given(personaService.update(7L, request)).willThrow(failure);
+        given(personaService.update(PERSONA_ID, request)).willThrow(failure);
 
-        mockMvc.perform(patch("/api/admin/ai-personas/7").header("X-Admin-Token", "controller-test-token")
+        mockMvc.perform(patch("/api/admin/ai-personas/{personaId}", PERSONA_ID).header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"instructions\":\"질문한다\"}"))
                 .andExpect(result -> assertThat(result.getResolvedException()).isSameAs(failure));
 
-        verify(personaService, times(1)).update(7L, request);
+        verify(personaService, times(1)).update(PERSONA_ID, request);
     }
 
     private AdminAiPersonaResponse persona() {
-        return new AdminAiPersonaResponse(7L, "소크라테스", "prefix/profiles/ai-personas/key",
+        return new AdminAiPersonaResponse(PERSONA_ID, "소크라테스", "prefix/profiles/ai-personas/key",
                 "https://images.example/profile", "질문한다");
     }
 }

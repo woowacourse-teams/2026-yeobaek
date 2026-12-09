@@ -31,13 +31,19 @@ import yeobaek.backend.support.ControllerTest;
 @TestPropertySource(properties = "admin.token=controller-test-token")
 class AdminBookCoverControllerTest extends ControllerTest {
 
+    private static final long ORIGINAL_IMAGE_BYTES = 1024L;
+    private static final long COMPRESSED_IMAGE_BYTES = 256L;
+    private static final String VALID_UPLOAD_BODY =
+            "{\"contentType\":\"image/webp\",\"contentLength\":%d,\"lowContentLength\":%d}"
+                    .formatted(ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES);
+
     @MockitoBean
     private AdminImageUploadService imageUploadService;
 
     @Test
     @DisplayName("표지 업로드 URL 발급 계약을 반환한다")
     void issueUploadUrl() throws Exception {
-        var request = new BookCoverUploadUrlRequest("image/webp", 1024L, 256L);
+        var request = new BookCoverUploadUrlRequest("image/webp", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES);
         var expiration = Instant.parse("2026-08-26T12:10:00Z");
         var original = new BookCoverUploadUrlResponse.UploadTarget("https://s3.example/original", expiration,
                 Map.of("Content-Type", "image/webp", "Cache-Control", AdminImageUploadService.CACHE_CONTROL));
@@ -51,9 +57,7 @@ class AdminBookCoverControllerTest extends ControllerTest {
         mockMvc.perform(post("/api/admin/book-covers/upload-url")
                         .header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"contentType":"image/webp","contentLength":1024,"lowContentLength":256}
-                                """))
+                        .content(VALID_UPLOAD_BODY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.coverImageKey").value(response.coverImageKey()))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -79,13 +83,13 @@ class AdminBookCoverControllerTest extends ControllerTest {
     @Test
     @DisplayName("표지 서명 서비스 예외를 동일 인스턴스로 전파한다")
     void propagateServiceException() throws Exception {
-        var request = new BookCoverUploadUrlRequest("image/webp", 1024L, 256L);
+        var request = new BookCoverUploadUrlRequest("image/webp", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES);
         var failure = new IllegalStateException("서명 실패");
         given(imageUploadService.issueBookCoverUploadUrl(request)).willThrow(failure);
         mockMvc.perform(post("/api/admin/book-covers/upload-url")
                         .header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"contentType\":\"image/webp\",\"contentLength\":1024,\"lowContentLength\":256}"))
+                        .content(VALID_UPLOAD_BODY))
                 .andExpect(result -> assertThat(result.getResolvedException()).isSameAs(failure));
         verify(imageUploadService, times(1)).issueBookCoverUploadUrl(request);
     }

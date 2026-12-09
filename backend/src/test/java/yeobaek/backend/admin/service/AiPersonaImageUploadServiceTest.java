@@ -28,12 +28,15 @@ import yeobaek.backend.support.storage.S3StorageProperties;
 
 class AiPersonaImageUploadServiceTest {
 
+    private static final long PROFILE_IMAGE_BYTES = 120L;
+    private static final long MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
+
     private final S3Presigner presigner = mock(S3Presigner.class);
     private final AdminImageUploadService service = new AdminImageUploadService(presigner,
             new S3StorageProperties("bucket", "ap-northeast-2", "https://images.example", "prefix"));
 
     @ParameterizedTest
-    @CsvSource({"image/jpeg, 1", "image/png, 120", "image/webp, 5242880"})
+    @CsvSource({"image/jpeg, 1", "image/png, " + PROFILE_IMAGE_BYTES, "image/webp, " + MAX_PROFILE_IMAGE_BYTES})
     @DisplayName("허용된 프로필 이미지에 10분간 유효한 업로드 URL과 필수 헤더를 발급한다")
     void issueProfileImageUpload(String contentType, Long contentLength) throws Exception {
         PresignedPutObjectRequest signed = mock(PresignedPutObjectRequest.class);
@@ -66,13 +69,13 @@ class AiPersonaImageUploadServiceTest {
     @ValueSource(strings = "image/gif")
     @DisplayName("지원하지 않는 형식의 프로필 이미지 업로드를 거절한다")
     void rejectUnsupportedContentType(String contentType) {
-        assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(new AiPersonaImageUploadRequest(contentType, 120L)))
+        assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(new AiPersonaImageUploadRequest(contentType, PROFILE_IMAGE_BYTES)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(longs = {0, 5242881})
+    @ValueSource(longs = {0, MAX_PROFILE_IMAGE_BYTES + 1})
     @DisplayName("크기가 없거나 1바이트부터 5MiB 범위를 벗어난 프로필 이미지 업로드를 거절한다")
     void rejectInvalidContentLength(Long contentLength) {
         assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(new AiPersonaImageUploadRequest("image/png", contentLength)))
@@ -85,7 +88,7 @@ class AiPersonaImageUploadServiceTest {
         given(presigner.presignPutObject(any(PutObjectPresignRequest.class)))
                 .willThrow(SdkClientException.builder().message("credential detail").build());
 
-        assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(new AiPersonaImageUploadRequest("image/png", 120L)))
+        assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(new AiPersonaImageUploadRequest("image/png", PROFILE_IMAGE_BYTES)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("AI 프로필 이미지 업로드 URL 발급에 실패했습니다.");
     }

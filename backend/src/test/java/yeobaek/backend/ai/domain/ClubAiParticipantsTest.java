@@ -16,15 +16,18 @@ import yeobaek.backend.support.ErrorCode;
 
 class ClubAiParticipantsTest {
 
+    private static final long CLUB_ID = 2L;
+    private static final long PERSONA_ID = 3L;
+
     private AiPersona persona;
     private ClubAiParticipants participants;
 
     @BeforeEach
     void setUp() {
         Club club = mock(Club.class);
-        given(club.getId()).willReturn(2L);
+        given(club.getId()).willReturn(CLUB_ID);
         persona = new AiPersona("독서 친구", "profiles/ai-personas/image", "함께 생각한다");
-        ReflectionTestUtils.setField(persona, "id", 3L);
+        ReflectionTestUtils.setField(persona, "id", PERSONA_ID);
         participants = new ClubAiParticipants(club, List.of(new AiParticipant(club, persona)));
     }
 

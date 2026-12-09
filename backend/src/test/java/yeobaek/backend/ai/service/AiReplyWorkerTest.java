@@ -18,6 +18,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 @ExtendWith(MockitoExtension.class)
 class AiReplyWorkerTest {
 
+    private static final long JOB_ID = 1L;
+    private static final long QUESTION_COMMENT_ID = 2L;
+    private static final long AI_PARTICIPANT_ID = 3L;
+
     @Mock
     private AiReplyJobs jobs;
     @Mock
@@ -28,7 +32,7 @@ class AiReplyWorkerTest {
     @Test
     @DisplayName("선점한 대기 작업 한 건을 처리기에 넘긴다")
     void delegatesClaimedJob() {
-        var work = new AiReplyJobs.Work(1L, 2L, 3L);
+        var work = new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID);
         given(jobs.claimPendingJob()).willReturn(Optional.of(work));
 
         worker.processNext();

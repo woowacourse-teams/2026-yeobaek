@@ -274,30 +274,39 @@ class FlywayMigrationTest {
     @Test
     @DisplayName("V10은 기존 회원 댓글을 보존하고 작성자가 없는 댓글을 거절한다")
     void upgradeV9PreservesMemberComments() {
+        long memberId = 1L;
+        long bookId = 1L;
+        long chapterId = 1L;
+        long passageId = 1L;
+        long sentenceId = 1L;
+        long commentId = 1L;
+
         Flyway flyway = Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .target("9").load();
         flyway.migrate();
         JdbcTemplate jdbc = jdbcTemplate();
-        jdbc.update("INSERT INTO members (id, nickname) VALUES (1, '기존 독자')");
-        jdbc.update("INSERT INTO books (id, title, passage_count) VALUES (1, '기존 책', 1)");
-        jdbc.update("INSERT INTO chapters (id, book_id, title, sequence) VALUES (1, 1, '목차', 1)");
-        jdbc.update("INSERT INTO passages (id, chapter_id, sequence) VALUES (1, 1, 1)");
-        jdbc.update("INSERT INTO sentences (id, passage_id, sequence, content) VALUES (1, 1, 1, '기존 문장')");
+        jdbc.update("INSERT INTO members (id, nickname) VALUES (?, '기존 독자')", memberId);
+        jdbc.update("INSERT INTO books (id, title, passage_count) VALUES (?, '기존 책', 1)", bookId);
+        jdbc.update("INSERT INTO chapters (id, book_id, title, sequence) VALUES (?, ?, '목차', 1)", chapterId, bookId);
+        jdbc.update("INSERT INTO passages (id, chapter_id, sequence) VALUES (?, ?, 1)", passageId, chapterId);
+        jdbc.update("INSERT INTO sentences (id, passage_id, sequence, content) VALUES (?, ?, 1, '기존 문장')",
+                sentenceId, passageId);
         jdbc.update("""
                 INSERT INTO comments (id, writer_id, sentence_id, content, created_at)
-                VALUES (1, 1, 1, '기존 댓글', CURRENT_TIMESTAMP(6))
-                """);
+                VALUES (?, ?, ?, '기존 댓글', CURRENT_TIMESTAMP(6))
+                """, commentId, memberId, sentenceId);
 
         Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword()).load().migrate();
 
-        assertThat(jdbc.queryForMap("SELECT writer_id, ai_participant_id, content FROM comments WHERE id = 1"))
-                .containsEntry("writer_id", 1L)
+        assertThat(jdbc.queryForMap("SELECT writer_id, ai_participant_id, content FROM comments WHERE id = ?",
+                commentId))
+                .containsEntry("writer_id", memberId)
                 .containsEntry("ai_participant_id", null)
                 .containsEntry("content", "기존 댓글");
         assertThatThrownBy(() -> jdbc.update("""
                 INSERT INTO comments (sentence_id, content, created_at)
-                VALUES (1, '작성자 없음', CURRENT_TIMESTAMP(6))
-                """))
+                VALUES (?, '작성자 없음', CURRENT_TIMESTAMP(6))
+                """, sentenceId))
                 .hasMessageContaining("ck_comments_single_writer");
     }
 
