@@ -2,11 +2,14 @@ package com.yeobaek.feature.mypage
 
 import android.shared.generated.resources.Res
 import android.shared.generated.resources.ic_back_arrow
+import android.shared.generated.resources.ic_comment
 import android.shared.generated.resources.ic_guide
 import android.shared.generated.resources.ic_notification
 import android.shared.generated.resources.ic_user_delete
 import android.shared.generated.resources.mypage_back
+import android.shared.generated.resources.mypage_support_description
 import android.shared.generated.resources.mypage_support_open_failed
+import android.shared.generated.resources.mypage_support_title
 import android.shared.generated.resources.nickname_change_profile_button
 import android.shared.generated.resources.nickname_change_success
 import androidx.compose.foundation.BorderStroke
@@ -65,7 +68,6 @@ import com.yeobaek.core.designsystem.theme.YeobaekTextStrong
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.mypage.component.MyPageDeleteDialog
 import com.yeobaek.feature.mypage.component.MyPageFeatureCard
-import com.yeobaek.feature.mypage.component.MyPageSupportCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -217,7 +219,7 @@ fun MyPageScreen(
                 icon = Res.drawable.ic_notification,
                 onClick = navigateToNotificationSettings,
             )
-            Spacer(modifier = Modifier.height(SettingsTokens.SectionSpacing))
+            Spacer(modifier = Modifier.height(SettingsTokens.InfoSpacing))
             MyPageFeatureCard(
                 text = "가이드",
                 icon = Res.drawable.ic_guide,
@@ -225,8 +227,11 @@ fun MyPageScreen(
                     navigateToGuide()
                 },
             )
-            Spacer(modifier = Modifier.height(SettingsTokens.CardPadding))
-            MyPageSupportCard(
+            Spacer(modifier = Modifier.height(SettingsTokens.InfoSpacing))
+            MyPageFeatureCard(
+                text = stringResource(Res.string.mypage_support_title),
+                description = stringResource(Res.string.mypage_support_description),
+                icon = Res.drawable.ic_comment,
                 enabled = !openingSupport,
                 onClick = {
                     if (!openingSupport) {
@@ -255,7 +260,7 @@ fun MyPageScreen(
             HorizontalDivider(
                 modifier = Modifier.padding(
                     horizontal = SettingsTokens.ContentPadding,
-                    vertical = SettingsTokens.SectionSpacing,
+                    vertical = SettingsTokens.CardPadding,
                 ),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
