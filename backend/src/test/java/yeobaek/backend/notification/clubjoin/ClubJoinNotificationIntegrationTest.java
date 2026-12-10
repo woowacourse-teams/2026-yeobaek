@@ -52,9 +52,10 @@ import yeobaek.backend.notification.registration.repository.NotificationRegistra
 import yeobaek.backend.notification.registration.service.NotificationClubPreferencesService;
 import yeobaek.backend.notification.registration.service.NotificationPreferencesService;
 import yeobaek.backend.notification.registration.service.NotificationRegistrationService;
-import yeobaek.backend.support.IntegrationTest;
+import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
 
-class ClubJoinNotificationIntegrationTest extends IntegrationTest {
+// 가입 커밋 이후 실행되는 알림 리스너가 커밋된 회원·등록·설정 데이터를 조회한다.
+class ClubJoinNotificationIntegrationTest extends DatabaseCleaningIntegrationTest {
     private static final JoinCode JOIN_CODE = new JoinCode("JOIN02");
     private static final String PHONE = "c" + "a".repeat(21);
     private static final String TABLET = "d" + "a".repeat(21);

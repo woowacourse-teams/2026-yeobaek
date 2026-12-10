@@ -47,13 +47,15 @@ class FcmRetryContextTest {
         var sender = mock(FcmPushSender.class);
         var handler = mock(FcmFailureHandler.class);
         var observed = new AtomicReference<List<String>>();
+        var observedWorker = new AtomicReference<Thread>();
         var finished = new CountDownLatch(1);
         var previousMdc = MDC.getCopyOfContextMap();
         String fid = "c" + "a".repeat(21);
         given(recipientQueryService.snapshotForRetry(anyList(), any(), any(NotificationContext.class))).willReturn(new NotificationRegistrations(List.of(
                 new NotificationRegistration(1L, mock(Member.class), new FirebaseInstallationId(fid)))));
         given(sender.send(anyList(), anyString(), anyString(), any())).willAnswer(invocation -> {
-            observed.set(List.of(MDC.get("traceId"), Context.current().get(REQUEST), Thread.currentThread().getName()));
+            observed.set(List.of(MDC.get("traceId"), Context.current().get(REQUEST)));
+            observedWorker.set(Thread.currentThread());
             finished.countDown();
             return new FcmSendResult(1, List.of());
         });
@@ -65,13 +67,14 @@ class FcmRetryContextTest {
         scheduler.initialize();
         executor.initialize();
         try {
+            Thread expectedWorker = executor.submit(Thread::currentThread).get(5, TimeUnit.SECONDS);
             MDC.put("traceId", "original-request");
             Context.current().with(REQUEST, "original-context").wrap(() -> retryService.schedule(task)).run();
             MDC.clear();
 
             assertThat(finished.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(observed.get().subList(0, 2)).containsExactly("original-request", "original-context");
-            assertThat(observed.get().get(2)).startsWith("notification-").doesNotStartWith("notification-retry-timer-");
+            assertThat(observed.get()).containsExactly("original-request", "original-context");
+            assertThat(observedWorker.get()).isSameAs(expectedWorker);
         } finally {
             scheduler.shutdown();
             executor.shutdown();
