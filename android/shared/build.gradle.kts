@@ -73,6 +73,7 @@ kotlin {
 
     sourceSets {
         androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
             api(project.dependencies.platform(libs.firebase.bom))
             implementation(libs.firebase.android.config)
             // compose tooling
@@ -81,6 +82,11 @@ kotlin {
 
             // ktor engine
             implementation(libs.ktor.client.okhttp)
+        }
+
+        getByName("androidHostTest").dependencies {
+            implementation(libs.robolectric)
+            implementation(libs.kotlin.testJunit)
         }
 
         iosMain.dependencies {
@@ -93,6 +99,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
+            implementation(libs.compose.materialIconsCore)
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -122,6 +129,9 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
 
+            implementation(libs.room.runtime)
+            implementation(libs.sqlite.bundled)
+
             // multiplatform settings
             implementation(libs.multiplatform.settings)
 
@@ -142,6 +152,13 @@ kotlin {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
+    add("kspAndroid", libs.room.compiler)
+    add("kspIosArm64", libs.room.compiler)
+    add("kspIosSimulatorArm64", libs.room.compiler)
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 tasks.named("runKtlintFormatOverCommonMainSourceSet") {

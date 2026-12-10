@@ -1,9 +1,10 @@
 package com.yeobaek.feature.home.navigation
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
@@ -48,11 +49,14 @@ fun NavGraphBuilder.homeNavGraph(
     navigateToMyPage: () -> Unit,
 ) {
     composable<Home> {
-        TrackScreen(
-            crashReporter = appContainer.crashReporter,
-            analyticsTracker = appContainer.analyticsTracker,
-            screen = TrackedScreen.HOME,
-        )
+        val startupReady by appContainer.appConfigStartup.isReady.collectAsState()
+        if (startupReady) {
+            TrackScreen(
+                crashReporter = appContainer.crashReporter,
+                analyticsTracker = appContainer.analyticsTracker,
+                screen = TrackedScreen.HOME,
+            )
+        }
         val homeViewModel: HomeViewModel = viewModel(
             factory = HomeViewModel.homeViewModelFactory(
                 userRepository = appContainer.userRepository,
@@ -62,10 +66,14 @@ fun NavGraphBuilder.homeNavGraph(
             ),
         )
 
-        LifecycleEventEffect(Lifecycle.Event.ON_START) {
-            homeViewModel.initGroups()
-            homeViewModel.initCurrentlyBook()
-            homeViewModel.initPublicRooms()
+        val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+        val isActive = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+        LaunchedEffect(startupReady, isActive) {
+            if (startupReady && isActive) {
+                homeViewModel.initGroups()
+                homeViewModel.initCurrentlyBook()
+                homeViewModel.initPublicRooms()
+            }
         }
 
         val userId by appContainer.userPreferences.userId.collectAsState()
@@ -73,8 +81,9 @@ fun NavGraphBuilder.homeNavGraph(
         val invitation by appContainer.invitations.pendingOpen.collectAsState()
         val joiningOwners by appContainer.invitations.joiningOwners.collectAsState()
         val notification by appContainer.notifications.pendingOpen.collectAsState()
+        val patchNote by appContainer.patchNote.collectAsState(initial = null)
         val acknowledgedPatchNotes by appContainer.patchNotePreferences.acknowledgedIds.collectAsState()
-        val pendingPatchNote = appContainer.patchNote?.takeIf {
+        val pendingPatchNote = patchNote?.takeIf {
             it.id !in acknowledgedPatchNotes && appContainer.guideOnboardingPreferences.getOnboardingState()
         }
         val otherPromptPending = invitation != null || joiningOwners.isNotEmpty() || notification != null
@@ -82,6 +91,9 @@ fun NavGraphBuilder.homeNavGraph(
         HomeScreen(
             appName = appContainer.appName,
             uiState = homeViewModel.uiState,
+            onRetryRecent = homeViewModel::initCurrentlyBook,
+            onRetryGroups = homeViewModel::initGroups,
+            onRetryPublicRooms = homeViewModel::initPublicRooms,
             updatePublicRoomSearchTextValue = homeViewModel::updatePublicRoomSearchTextValue,
             onAnalyticsEvent = { event -> appContainer.analyticsTracker.track(event) },
             navigateToJoin = {
@@ -145,19 +157,21 @@ fun NavGraphBuilder.homeNavGraph(
                 navigateToMyPage()
             },
         )
-        HomePatchNotePrompt(
-            note = pendingPatchNote,
-            otherPromptPending = otherPromptPending,
-            onAcknowledge = appContainer.patchNotePreferences::acknowledge,
-        )
-        HomeSurveyPrompt(
-            userId = userId,
-            config = config.surveyConfig,
-            repository = appContainer.surveyRepository,
-            preferences = appContainer.surveyPreferences,
-            linkLauncher = appContainer.surveyLinkLauncher,
-            homeReady = homeViewModel.uiState.isLoadingComplete,
-            otherPromptPending = otherPromptPending || pendingPatchNote != null,
-        )
+        if (startupReady) {
+            HomePatchNotePrompt(
+                note = pendingPatchNote,
+                otherPromptPending = otherPromptPending,
+                onAcknowledge = appContainer.patchNotePreferences::acknowledge,
+            )
+            HomeSurveyPrompt(
+                userId = userId,
+                config = config.surveyConfig,
+                repository = appContainer.surveyRepository,
+                preferences = appContainer.surveyPreferences,
+                linkLauncher = appContainer.surveyLinkLauncher,
+                homeReady = homeViewModel.uiState.isLoadingComplete,
+                otherPromptPending = otherPromptPending || pendingPatchNote != null,
+            )
+        }
     }
 }

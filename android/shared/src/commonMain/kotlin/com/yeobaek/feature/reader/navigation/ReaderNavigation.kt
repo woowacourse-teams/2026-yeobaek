@@ -21,9 +21,11 @@ import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.ReaderActions
 import com.yeobaek.feature.reader.ReaderCommentTarget
+import com.yeobaek.feature.reader.ReaderProgressPersistence
 import com.yeobaek.feature.reader.ReaderScreen
 import com.yeobaek.feature.reader.ReaderTarget
 import com.yeobaek.feature.reader.ReaderViewModel
+import com.yeobaek.feature.reader.rememberReaderConfigurationChangeCheck
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -123,6 +125,12 @@ private fun ReaderRoute(
             crashReporter = appContainer.crashReporter,
             analyticsTracker = appContainer.analyticsTracker,
             notifications = appContainer.notifications,
+            progressPersistence = ReaderProgressPersistence(
+                memberId = appContainer.userPreferences.getUserId(),
+                target = readerTarget,
+                store = appContainer.readingProgressStore,
+                sync = appContainer.readingProgressSync,
+            ),
             isCommentLikeEnabled = {
                 appContainer.appConfigRepository.state.value.featureFlags.commentLikeEnabled
             },
@@ -138,15 +146,18 @@ private fun ReaderRoute(
             trackedScreen
         },
     )
+    val isChangingConfiguration = rememberReaderConfigurationChangeCheck()
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         readerViewModel.onScreenStarted()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        readerViewModel.onScreenStopped()
+        if (!isChangingConfiguration()) readerViewModel.onScreenStopped()
     }
     val commentSheet = readerViewModel.commentSheet
     val actions = remember(readerViewModel, onBackClick) {
         ReaderActions(
+            onRetryReader = readerViewModel::retryReader,
+            onRetryPassageLoad = readerViewModel::retryPassageLoad,
             onBackClick = {
                 readerViewModel.finishReadingSession()
                 readerViewModel.saveReadingProgress(ReaderSessionEnd.BACK, onComplete = onBackClick)
@@ -157,7 +168,13 @@ private fun ReaderRoute(
             onChapterClick = readerViewModel::selectChapter,
             onTextSettingClick = readerViewModel::toggleTextSettingMenu,
             onTextSettingDismiss = readerViewModel::dismissTextSettingMenu,
-            onFontSizeChange = readerViewModel::updateFontSize,
+            onReaderSettingChange = readerViewModel::updateReaderSetting,
+            onReaderThemeChange = readerViewModel::selectReaderTheme,
+            onReaderFontChange = readerViewModel::selectReaderFont,
+            onReaderFontFallback = readerViewModel::fallbackReaderFont,
+            onReaderSettingsReset = readerViewModel::resetReaderSettings,
+            onReaderSettingFinished = readerViewModel::persistReaderSettings,
+            onTelemetryTick = readerViewModel::tickTelemetry,
             onProgressChange = readerViewModel::selectProgress,
             onProgressChangeFinished = readerViewModel::moveToSelectedProgress,
             onLoadPrevious = readerViewModel::loadPreviousPassages,
@@ -189,6 +206,7 @@ private fun ReaderRoute(
             onPanelCommentAction = readerViewModel::handlePanelCommentAction,
             onPanelLike = readerViewModel::togglePanelCommentLike,
             onPanelLikeErrorConsumed = readerViewModel::consumePanelLikeError,
+            onProgressSaveErrorDismiss = readerViewModel::dismissProgressSaveError,
             onPanelContentsShown = readerViewModel.commentAnalytics::panelContentsShown,
             onPanelToggled = readerViewModel.commentAnalytics::panelToggled,
         )
@@ -222,6 +240,9 @@ private fun ReaderRoute(
         isCommentLikeEnabled = appConfig.featureFlags.commentLikeEnabled,
         panelThreads = readerViewModel.panelComments.threads,
         panelLikeError = readerViewModel.panelLikeError,
+        progressSaveError = readerViewModel.progressSaveError,
         readingSessionId = readerViewModel.commentAnalytics.activeReadingSessionId,
+        telemetry = readerViewModel.readerTelemetry,
+        settingsDialogState = readerViewModel.settingsDialogState,
     )
 }

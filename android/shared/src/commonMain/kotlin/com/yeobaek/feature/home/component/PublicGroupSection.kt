@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.yeobaek.core.analytics.PublicRoomEntryPoint
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.core.common.getGridCount
+import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.designsystem.component.BookItem
 import com.yeobaek.core.designsystem.component.YeobaekTextField
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
@@ -60,6 +61,7 @@ fun PublicGroupSection(
     observationEpoch: Int,
     modifier: Modifier = Modifier,
     recentListVisit: RecentPublicRoomListVisit? = null,
+    onRetry: () -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         YeobaekTextField(
@@ -75,15 +77,17 @@ fun PublicGroupSection(
             },
             modifier = Modifier.padding(bottom = 16.dp),
         )
+        if (uiState.screenState is ScreenState.Success) {
+            uiState.refreshError?.let {
+                ApiErrorContent(it, onRetry = onRetry)
+            }
+        }
         when (uiState.screenState) {
-            is ScreenState.Loading -> PublicRoomStatusMessage(
-                message = uiState.screenState.message,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+            is ScreenState.Loading -> Unit
 
-            is ScreenState.Error -> PublicRoomStatusMessage(
-                message = uiState.screenState.message,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+            is ScreenState.Error -> ApiErrorContent(
+                uiState.screenState.error,
+                onRetry = onRetry,
             )
 
             ScreenState.Success -> PublicRoomGrid(

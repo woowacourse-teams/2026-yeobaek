@@ -1,10 +1,13 @@
 package com.yeobaek.feature.reader
 
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.core.readersettings.layout
 import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.feature.reader.model.CommentedSentencesUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
-import com.yeobaek.feature.reader.model.ReaderFontSize
 
 data class ReaderUiState(
     val title: String = "",
@@ -13,9 +16,10 @@ data class ReaderUiState(
     val passages: LoadedPassages = LoadedPassages(),
     val readingSequence: Int = 0,
     val totalPassageCount: Int = 0,
-    val fontSize: Int = ReaderFontSize.DEFAULT,
+    val readerSettings: ReaderSettings = ReaderSettings(),
     val loadState: ReaderLoadState = ReaderLoadState.Loading,
     val isLoadingMorePassages: Boolean = false,
+    val passageError: PassageLoadError? = null,
     val mode: ReaderMode = ReaderMode.Idle,
     val isTableOfContentsVisible: Boolean = false,
     val isTextSettingMenuExpanded: Boolean = false,
@@ -26,6 +30,9 @@ data class ReaderUiState(
     val commentedSentenceMode: CommentedSentenceMode = CommentedSentenceMode.None,
     val returnPassageSequence: Int? = null,
 ) {
+    val fontSize: Int get() = readerSettings.fontSize
+    val layout: ReaderLayout get() = readerSettings.layout
+
     val readingProgress: Float
         get() = sequenceToProgress(
             sequence = readingSequence,
@@ -58,9 +65,7 @@ sealed interface ReaderLoadState {
 
     data object Success : ReaderLoadState
 
-    data class Failed(
-        val message: String,
-    ) : ReaderLoadState
+    data class Failed(val error: ApiErrorUi) : ReaderLoadState
 }
 
 sealed interface ReaderMode {
@@ -80,7 +85,13 @@ sealed interface CommentedSentenceMode {
     data object Loading : CommentedSentenceMode
     data object None : CommentedSentenceMode
     data object Exists : CommentedSentenceMode
-    data class Failed(
-        val message: String,
-    ) : CommentedSentenceMode
+    data class Failed(val error: ApiErrorUi) : CommentedSentenceMode
 }
+
+sealed interface PassageLoadRequest {
+    data object Previous : PassageLoadRequest
+    data object Next : PassageLoadRequest
+    data class Seek(val sequence: Int, val isReturn: Boolean) : PassageLoadRequest
+}
+
+data class PassageLoadError(val request: PassageLoadRequest, val error: ApiErrorUi)

@@ -6,22 +6,15 @@ import static yeobaek.backend.support.LogField.RESULT;
 import static yeobaek.backend.support.LogField.SUCCESS;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Passage;
-import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.repository.PassageRepository;
-import yeobaek.backend.book.service.BookCoverUrlResolver;
 import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
-import yeobaek.backend.club.dto.ClubBookResponse;
-import yeobaek.backend.club.dto.LastReadingResponse;
 import yeobaek.backend.club.dto.ProgressResponse;
 import yeobaek.backend.club.repository.ClubMemberRepository;
 import yeobaek.backend.club.repository.ClubRepository;
@@ -38,8 +31,6 @@ public class ProgressService {
     private final ClubRepository clubRepository;
     private final ClubMemberRepository clubMemberRepository;
     private final PassageRepository passageRepository;
-    private final AuthorBookRepository authorBookRepository;
-    private final BookCoverUrlResolver bookCoverUrlResolver;
 
     @Transactional
     public ProgressResponse updateProgress(Long memberId, Long clubId, Long passageId) {
@@ -76,30 +67,6 @@ public class ProgressService {
         log.atInfo().addKeyValue(OPERATION, "progress.updateProgress").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("progressRate", response.progressRate()).log("진도를 갱신했습니다.");
-        return response;
-    }
-
-    @Transactional(readOnly = true)
-    public Optional<LastReadingResponse> findLastReading(Long memberId) {
-        log.atInfo().addKeyValue(OPERATION, "progress.findLastReading").log("최근 독서를 조회합니다.");
-        List<ClubMember> readings = clubMemberRepository.findAllJoinedWithLastReadingByMemberId(memberId);
-        if (readings.isEmpty()) {
-            log.atInfo().addKeyValue(OPERATION, "progress.findLastReading").addKeyValue(RESULT, SUCCESS)
-                    .addKeyValue("found", false).log("최근 독서를 조회했습니다.");
-            return Optional.empty();
-        }
-        ClubMember latest = readings.getFirst();
-        Club club = latest.getClub();
-        Book book = club.getBook();
-        List<String> authors = authorBookRepository.findAllWithAuthorByBookIdIn(List.of(book.getId())).stream()
-                .map(authorBook -> authorBook.getAuthor().getName().value())
-                .toList();
-        var response = Optional.of(new LastReadingResponse(club.getId(), club.getName(),
-                ClubBookResponse.of(book, authors, bookCoverUrlResolver.resolve(book.getCoverImageKey())),
-                latest.getLastReadPassage().getSequence().value(), latest.progressRate(), latest.getLastReadAt()));
-        log.atInfo().addKeyValue(OPERATION, "progress.findLastReading").addKeyValue(RESULT, SUCCESS)
-                .addKeyValue("found", true).addKeyValue(CLUB_ID, club.getId())
-                .log("최근 독서를 조회했습니다.");
         return response;
     }
 }

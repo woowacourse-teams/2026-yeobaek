@@ -41,7 +41,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.component.noRippleClickable
-import com.yeobaek.core.designsystem.theme.YeobaekAccent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,6 +55,7 @@ fun CommentInput(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
     onInputFocused: () -> Unit = {},
+    submitEnabled: Boolean = true,
 ) {
     val focusRequester = remember { FocusRequester() }
     var textFieldValue by remember {
@@ -146,9 +146,9 @@ fun CommentInput(
                 ) {
                     TextButton(
                         onClick = onSubmit,
-                        enabled = enabled && value.isNotBlank(),
+                        enabled = enabled && submitEnabled && value.isNotBlank(),
                         colors = ButtonDefaults.textButtonColors(
-                            contentColor = YeobaekAccent,
+                            contentColor = MaterialTheme.colorScheme.secondary,
                         ),
                     ) {
                         Text(

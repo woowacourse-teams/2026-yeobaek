@@ -16,15 +16,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import yeobaek.backend.book.domain.Book;
-import yeobaek.backend.book.domain.BookStatus;
 import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
 import yeobaek.backend.book.domain.vo.SentenceContent;
-import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.repository.PassageRepository;
-import yeobaek.backend.book.service.BookCoverUrlResolver;
 import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
 import yeobaek.backend.club.domain.vo.ClubName;
@@ -48,10 +45,6 @@ class ProgressServiceTest {
     private ClubMemberRepository clubMemberRepository;
     @Mock
     private PassageRepository passageRepository;
-    @Mock
-    private AuthorBookRepository authorBookRepository;
-    @Mock
-    private BookCoverUrlResolver bookCoverUrlResolver;
     @InjectMocks
     private ProgressService progressService;
 
@@ -141,27 +134,6 @@ class ProgressServiceTest {
         assertThatThrownBy(() -> progressService.updateProgress(1L, 10L, 30L))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PASSAGE_NOT_FOUND));
-    }
-
-    @Test
-    @DisplayName("읽은 기록이 없으면 마지막 읽기도 없다")
-    void noReadingHistory() {
-        assertThat(progressService.findLastReading(1L)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("삭제된 도서의 마지막 읽기도 상태와 저장 위치를 보존한다")
-    void preserveDeletedBookHistory() {
-        LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
-        membership.updateProgress(second, readAt);
-        book.delete();
-        given(clubMemberRepository.findAllJoinedWithLastReadingByMemberId(1L)).willReturn(List.of(membership));
-
-        var response = progressService.findLastReading(1L).orElseThrow();
-
-        assertThat(response.book().status()).isEqualTo(BookStatus.DELETED);
-        assertThat(response.lastReadPassageSequence()).isEqualTo(2);
-        assertThat(response.lastReadAt()).isEqualTo(readAt);
     }
 
     private void givenTargets(Passage passage) {

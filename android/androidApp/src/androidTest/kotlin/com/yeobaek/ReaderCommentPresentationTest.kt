@@ -1,19 +1,25 @@
 package com.yeobaek
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
@@ -25,24 +31,32 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.lifecycleScope
+import androidx.test.platform.app.InstrumentationRegistry
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.core.readersettings.ReaderFont
+import com.yeobaek.core.readersettings.ReaderSettings
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.CommentedSentenceFilter
@@ -77,6 +91,45 @@ import org.junit.Test
 class ReaderCommentPresentationTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun sentenceQuotesKeepFixedTypographyAndFollowSelectedFontInBottomSheetAndLandscapePanel() {
+        val windowSize = mutableStateOf(IntSize(600, 1_000))
+        val thread = mutableStateOf<CommentSheetUiState?>(selectedThread.copy(input = ""))
+        val settings = mutableStateOf(ReaderSettings())
+        val sentence = SentenceUiModel(1, 1, selectedThread.sentenceContent, 1)
+        val sentences = listOf(sentence, SentenceUiModel(2, 2, " 이어지는 문장.", 0))
+        val passages = LoadedPassages(listOf(PassageUiModel(1, 1, 1, sentences)))
+        val bodyText = ReaderPassageText(sentences).text
+        val quoteText = ReaderPassageText(listOf(sentence)).text
+        setReaderContent(windowSize, thread, passages = passages, suppressKeyboard = true, readerSettings = settings)
+
+        for (size in listOf(IntSize(600, 1_000), IntSize(1_000, 600))) {
+            rule.runOnIdle { windowSize.value = size }
+            for (selected in listOf(
+                ReaderSettings(font = ReaderFont.BuiltIn.GOWUN_BATANG, fontSize = 22, lineSpacingPercent = 160),
+                ReaderSettings(font = ReaderFont.BuiltIn.GOWUN_DODUM, fontSize = 18, lineSpacingPercent = 240),
+            )) {
+                rule.runOnIdle { settings.value = selected }
+                val layouts = listOf(bodyText, quoteText).map { text ->
+                    val results = mutableListOf<TextLayoutResult>()
+                    rule.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get ->
+                        assertTrue(get(results))
+                    }
+                    results.single().layoutInput.style
+                }
+                assertEquals(layouts[0].fontFamily, layouts[1].fontFamily)
+                assertEquals(selected.fontSize.sp, layouts[0].fontSize)
+                assertEquals((selected.fontSize * selected.lineSpacingPercent / 100f).sp, layouts[0].lineHeight)
+                assertEquals(15.sp, layouts[1].fontSize)
+                assertEquals(24.sp, layouts[1].lineHeight)
+                for (style in layouts) {
+                    assertEquals(FontWeight.Normal, style.fontWeight)
+                    assertEquals(layouts[0].letterSpacing, style.letterSpacing)
+                }
+            }
+        }
+    }
 
     @Test
     fun rotatingWithAPanelDraftKeepsTheReaderVisibleAndRestoresTheDraftInLandscape() {
@@ -212,6 +265,80 @@ class ReaderCommentPresentationTest {
         rule.onNode(hasScrollAction()).performScrollToIndex(1)
         reopen.assertIsDisplayed().performClick()
         close.assertIsDisplayed()
+    }
+
+    @Test
+    fun hidingBarsExpandsLandscapeCommentsVerticallyAndRestoresTheirBounds() {
+        setReaderContent(
+            windowSize = mutableStateOf(IntSize(1_000, 600)),
+            thread = mutableStateOf(
+                selectedThread.copy(
+                    openedInPanel = true,
+                    comments = (1L..12L).map { comment(it, "댓글 $it") },
+                ),
+            ),
+            suppressKeyboard = true,
+        )
+        val reader = rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+        val comments = rule.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and
+                !SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions),
+        )
+        val before = comments.getUnclippedBoundsInRoot()
+        val readerBounds = reader.getUnclippedBoundsInRoot()
+        capturePanel("bars-visible")
+        rule.mainClock.autoAdvance = false
+        try {
+            reader.performTouchInput { click(Offset(2f, height / 2f)) }
+            rule.mainClock.advanceTimeBy(100)
+            rule.waitForIdle()
+            val during = comments.getUnclippedBoundsInRoot()
+            assertTrue(during.top < before.top)
+            assertTrue(during.bottom > before.bottom)
+
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+            val expanded = comments.getUnclippedBoundsInRoot()
+            assertTrue(expanded.top < during.top)
+            assertTrue(expanded.bottom > during.bottom)
+            assertEquals(before.left, expanded.left)
+            assertEquals(before.right, expanded.right)
+            assertEquals(readerBounds, reader.getUnclippedBoundsInRoot())
+            rule.onNodeWithContentDescription("뷰어 설정 열기").assertIsNotDisplayed()
+            rule.onNodeWithText("초안").assertIsDisplayed()
+            capturePanel("bars-hidden")
+
+            reader.performTouchInput { click(Offset(2f, height / 2f)) }
+            rule.mainClock.advanceTimeBy(500)
+            rule.waitForIdle()
+            assertEquals(before, comments.getUnclippedBoundsInRoot())
+            assertEquals(readerBounds, reader.getUnclippedBoundsInRoot())
+            rule.onNodeWithContentDescription("뷰어 설정 열기").assertIsDisplayed()
+            rule.mainClock.autoAdvance = true
+            rule.onNodeWithText("초안").performScrollTo().assertIsDisplayed()
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun togglingBarsDoesNotReopenManuallyCollapsedComments() {
+        setReaderContent(
+            windowSize = mutableStateOf(IntSize(1_000, 600)),
+            thread = mutableStateOf(selectedThread.copy(openedInPanel = true)),
+            suppressKeyboard = true,
+        )
+        rule.onNodeWithContentDescription("문장 댓글 닫기").performClick()
+        val reader = rule.onNode(hasScrollAction())
+        for (label in listOf("상하단바 숨기기", "상하단바 표시")) {
+            val action = reader.fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == label }
+            rule.runOnIdle { assertTrue(action.action()) }
+            rule.onNodeWithText("문장 댓글").assertDoesNotExist()
+            rule.onNodeWithContentDescription("문장 댓글 열기").assertIsDisplayed()
+        }
+        rule.onNodeWithContentDescription("뷰어 설정 열기").assertIsDisplayed()
+        rule.onNodeWithContentDescription("문장 댓글 열기").performClick()
+        rule.onNodeWithText("초안").assertIsDisplayed()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -476,6 +603,9 @@ class ReaderCommentPresentationTest {
         rule.onNodeWithContentDescription("댓글 입력").performTextReplacement("새로 등록한 댓글")
         rule.onNodeWithText("등록").performSemanticsAction(SemanticsActions.OnClick) { it() }
         rule.onNodeWithContentDescription("댓글 입력").assertDoesNotExist()
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("2개 문장").fetchSemanticsNodes().size == 1
+        }
         rule.onNodeWithText("2개 문장").assertIsDisplayed()
         rule.onNodeWithText("새로 등록한 댓글").assertIsDisplayed()
 
@@ -494,6 +624,12 @@ class ReaderCommentPresentationTest {
         rule.onNodeWithContentDescription("댓글 입력").assertDoesNotExist()
         assertEquals(existingCommentTop, existingComment.getUnclippedBoundsInRoot().top)
         rule.onNodeWithText("두 번째로 등록한 댓글").assertIsDisplayed()
+    }
+
+    private fun capturePanel(name: String) {
+        val image = rule.onRoot().captureToImage().asAndroidBitmap()
+        val file = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.resolve("reader-panel-$name.png")
+        file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }
 
     private fun comment(id: Long, body: String) = CommentUiModel(
@@ -515,6 +651,7 @@ class ReaderCommentPresentationTest {
         panelThreads: Map<Long, ReaderPanelThread> = emptyMap(),
         onPanelLike: (Long, Long) -> Unit = { _, _ -> },
         suppressKeyboard: Boolean = false,
+        readerSettings: MutableState<ReaderSettings> = mutableStateOf(ReaderSettings()),
     ) {
         val commentActions = createCommentActions(onDismiss = { thread.value = null })
         val readerActions = createReaderActions(
@@ -534,6 +671,7 @@ class ReaderCommentPresentationTest {
                 YeobaekTheme {
                     ReaderScreen(
                         uiState = ReaderUiState(
+                            readerSettings = readerSettings.value,
                             loadState = ReaderLoadState.Success,
                             title = "테스트 책",
                             isCommentCollectionsVisible = collectionsVisible,
@@ -581,7 +719,6 @@ class ReaderCommentPresentationTest {
         onChapterClick = {},
         onTextSettingClick = {},
         onTextSettingDismiss = {},
-        onFontSizeChange = {},
         onProgressChange = {},
         onProgressChangeFinished = {},
         onLoadPrevious = {},
@@ -609,7 +746,7 @@ class ReaderCommentPresentationTest {
         onDismiss = onDismiss,
         onRetry = {},
         onInputChange = { input -> controller?.updateInput(input) },
-        onSubmit = { controller?.submit() },
+        onSubmit = { presentation -> controller?.submit(presentation) },
         onEdit = {},
         onEditCancel = {},
         onDelete = {},

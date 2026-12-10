@@ -12,6 +12,7 @@ import com.yeobaek.core.analytics.AccountDeleted
 import com.yeobaek.core.analytics.AnalyticsTracker
 import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.CrashReporter
@@ -64,7 +65,7 @@ class MyPageViewModel(
                 )
                 analyticsTracker.track(AccountDeleted(result = EventResult.FAILURE))
                 uiState = uiState.copy(
-                    deleteState = DeleteState.Failure(e.message ?: "알 수 없는 오류가 발생했습니다."),
+                    deleteState = DeleteState.Failure(e.apiError("회원 탈퇴에 실패했어요. 다시 시도해 주세요.").message),
                 )
                 return@launch
             }

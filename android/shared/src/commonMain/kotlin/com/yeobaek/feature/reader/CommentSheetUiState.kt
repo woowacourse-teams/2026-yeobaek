@@ -2,6 +2,8 @@ package com.yeobaek.feature.reader
 
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.feature.reader.model.CommentUiModel
 
 data class CommentSheetUiState(
@@ -15,16 +17,17 @@ data class CommentSheetUiState(
     val editingCommentId: Long? = null,
     val deletingCommentId: Long? = null,
     val isLoading: Boolean = false,
-    val isSubmitting: Boolean = false,
+    val submission: CommentSubmissionState = CommentSubmissionState.Idle,
     val isDeleting: Boolean = false,
-    val loadErrorMessage: String? = null,
-    val submitErrorMessage: String? = null,
+    val loadError: ApiErrorUi? = null,
     val deleteErrorMessage: String? = null,
     val likeErrorMessage: String? = null,
     val reportState: ReportState = ReportState.Idle,
     val openedInPanel: Boolean = false,
     val isPanelDeleteOnly: Boolean = false,
 ) {
+    val isSubmitting: Boolean get() = submission is CommentSubmissionState.Submitting
+
     val canSwitchSentence: Boolean
         get() = input.isEmpty() && editingCommentId == null && deletingCommentId == null && !isSubmitting && !isDeleting
 }
@@ -34,6 +37,28 @@ sealed class ReportState {
     data object Loading : ReportState()
     data object Success : ReportState()
     data class Failure(val message: String) : ReportState()
+}
+
+internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiModel>): CommentSheetUiState {
+    val pending = submission as? CommentSubmissionState.AwaitingResult
+    val creationConfirmed = pending != null &&
+        comments.any {
+            it.isMine && it.content == pending.content && it.commentId !in pending.previousCommentIds
+        }
+    return copy(
+        comments = comments,
+        input = if (creationConfirmed && input.trim() == pending.content) "" else input,
+        isLoading = false,
+        loadError = null,
+        submission = when {
+            pending != null && !creationConfirmed -> pending
+
+            submission is CommentSubmissionState.Failed && submission.error.recovery == ApiRecovery.EDIT_INPUT ->
+                submission
+
+            else -> CommentSubmissionState.Idle
+        },
+    )
 }
 
 class CommentSheetActions(

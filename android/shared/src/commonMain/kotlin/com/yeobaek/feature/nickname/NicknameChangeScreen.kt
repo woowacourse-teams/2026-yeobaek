@@ -47,7 +47,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.component.YeobaekButton
 import com.yeobaek.core.designsystem.component.YeobaekTextField
 import com.yeobaek.core.designsystem.theme.SettingsTokens
@@ -142,7 +141,6 @@ fun NicknameChangeScreen(
             Text(
                 stringResource(Res.string.nickname_change_heading),
                 style = MaterialTheme.typography.headlineMedium.copy(
-                    letterSpacing = 0.sp,
                     lineHeightStyle = NicknameLineHeight,
                 ),
                 color = YeobaekTextStrong,
@@ -186,7 +184,7 @@ fun NicknameChangeScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                stringResource(helper),
+                uiState.error?.message ?: stringResource(helper),
                 style = MaterialTheme.typography.bodySmall.copy(lineHeightStyle = NicknameLineHeight),
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

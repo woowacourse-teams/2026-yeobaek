@@ -10,17 +10,13 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import yeobaek.backend.auth.AuthMember;
-import yeobaek.backend.club.dto.LastReadingResponse;
 import yeobaek.backend.club.dto.ProgressResponse;
 import yeobaek.backend.club.dto.ProgressUpdateRequest;
 import yeobaek.backend.club.service.ProgressService;
@@ -53,24 +49,5 @@ public class ProgressController {
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("progressRate", response.progressRate()).log("진도 갱신 API 처리를 완료했습니다.");
         return response;
-    }
-
-    @Operation(summary = "홈 — 마지막으로 읽던 책 조회",
-            description = "전 모임 중 마지막으로 읽은 시간이 가장 최근인 모임. 읽기 기록이 없으면 204.")
-    @GetMapping("/api/members/me/last-reading")
-    public ResponseEntity<LastReadingResponse> findLastReading(@AuthMember Long memberId) {
-        log.atInfo().addKeyValue(OPERATION, "progress.findLastReading").log("최근 독서 API 처리를 시작합니다.");
-        Optional<LastReadingResponse> lastReading = progressService.findLastReading(memberId);
-        lastReading.ifPresentOrElse(
-                response -> analyticsTracker.track(memberId, AnalyticsEvent.lastReadingView(
-                        response.clubId(), response.book().bookId(),
-                        response.lastReadPassageSequence(), response.progressRate())),
-                () -> analyticsTracker.track(memberId, AnalyticsEvent.lastReadingView()));
-        log.atInfo().addKeyValue(OPERATION, "progress.findLastReading").addKeyValue(RESULT, SUCCESS)
-                .addKeyValue("found", lastReading.isPresent())
-                .log("최근 독서 API 처리를 완료했습니다.");
-        return lastReading
-                .map(ResponseEntity::ok)
-                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 }

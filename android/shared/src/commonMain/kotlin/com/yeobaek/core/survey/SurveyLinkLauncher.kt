@@ -1,5 +1,6 @@
 package com.yeobaek.core.survey
 
+import com.yeobaek.core.common.ExternalLinkOpener
 import com.yeobaek.data.local.SurveyPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -22,7 +23,7 @@ class SurveyLinkLauncher(
         userId: Int,
         surveyId: String,
         url: String,
-        opener: SurveyLinkOpener,
+        opener: ExternalLinkOpener,
     ): Deferred<Boolean> {
         val key = userId to surveyId
         pendingRequests[key]?.let { return it }

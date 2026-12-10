@@ -191,7 +191,7 @@ class AppConfigRepositoryImpl(
         val preferences = patchNotePreferences ?: return
         val value = dataSource.getValue(RemoteConfigKeys.PATCH_NOTE)
         if (useDefault || value.source == ConfigValueSource.REMOTE) {
-            preferences.saveForNextLaunch(value.value)
+            preferences.save(value.value)
         }
     }
 

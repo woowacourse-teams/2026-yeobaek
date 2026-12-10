@@ -28,15 +28,20 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.CommentPresentation
+import com.yeobaek.core.designsystem.component.ApiErrorContent
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.ReportState
+import com.yeobaek.feature.reader.canSubmit
+import com.yeobaek.feature.reader.error
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun CommentThreadContent(
     uiState: CommentSheetUiState,
+    layout: ReaderLayout,
     actions: CommentSheetActions,
     isLikeEnabled: Boolean,
     onGoToText: () -> Unit,
@@ -51,9 +56,9 @@ fun CommentThreadContent(
         uiState.sentenceId,
         uiState.scrollToLatestPending,
         uiState.isLoading,
-        uiState.loadErrorMessage,
+        uiState.loadError,
     ) {
-        if (!uiState.scrollToLatestPending || uiState.isLoading || uiState.loadErrorMessage != null) {
+        if (!uiState.scrollToLatestPending || uiState.isLoading || uiState.loadError != null) {
             return@LaunchedEffect
         }
         if (uiState.comments.isNotEmpty()) {
@@ -72,6 +77,7 @@ fun CommentThreadContent(
         ) {
             SentenceQuote(
                 content = uiState.sentenceContent,
+                font = layout.font,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
             Spacer(modifier = Modifier.height(22.dp))
@@ -117,7 +123,7 @@ fun rememberCommentThreadFeedback(
 ): SnackbarHostState {
     val coroutineScope = rememberCoroutineScope()
 
-    val contentsVisible = isVisible && !uiState.isLoading && uiState.loadErrorMessage == null
+    val contentsVisible = isVisible && !uiState.isLoading && uiState.loadError == null
     LaunchedEffect(uiState.sentenceId, contentsVisible) {
         if (contentsVisible) {
             withFrameNanos { }
@@ -159,9 +165,19 @@ fun CommentThreadInput(
     onBeforeSubmit: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
+    uiState.submission.error?.let { error ->
+        ApiErrorContent(
+            error,
+            modifier = Modifier.padding(horizontal = 24.dp),
+            onCheckResult = actions.onRetry,
+            onBack = actions.onDismiss,
+        )
+    }
     CommentInput(
         value = uiState.input,
-        enabled = !uiState.isSubmitting,
+        enabled = !uiState.isSubmitting && !uiState.isDeleting,
+        submitEnabled =
+            !uiState.isLoading && uiState.loadError == null && uiState.submission.canSubmit,
         isEditing = uiState.editingCommentId != null,
         onValueChange = actions.onInputChange,
         onSubmit = {

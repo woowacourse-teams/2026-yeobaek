@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.NotificationSettingSubmitted
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.core.common.apiError
 import com.yeobaek.data.model.NotificationPreferences
 import com.yeobaek.data.model.NotificationSetting
 import com.yeobaek.data.repository.NotificationRepository
@@ -24,7 +27,7 @@ data class NotificationSettingsUiState(
     val preferences: NotificationPreferences? = null,
     val isLoading: Boolean = true,
     val savingSettings: Set<NotificationSetting> = emptySet(),
-    val loadError: String? = null,
+    val loadError: ApiErrorUi? = null,
     val saveError: String? = null,
 ) {
     val isSaving: Boolean get() = savingSettings.isNotEmpty()
@@ -54,14 +57,18 @@ class NotificationSettingsViewModel(
                     if (cached == null) loadedIdentity = null
                     state.value = NotificationSettingsUiState(preferences = cached, isLoading = cached == null)
                     if (member == null) {
-                        state.value = NotificationSettingsUiState(isLoading = false, loadError = "회원 정보를 확인해 주세요.")
+                        state.value =
+                            NotificationSettingsUiState(
+                                isLoading = false,
+                                loadError = ApiErrorUi("회원 정보를 확인해 주세요.", ApiRecovery.GO_BACK),
+                            )
                         return@collectLatest
                     }
                     if (fid.isNullOrBlank()) {
                         delay(INSTALLATION_WAIT_MILLIS)
                         state.value = NotificationSettingsUiState(
                             isLoading = false,
-                            loadError = "기기 등록 정보를 가져오지 못했습니다. 다시 시도해 주세요.",
+                            loadError = ApiErrorUi("기기 등록 정보를 가져오지 못했습니다. 다시 시도해 주세요."),
                         )
                         return@collectLatest
                     }
@@ -76,10 +83,11 @@ class NotificationSettingsViewModel(
                         throw exception
                     } catch (exception: Exception) {
                         if (version != mutationVersion) return@collectLatest
+                        val error = exception.apiError("알림 설정을 가져오지 못했어요.")
                         state.value = NotificationSettingsUiState(
-                            preferences = cached,
+                            preferences = cached.takeIf { error.canRetry },
                             isLoading = false,
-                            loadError = "알림 설정을 가져오지 못했습니다.",
+                            loadError = error,
                         )
                     }
                 }
@@ -125,7 +133,7 @@ class NotificationSettingsViewModel(
                     state.value = state.value.copy(
                         preferences = state.value.preferences?.updated(setting, preferences.isEnabled(setting)),
                         savingSettings = state.value.savingSettings - setting,
-                        saveError = "알림 설정을 저장하지 못했습니다. 다시 시도해 주세요.",
+                        saveError = exception.apiError("알림 설정을 저장하지 못했어요. 다시 시도해 주세요.").message,
                     )
                 }
             }

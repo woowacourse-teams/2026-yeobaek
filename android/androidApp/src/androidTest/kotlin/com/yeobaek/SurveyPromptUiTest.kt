@@ -32,10 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.russhwolf.settings.SharedPreferencesSettings
+import com.yeobaek.core.common.ExternalLinkOpener
 import com.yeobaek.core.config.SurveyConfig
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.survey.SurveyLinkLauncher
-import com.yeobaek.core.survey.SurveyLinkOpener
 import com.yeobaek.data.local.SurveyPreferences
 import com.yeobaek.data.model.SurveyPromptState
 import com.yeobaek.feature.survey.SurveyPrompt
@@ -86,7 +86,7 @@ class SurveyPromptUiTest {
     fun decliningClosesAndRecordsOnlyDecline() {
         var closes = 0
         var requests = 0
-        val preferences = show(SurveyLinkOpener { requests++; true }, onClose = { closes++ })
+        val preferences = show(ExternalLinkOpener { requests++; true }, onClose = { closes++ })
         rule.onNodeWithText("다시 보지 않기").performClick()
         rule.onNodeWithTag("survey-dialog").assertDoesNotExist()
         rule.runOnIdle {
@@ -100,7 +100,7 @@ class SurveyPromptUiTest {
     fun successfulOpenUsesConfiguredUrlAndRecordsLinkOpen() {
         val requests = mutableListOf<String>()
         var closes = 0
-        val preferences = show(SurveyLinkOpener { url -> requests += url; true }, onClose = { closes++ })
+        val preferences = show(ExternalLinkOpener { url -> requests += url; true }, onClose = { closes++ })
         rule.onNodeWithText("설문 참여하기").performClick()
         rule.onNodeWithTag("survey-dialog").assertDoesNotExist()
         rule.runOnIdle {
@@ -113,7 +113,7 @@ class SurveyPromptUiTest {
     @Test
     fun failedOpenRemainsRetryableAndIsNotRecordedAsOpened() {
         var requests = 0
-        val preferences = show(SurveyLinkOpener {
+        val preferences = show(ExternalLinkOpener {
             when (++requests) {
                 1 -> false
                 2 -> error("링크 열기 실패")
@@ -139,7 +139,7 @@ class SurveyPromptUiTest {
         val gate = CompletableDeferred<Boolean>()
         var requests = 0
         var closes = 0
-        val preferences = show(SurveyLinkOpener { requests++; gate.await() }, onClose = { closes++ })
+        val preferences = show(ExternalLinkOpener { requests++; gate.await() }, onClose = { closes++ })
         rule.onNodeWithText("설문 참여하기").performClick()
         rule.onNodeWithText("여는 중…").assertIsNotEnabled().performTouchInput { click() }
         rule.onNodeWithText("다시 보지 않기").assertIsNotEnabled().performTouchInput { click() }
@@ -183,7 +183,7 @@ class SurveyPromptUiTest {
                     preferences = preferences,
                     linkLauncher = launcher,
                     onClose = { closes++ },
-                    linkOpener = SurveyLinkOpener { gate.await() },
+                    linkOpener = ExternalLinkOpener { gate.await() },
                 )
             }
         }
@@ -215,7 +215,7 @@ class SurveyPromptUiTest {
                         preferences = preferences,
                         linkLauncher = launcher,
                         onClose = { closes++ },
-                        linkOpener = SurveyLinkOpener { gate.await() },
+                        linkOpener = ExternalLinkOpener { gate.await() },
                     )
                 }
             }
@@ -246,7 +246,7 @@ class SurveyPromptUiTest {
                     preferences = preferences,
                     linkLauncher = launcher,
                     onClose = { closes++ },
-                    linkOpener = SurveyLinkOpener { gate.await() },
+                    linkOpener = ExternalLinkOpener { gate.await() },
                 )
             }
         }
@@ -262,7 +262,7 @@ class SurveyPromptUiTest {
     }
 
     private fun show(
-        linkOpener: SurveyLinkOpener = SurveyLinkOpener { true },
+        linkOpener: ExternalLinkOpener = ExternalLinkOpener { true },
         fontScale: Float = 1f,
         onClose: () -> Unit = {},
     ): SurveyPreferences {

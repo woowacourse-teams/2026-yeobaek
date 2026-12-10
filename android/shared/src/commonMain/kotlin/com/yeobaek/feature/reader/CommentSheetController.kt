@@ -8,6 +8,7 @@ import com.yeobaek.core.analytics.CommentCollectionCardContext
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.EventResult
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -55,6 +56,7 @@ class CommentSheetController(
     private var sheetVersion = 0L
     private val composeStarts = mutableSetOf<Pair<String?, CommentPresentation>>()
     private val likeRequests = mutableSetOf<Long>()
+    private val submissionSavedState = CommentSubmissionSavedState(savedStateHandle)
 
     val pendingRestoreSentenceId: Long?
         get() = savedStateHandle[SHEET_SENTENCE_ID_KEY]
@@ -119,6 +121,7 @@ class CommentSheetController(
                     ?: sheetSourceOf(savedStateHandle[SHEET_TARGET_PASSAGE_SEQUENCE_KEY]),
             targetPassageSequence = savedStateHandle[SHEET_TARGET_PASSAGE_SEQUENCE_KEY],
             input = savedStateHandle.get<String>(SHEET_INPUT_KEY).orEmpty(),
+            submission = submissionSavedState.restore(),
             editingCommentId = savedStateHandle[SHEET_EDITING_COMMENT_ID_KEY],
             scrollToLatestPending = savedStateHandle[SHEET_SCROLL_TO_LATEST_KEY] ?: false,
             isLoading = true,
@@ -136,11 +139,17 @@ class CommentSheetController(
 
     fun retryLoad() {
         val sheet = uiState ?: return
-        if (sheet.isLoading) return
+        if (sheet.isLoading ||
+            sheet.isSubmitting ||
+            sheet.isDeleting ||
+            sheet.loadError?.canRetry == false
+        ) {
+            return
+        }
 
         uiState = sheet.copy(
             isLoading = true,
-            loadErrorMessage = null,
+            loadError = null,
         )
         loadComments(sheet.sentenceId)
     }
@@ -241,11 +250,7 @@ class CommentSheetController(
                     sentenceId = sentenceId,
                     isWaiting = { sheet -> isRefresh || sheet.isLoading },
                 ) { sheet ->
-                    sheet.copy(
-                        comments = comments,
-                        isLoading = false,
-                        loadErrorMessage = null,
-                    )
+                    sheet.withCommentsLoaded(comments)
                 }
                 if (isRefresh) onCommentCountChanged(sentenceId, comments.size)
                 onCommentsViewed(sentenceId)
@@ -262,13 +267,14 @@ class CommentSheetController(
                     operation = CrashOperation.COMMENT_SHEET_LOAD_FAILED,
                     sentenceId = sentenceId,
                 )
+                val error = exception.apiError("댓글을 불러오지 못했어요.")
                 updateSheet(
                     sentenceId = sentenceId,
-                    isWaiting = { sheet -> sheet.isLoading || sheet.loadErrorMessage != null },
+                    isWaiting = { sheet -> isRefresh || sheet.isLoading || sheet.loadError != null },
                 ) { sheet ->
                     sheet.copy(
                         isLoading = false,
-                        loadErrorMessage = "댓글을 불러오지 못했습니다.",
+                        loadError = error,
                     )
                 }
             }
@@ -277,7 +283,7 @@ class CommentSheetController(
 
     fun markCommentsShown(sentenceId: Long): String? {
         val sheet = uiState?.takeIf { it.sentenceId == sentenceId } ?: return null
-        if (sheet.isLoading || sheet.loadErrorMessage != null) return null
+        if (sheet.isLoading || sheet.loadError != null) return null
         if (savedStateHandle.get<Boolean>(SHEET_COMMENTS_SHOWN_KEY) == true) return null
 
         savedStateHandle[SHEET_COMMENTS_SHOWN_KEY] = true
@@ -294,7 +300,7 @@ class CommentSheetController(
                 // 댓글을 불러오지 못한 시트는 남의 댓글 수를 알 수 없으므로 보내지 않는다.
                 othersCommentCount = sheet.comments
                     .count { comment -> !comment.isMine }
-                    .takeUnless { sheet.isLoading || sheet.loadErrorMessage != null },
+                    .takeUnless { sheet.isLoading || sheet.loadError != null },
                 didSubmit = didSubmitInSheet,
                 sentenceId = sheet.sentenceId,
                 source = sheet.source,
@@ -314,16 +320,18 @@ class CommentSheetController(
         savedStateHandle.remove<Int>(SHEET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<Int>(SHEET_TARGET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<String>(SHEET_INPUT_KEY)
+        submissionSavedState.clear()
         savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         savedStateHandle.remove<Boolean>(SHEET_SCROLL_TO_LATEST_KEY)
     }
 
     fun updateInput(input: String) {
         val sheet = uiState ?: return
+        if (sheet.isSubmitting) return
 
         uiState = sheet.copy(
             input = input,
-            submitErrorMessage = null,
+            submission = sheet.submission.afterInputChanged(),
         )
         persistDraft()
     }
@@ -337,7 +345,7 @@ class CommentSheetController(
 
     fun startEditing(commentId: Long) {
         val sheet = uiState ?: return
-        if (sheet.isSubmitting || sheet.isDeleting) return
+        if (sheet.isSubmitting || sheet.isDeleting || sheet.submission is CommentSubmissionState.AwaitingResult) return
         val comment = sheet.findMyComment(commentId) ?: return
 
         track(
@@ -349,7 +357,7 @@ class CommentSheetController(
             input = comment.content,
             editingCommentId = comment.commentId,
             deletingCommentId = null,
-            submitErrorMessage = null,
+            submission = CommentSubmissionState.Idle,
             deleteErrorMessage = null,
         )
         persistDraft()
@@ -365,7 +373,7 @@ class CommentSheetController(
         uiState = sheet.copy(
             input = "",
             editingCommentId = null,
-            submitErrorMessage = null,
+            submission = sheet.submission.afterInputChanged(),
         )
         persistDraft()
     }
@@ -471,7 +479,7 @@ class CommentSheetController(
                 ) { currentSheet ->
                     currentSheet.copy(
                         isDeleting = false,
-                        deleteErrorMessage = "댓글을 삭제하지 못했습니다.",
+                        deleteErrorMessage = exception.apiError("댓글을 삭제하지 못했어요.").message,
                     )
                 }
             } finally {
@@ -486,7 +494,8 @@ class CommentSheetController(
         if (
             content.isEmpty() ||
             sheet.isLoading ||
-            sheet.isSubmitting ||
+            sheet.loadError != null ||
+            !sheet.submission.canSubmit ||
             sheet.isDeleting
         ) {
             return
@@ -494,13 +503,20 @@ class CommentSheetController(
         val editingCommentId = sheet.editingCommentId
         val requestSheetVersion = sheetVersion
         val readingSessionId = analytics.activeReadingSessionId
+        val submission = CommentSubmissionState.Submitting(
+            content,
+            sheet.comments.map {
+                it.commentId
+            },
+            editingCommentId,
+        )
 
         prepareMutation()
 
         uiState = sheet.copy(
-            isSubmitting = true,
-            submitErrorMessage = null,
+            submission = submission,
         )
+        persistDraft()
         track(
             operation = CrashOperation.COMMENT_SAVE_STARTED,
             sentenceId = sheet.sentenceId,
@@ -571,13 +587,17 @@ class CommentSheetController(
                     presentation = presentation,
                     readingSessionId = readingSessionId,
                 )
+                val error = exception.apiError(
+                    "댓글을 저장하지 못했어요. 다시 시도해 주세요.",
+                    checkCreationResult = editingCommentId == null,
+                    inputRequest = true,
+                )
                 updateSheet(
                     sentenceId = sheet.sentenceId,
                     isWaiting = { currentSheet -> sheetVersion == requestSheetVersion && currentSheet.isSubmitting },
                 ) { currentSheet ->
                     currentSheet.copy(
-                        isSubmitting = false,
-                        submitErrorMessage = "댓글을 저장하지 못했습니다.",
+                        submission = CommentSubmissionState.Failed.from(error, submission),
                     )
                 }
             } finally {
@@ -616,7 +636,7 @@ class CommentSheetController(
                     isWaiting = { currentSheet -> currentSheet.reportState is ReportState.Loading },
                 ) { currentSheet ->
                     currentSheet.copy(
-                        reportState = ReportState.Failure("댓글 신고를 실패했습니다."),
+                        reportState = ReportState.Failure(exception.apiError("댓글을 신고하지 못했어요.").message),
                     )
                 }
             }
@@ -773,7 +793,7 @@ class CommentSheetController(
         uiState = updated
         if (
             !updated.isLoading &&
-            updated.loadErrorMessage == null &&
+            updated.loadError == null &&
             (sheet.isLoading || updated.comments != sheet.comments)
         ) {
             onCommentsUpdated(sentenceId, updated.comments)
@@ -785,6 +805,7 @@ class CommentSheetController(
     private fun persistDraft() {
         val sheet = uiState?.takeUnless { it.isPanelDeleteOnly } ?: return
         savedStateHandle[SHEET_INPUT_KEY] = sheet.input
+        submissionSavedState.save(sheet.submission)
         if (sheet.editingCommentId == null) {
             savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         } else {
@@ -864,7 +885,7 @@ private fun CommentSheetUiState.withCommentDeleted(commentId: Long): CommentShee
         editingCommentId = if (wasEditingDeletedComment) null else editingCommentId,
         deletingCommentId = null,
         isDeleting = false,
-        submitErrorMessage = null,
+        submission = submission.afterInputChanged(),
         deleteErrorMessage = null,
     )
 }
@@ -890,6 +911,5 @@ internal fun CommentSheetUiState.withCommentSaved(
     },
     input = "",
     editingCommentId = null,
-    isSubmitting = false,
-    submitErrorMessage = null,
+    submission = CommentSubmissionState.Idle,
 )

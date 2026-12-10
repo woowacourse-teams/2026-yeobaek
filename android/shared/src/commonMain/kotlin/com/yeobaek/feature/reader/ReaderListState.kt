@@ -14,12 +14,15 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -29,76 +32,106 @@ class ReaderListState(
     val listState: LazyListState,
 ) {
     var hasPositionedInitialPassage by mutableStateOf(false)
-    internal var fontSizeRestoreRequest by mutableStateOf<FontSizeRestoreRequest?>(null)
+    internal var layoutRestoreRequest by mutableStateOf<LayoutRestoreRequest?>(null)
+        private set
+    internal var layoutRestoreOutcome by mutableStateOf("not_required")
         private set
     private val textLayouts = mutableStateMapOf<Long, PassageTextLayout>()
     private var nextRestoreId = 0L
-    private var fontSizeAnchor: ReaderTextPosition? = null
+    private var layoutAnchor: ReaderLayoutAnchor? = null
 
-    fun savePositionBeforeFontSizeChange(
+    fun savePositionBeforeLayoutChange(
         passages: LoadedPassages,
-        currentFontSize: Int,
-        targetFontSize: Int,
+        currentLayout: ReaderLayout,
+        targetLayout: ReaderLayout,
     ) {
-        val anchor = fontSizeAnchor ?: firstVisibleCharacter(passages, currentFontSize)
-        fontSizeAnchor = anchor
-        fontSizeRestoreRequest = anchor?.let {
-            FontSizeRestoreRequest(++nextRestoreId, it, targetFontSize)
+        val anchor = layoutAnchor ?: firstVisibleAnchor(passages, currentLayout)
+        layoutAnchor = anchor
+        layoutRestoreRequest = anchor?.let {
+            LayoutRestoreRequest(++nextRestoreId, it.position, targetLayout, it.showChapterTitle)
         }
+        layoutRestoreOutcome = if (layoutRestoreRequest == null) "not_required" else "pending"
     }
 
     fun updateTextLayout(
         passageId: Long,
-        fontSize: Int,
+        layout: ReaderLayout,
         text: ReaderPassageText,
         result: TextLayoutResult,
+        textTop: Int,
     ) {
-        textLayouts[passageId] = PassageTextLayout(fontSize, result, text)
+        textLayouts[passageId] = PassageTextLayout(layout, result, text, textTop)
     }
 
     fun removeTextLayout(passageId: Long) {
         textLayouts.remove(passageId)
     }
 
-    fun cancelFontSizeRestore() {
-        fontSizeAnchor = null
-        fontSizeRestoreRequest = null
+    fun cancelLayoutRestore() {
+        if (layoutRestoreRequest != null) layoutRestoreOutcome = "cancelled"
+        layoutAnchor = null
+        layoutRestoreRequest = null
     }
 
-    internal fun textLayoutFor(passageId: Long, fontSize: Int): TextLayoutResult? =
-        textLayouts[passageId]?.takeIf { it.fontSize == fontSize }?.result
-
-    internal fun finishFontSizeRestore(request: FontSizeRestoreRequest) {
-        if (fontSizeRestoreRequest?.id == request.id) fontSizeRestoreRequest = null
+    internal fun finishSettingsSession() {
+        layoutAnchor = null
     }
 
-    private fun firstVisibleCharacter(passages: LoadedPassages, fontSize: Int): ReaderTextPosition? =
-        visiblePassageText(passages, fontSize).firstNotNullOfOrNull { (_, text, range) ->
-            text.firstCharacterIn(range.start, range.end)
+    private fun textLayoutFor(passage: PassageUiModel, layout: ReaderLayout): PassageTextLayout? =
+        textLayouts[passage.passageId]?.takeIf {
+            it.layout.hasSameTextMetrics(layout) &&
+                it.text.matches(passage.sentences) &&
+                it.result.layoutInput.text.text == it.text.text
+        }
+
+    internal fun lineTopFor(passage: PassageUiModel, request: LayoutRestoreRequest): Float? {
+        val cached = textLayoutFor(passage, request.layout) ?: return null
+        if (request.showChapterTitle) return 0f
+        val offset = cached.text.displayOffsetOf(request.anchor) ?: return null
+        return cached.textTop + cached.result.getLineTop(cached.result.getLineForOffset(offset))
+    }
+
+    internal fun finishLayoutRestore(request: LayoutRestoreRequest, outcome: String) {
+        if (layoutRestoreRequest == request) {
+            layoutRestoreOutcome = outcome
+            layoutRestoreRequest = null
+        }
+    }
+
+    internal fun hasVisibleText(passages: LoadedPassages, layout: ReaderLayout): Boolean =
+        visiblePassageText(passages, layout).any()
+
+    private fun firstVisibleAnchor(passages: LoadedPassages, layout: ReaderLayout): ReaderLayoutAnchor? =
+        visiblePassageText(passages, layout).firstNotNullOfOrNull { visible ->
+            visible.text.firstCharacterIn(visible.range.start, visible.range.end)?.let { position ->
+                ReaderLayoutAnchor(position, visible.isChapterTitleVisible)
+            }
         }
 
     fun visibleCommentedSentences(
         passages: LoadedPassages,
-        fontSize: Int,
-    ): List<SentenceUiModel> = visiblePassageText(passages, fontSize)
+        layout: ReaderLayout,
+    ): List<SentenceUiModel> = visiblePassageText(passages, layout)
         .flatMap { (passage, text, range) -> text.commentedSentencesIn(range, passage.sentences) }
         .toList()
 
-    private fun visiblePassageText(passages: LoadedPassages, fontSize: Int): Sequence<VisiblePassageText> = sequence {
+    private fun visiblePassageText(
+        passages: LoadedPassages,
+        layout: ReaderLayout,
+    ): Sequence<VisiblePassageText> = sequence {
         val viewport = listState.layoutInfo
         for (item in viewport.visibleItemsInfo) {
             val passage = passages.getOrNull(item.index)?.takeIf { it.passageId == item.key }
                 ?: passages.findByItemKey(item.key)
                 ?: continue
-            val layout = textLayouts[passage.passageId] ?: continue
-            if (layout.fontSize != fontSize || !layout.text.matches(passage.sentences)) continue
-            if (layout.result.layoutInput.text.text != layout.text.text) continue
-
-            val range = layout.result.visibleTextRange(
-                viewportStart = viewport.viewportStartOffset - item.offset,
-                viewportEnd = viewport.viewportEndOffset - item.offset,
+            val cached = textLayoutFor(passage, layout) ?: continue
+            val range = cached.result.visibleTextRange(
+                viewportStart = viewport.viewportStartOffset - item.offset - cached.textTop,
+                viewportEnd = viewport.viewportEndOffset - item.offset - cached.textTop,
             ) ?: continue
-            yield(VisiblePassageText(passage, layout.text, range))
+            val isChapterTitleVisible = cached.textTop > 0 &&
+                item.offset + cached.textTop > viewport.viewportStartOffset
+            yield(VisiblePassageText(passage, cached.text, range, isChapterTitleVisible))
         }
     }
 }
@@ -113,22 +146,30 @@ private fun TextLayoutResult.visibleTextRange(viewportStart: Int, viewportEnd: I
     return TextRange(getLineStart(firstVisible), getLineEnd(lastVisible, visibleEnd = true))
 }
 
-internal data class FontSizeRestoreRequest(
+internal data class LayoutRestoreRequest(
     val id: Long,
     val anchor: ReaderTextPosition,
-    val fontSize: Int,
+    val layout: ReaderLayout,
+    val showChapterTitle: Boolean,
+)
+
+private data class ReaderLayoutAnchor(
+    val position: ReaderTextPosition,
+    val showChapterTitle: Boolean,
 )
 
 private data class PassageTextLayout(
-    val fontSize: Int,
+    val layout: ReaderLayout,
     val result: TextLayoutResult,
     val text: ReaderPassageText,
+    val textTop: Int,
 )
 
 private data class VisiblePassageText(
     val passage: PassageUiModel,
     val text: ReaderPassageText,
     val range: TextRange,
+    val isChapterTitleVisible: Boolean,
 )
 
 @Composable
@@ -158,14 +199,14 @@ fun rememberReaderListState(
         onTargetPassageReached = actions.onTargetPassageReached,
         onTargetPassageNotFound = actions.onTargetPassageNotFound,
     )
-    RestorePositionAfterFontSizeChangeEffect(
+    RestorePositionAfterLayoutChangeEffect(
         state = readerListState,
         uiState = uiState,
     )
-    CancelFontSizeRestoreOnDragEffect(readerListState)
+    CancelLayoutRestoreOnDragEffect(readerListState)
     LaunchedEffect(uiState.mode) {
         if (uiState.mode != ReaderMode.Idle) {
-            readerListState.cancelFontSizeRestore()
+            readerListState.cancelLayoutRestore()
         }
     }
     ReportVisiblePassageEffect(
@@ -199,8 +240,16 @@ private fun ScrollToInitialPassageEffect(
             if (readingPassageIndex >= 0) {
                 state.listState.scrollToItem(readingPassageIndex)
             }
+            withFrameNanos { }
+            val target = uiState.passages.getOrNull(readingPassageIndex)
+            val visible = state.listState.layoutInfo.visibleItemsInfo
+            val appliedSequence = if (target != null && visible.any { it.key == target.passageId }) {
+                target.sequence
+            } else {
+                visible.firstNotNullOfOrNull { uiState.passages.findByItemKey(it.key)?.sequence }
+            }
             state.hasPositionedInitialPassage = true
-            currentOnPositionApplied(uiState.readingSequence.takeIf { readingPassageIndex >= 0 })
+            currentOnPositionApplied(appliedSequence)
         }
     }
 }
@@ -235,49 +284,63 @@ private fun ScrollToTargetPassageEffect(
 }
 
 @Composable
-private fun RestorePositionAfterFontSizeChangeEffect(
+private fun RestorePositionAfterLayoutChangeEffect(
     state: ReaderListState,
     uiState: ReaderUiState,
 ) {
     val currentUiState by rememberUpdatedState(uiState)
-    val request = state.fontSizeRestoreRequest
+    val request = state.layoutRestoreRequest
     val targetPassageId = request?.let { restoreRequest ->
         uiState.passages.items.firstOrNull { passage ->
             passage.sentences.any { sentence -> sentence.sentenceId == restoreRequest.anchor.sentenceId }
         }?.passageId
     }
 
-    LaunchedEffect(request, uiState.fontSize, uiState.mode, targetPassageId) {
-        if (request == null || request.fontSize != uiState.fontSize) return@LaunchedEffect
+    LaunchedEffect(request, uiState.layout, uiState.mode, targetPassageId) {
+        if (request == null) return@LaunchedEffect
+        var outcome = "failed"
         try {
+            if (request.layout != uiState.layout) return@LaunchedEffect
             if (uiState.mode != ReaderMode.Idle || targetPassageId == null) return@LaunchedEffect
             val passageIndex = currentUiState.passages.indexOfPassageId(targetPassageId)
             if (passageIndex < 0) return@LaunchedEffect
 
+            if (state.layoutRestoreRequest != request) return@LaunchedEffect
+            // Remeasure list padding and paragraph gaps even when the text layout can be reused.
             state.listState.scrollToItem(passageIndex)
-            val layout = snapshotFlow { state.textLayoutFor(targetPassageId, request.fontSize) }
-                .filterNotNull()
-                .first()
-            val passage = currentUiState.passages.findByPassageId(targetPassageId) ?: return@LaunchedEffect
-            val text = ReaderPassageText(passage.sentences)
-            if (layout.layoutInput.text.text != text.text) return@LaunchedEffect
-            val displayOffset = text.displayOffsetOf(request.anchor) ?: return@LaunchedEffect
+            val lineTop = snapshotFlow {
+                currentUiState.passages.findByPassageId(targetPassageId)?.let { state.lineTopFor(it, request) }
+            }.filterNotNull().first()
+            if (state.layoutRestoreRequest != request) return@LaunchedEffect
             val index = currentUiState.passages.indexOfPassageId(targetPassageId)
             if (index < 0) return@LaunchedEffect
-            val lineTop = layout.getLineTop(layout.getLineForOffset(displayOffset))
-            val scrollOffset = (lineTop - state.listState.layoutInfo.viewportStartOffset).roundToInt()
+            val scrollOffset = if (index == 0 && lineTop == 0f) {
+                0
+            } else {
+                (lineTop - state.listState.layoutInfo.viewportStartOffset).roundToInt()
+            }
             state.listState.scrollToItem(index, scrollOffset)
+            outcome = if (state.listState.firstVisibleItemIndex == index &&
+                state.listState.firstVisibleItemScrollOffset == scrollOffset.coerceAtLeast(0)
+            ) {
+                "preserved"
+            } else {
+                "clamped"
+            }
+        } catch (cancelled: CancellationException) {
+            outcome = "cancelled"
+            throw cancelled
         } finally {
-            state.finishFontSizeRestore(request)
+            state.finishLayoutRestore(request, outcome)
         }
     }
 }
 
 @Composable
-private fun CancelFontSizeRestoreOnDragEffect(state: ReaderListState) {
+private fun CancelLayoutRestoreOnDragEffect(state: ReaderListState) {
     LaunchedEffect(state.listState) {
         state.listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) state.cancelFontSizeRestore()
+            if (interaction is DragInteraction.Start) state.cancelLayoutRestore()
         }
     }
 }
@@ -294,16 +357,23 @@ private fun ReportVisiblePassageEffect(
     LaunchedEffect(state.hasPositionedInitialPassage, state.listState) {
         if (!state.hasPositionedInitialPassage) return@LaunchedEffect
 
+        var hasUserScrolled = false
         snapshotFlow {
             val latestUiState = currentUiState
             val passage = readingPassage(state.listState, latestUiState)
 
-            val isScrolledByCode = state.fontSizeRestoreRequest != null ||
+            val suppressReporting = state.layoutRestoreRequest != null ||
+                latestUiState.isTextSettingMenuExpanded ||
                 latestUiState.mode != ReaderMode.Idle
 
-            passage to isScrolledByCode
-        }.distinctUntilChanged().collect { (passage, isScrolledByCode) ->
-            if (!isScrolledByCode && passage != null) {
+            Triple(passage, suppressReporting, state.listState.isScrollInProgress)
+        }.distinctUntilChanged().collect { (passage, suppressReporting, isScrolling) ->
+            if (suppressReporting) {
+                hasUserScrolled = false
+                return@collect
+            }
+            if (isScrolling) hasUserScrolled = true
+            if (hasUserScrolled && passage != null) {
                 currentOnVisiblePassageChange(passage)
             }
         }

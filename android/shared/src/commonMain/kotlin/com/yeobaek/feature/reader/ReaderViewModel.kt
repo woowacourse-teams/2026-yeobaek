@@ -27,27 +27,40 @@ import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.FontSizeChanged
 import com.yeobaek.core.analytics.ProgressSeeked
+import com.yeobaek.core.analytics.ReaderClosed
 import com.yeobaek.core.analytics.ReaderPositionCleared
 import com.yeobaek.core.analytics.ReaderPositionReturned
 import com.yeobaek.core.analytics.ReaderProgressRestored
-import com.yeobaek.core.analytics.ReaderProgressSaved
 import com.yeobaek.core.analytics.ReaderResumeSource
 import com.yeobaek.core.analytics.ReaderReturnAction
 import com.yeobaek.core.analytics.ReaderReturnEvent
 import com.yeobaek.core.analytics.ReaderSessionEnd
+import com.yeobaek.core.analytics.ReaderSettingsChangeTrigger
 import com.yeobaek.core.analytics.ReadingPositionClearedBy
 import com.yeobaek.core.analytics.ReadingReturnAnchor
 import com.yeobaek.core.analytics.TableOfContentsClosed
 import com.yeobaek.core.analytics.TableOfContentsOpened
 import com.yeobaek.core.analytics.TextSettingClosed
 import com.yeobaek.core.analytics.TextSettingOpened
+import com.yeobaek.core.analytics.analyticsProperties
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.notification.CommentNotification
+import com.yeobaek.core.readersettings.ReaderFont
+import com.yeobaek.core.readersettings.ReaderFontSelectionOrigin
+import com.yeobaek.core.readersettings.ReaderSetting
+import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.core.readersettings.ReaderTheme
+import com.yeobaek.core.readersettings.layout
+import com.yeobaek.core.readingprogress.ReadingProgress
+import com.yeobaek.core.readingprogress.ReadingProgressSyncReason
 import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.data.model.CommentSpace
@@ -61,19 +74,20 @@ import com.yeobaek.data.repository.CommentRepository
 import com.yeobaek.data.repository.GroupRepository
 import com.yeobaek.data.repository.PublicRoomRepository
 import com.yeobaek.data.repository.ReaderRepository
+import com.yeobaek.feature.reader.component.ReaderSettingsDialogState
 import com.yeobaek.feature.reader.model.ChapterUiModel
 import com.yeobaek.feature.reader.model.CommentUiModel
 import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
 import com.yeobaek.feature.reader.model.CommentedSentencesUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
-import com.yeobaek.feature.reader.model.ReaderFontSize
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import com.yeobaek.feature.reader.model.toUiModel
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -92,17 +106,25 @@ class ReaderViewModel(
     private val analyticsTracker: AnalyticsTracker,
     private val notifications: AppNotifications,
     private val isCommentLikeEnabled: () -> Boolean,
+    private val progressPersistence: ReaderProgressPersistence,
     private val commentTarget: ReaderCommentTarget? = null,
     private val notificationOpenId: String? = null,
 ) : ViewModel() {
     var uiState by mutableStateOf(
         ReaderUiState(
-            fontSize = readerPreferences.getFontSize()
-                ?.takeIf { fontSize -> fontSize in ReaderFontSize.options }
-                ?: ReaderFontSize.DEFAULT,
+            readerSettings = readerPreferences.getSettings(),
         ),
     )
         private set
+
+    var settingsDialogState = ReaderSettingsDialogState(viewModelScope)
+        private set
+
+    private val viewerSettings = ReaderSettingsEditor(
+        preferences = readerPreferences,
+        current = { uiState.readerSettings },
+        onChange = { uiState = uiState.copy(readerSettings = it) },
+    )
 
     private val readingSpace = when (readerTarget) {
         is ReaderTarget.Group -> "group"
@@ -116,9 +138,33 @@ class ReaderViewModel(
         notificationOpenId?.let { put("notification_open_id", it) }
     }
     private val trackReaderEvent: (AnalyticsEvent) -> Unit = { event ->
-        analyticsTracker.track(event, readingProperties)
+        val extras =
+            readingProperties +
+                uiState.readerSettings.analyticsProperties(readerPreferences::fontAnalyticsId) +
+                readerTelemetry.context() +
+                buildMap {
+                    put("event_id", Uuid.random().toString())
+                    currentBookId?.let { put("book_id", it) }
+                    if (event is ReaderClosed) putAll(readerTelemetry.summary())
+                    if (event.name in setOf("comment_sheet_contents_shown", "comment_panel_contents_shown")) {
+                        putAll(readerTelemetry.fontProperties(readerTelemetry.displayedFont, "quote"))
+                        put("quote_font_size", 15)
+                        put("quote_line_height", 24)
+                        put("quote_font_weight", "regular")
+                    }
+                }
+        analyticsTracker.track(event, extras.filterKeys { it !in event.properties })
     }
+    val readerTelemetry = ReaderTelemetry(
+        current = { uiState.readerSettings },
+        emit = { trackReaderEvent(it) },
+        customFontId = readerPreferences::fontAnalyticsId,
+        fontOrigin = readerPreferences::getFontSelectionOrigin,
+    )
+    private var committedSettings = uiState.readerSettings
     private val readingSession = ReadingSessionTracker(trackEvent = trackReaderEvent)
+    private val settingsTracker =
+        ReaderSettingsTracker(uiState.readerSettings, trackReaderEvent, readerPreferences::fontAnalyticsId)
     private val commentCollectionSession = CommentCollectionSessionTracker(trackEvent = trackReaderEvent)
 
     // 글자 설정 메뉴를 열었을 때의 크기. 메뉴가 닫힐 때 최종 크기와 비교해 한 번만 기록한다.
@@ -206,9 +252,10 @@ class ReaderViewModel(
         isPanelLikePending = panelComments::isLikePending,
     )
 
+    private var readerLoadJob: Job? = null
     private var pagingJob: Job? = null
     private var moveToPassageJob: Job? = null
-    private var saveReadingProgressJob: Job? = null
+    private var isSavingForBack = false
     private var commentCollectionsJob: Job? = null
     private var newCommentCountJob: Job? = null
     private var commentNotificationJob: Job? = null
@@ -219,7 +266,11 @@ class ReaderViewModel(
     private var returningToAnchor = false
 
     private var currentBookId: Long? = null
-    private var lastSavedPassageId: Long? = null
+    private var positionHasChanged = false
+    private var latestPositionCheckpoint: Deferred<ReadingProgress>? = null
+    private var restoredLocalProgress: ReadingProgress? = null
+    var progressSaveError by mutableStateOf<String?>(null)
+        private set
     private var resumeSource = ReaderResumeSource.UNKNOWN
     private var expectedResumeSequence: Int? = null
     private var initialPositionRecorded = false
@@ -228,10 +279,15 @@ class ReaderViewModel(
         loadReader()
     }
 
+    fun retryReader() {
+        if (uiState.loadState is ReaderLoadState.Failed) loadReader()
+    }
+
     private fun loadReader() {
+        if (readerLoadJob?.isActive == true) return
+        uiState = uiState.copy(loadState = ReaderLoadState.Loading)
         track(CrashOperation.READER_LOAD_STARTED, CrashLogLevel.DEBUG)
-        viewModelScope.launch {
-            uiState = uiState.copy(loadState = ReaderLoadState.Loading)
+        readerLoadJob = viewModelScope.launch {
             val initialCommentTarget = commentTarget.takeUnless {
                 savedStateHandle.get<Boolean>(NOTIFICATION_OPENED_KEY) == true
             }
@@ -243,17 +299,42 @@ class ReaderViewModel(
             expectedResumeSequence = initialCommentTarget?.passageSequence
 
             try {
+                val localSnapshotCaptured = try {
+                    progressPersistence.captureProgressAtEntry()
+                    true
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    recordFailure(exception, CrashOperation.READER_PROGRESS_RESTORE_FAILED)
+                    false
+                }
+                readerTelemetry.rendering.phase = "reader_detail"
                 val readerDetail = getReaderDetail()
                 currentBookId = readerDetail.bookId
+                readerTelemetry.rendering.phase = "progress_restore"
+                restoredLocalProgress = if (localSnapshotCaptured) {
+                    try {
+                        progressPersistence.resumeProgress(readerDetail.bookId, readerDetail.passageCount)
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: Exception) {
+                        recordFailure(exception, CrashOperation.READER_PROGRESS_RESTORE_FAILED)
+                        null
+                    }
+                } else {
+                    null
+                }
                 if (initialCommentTarget == null) {
-                    expectedResumeSequence = readerDetail.myProgress?.lastReadPassageSequence
-                    resumeSource = if (expectedResumeSequence == null) {
-                        ReaderResumeSource.BOOK_START
-                    } else {
-                        ReaderResumeSource.SAVED_PROGRESS
+                    expectedResumeSequence = restoredLocalProgress?.passageSequence
+                        ?: readerDetail.myProgress?.lastReadPassageSequence
+                    resumeSource = when {
+                        restoredLocalProgress != null -> ReaderResumeSource.LOCAL_PENDING
+                        expectedResumeSequence == null -> ReaderResumeSource.BOOK_START
+                        else -> ReaderResumeSource.SAVED_PROGRESS
                     }
                 }
 
+                readerTelemetry.rendering.phase = "chapters"
                 val passageCount = readerDetail.passageCount
                 val chapters = when (readerTarget) {
                     is ReaderTarget.Group -> bookRepository.getBookDetail(
@@ -279,7 +360,8 @@ class ReaderViewModel(
                     require(initialCommentTarget.passageSequence in FIRST_PASSAGE_SEQUENCE..passageCount)
                 }
                 val readingSequence = (
-                    initialCommentTarget?.passageSequence ?: readerDetail.myProgress?.lastReadPassageSequence
+                    initialCommentTarget?.passageSequence ?: restoredLocalProgress?.passageSequence
+                        ?: readerDetail.myProgress?.lastReadPassageSequence
                         ?: initialReadingSequence
                     )
                     .coerceIn(
@@ -287,6 +369,7 @@ class ReaderViewModel(
                         maximumValue = passageCount,
                     )
 
+                readerTelemetry.rendering.phase = "passages"
                 val passageModels = if (passageCount == 0) {
                     emptyList()
                 } else {
@@ -329,6 +412,7 @@ class ReaderViewModel(
                     passageSequence = readingSequence.takeIf { it > 0 },
                     itemCount = passageModels.size,
                 )
+                readerTelemetry.rendering.phase = "font_or_layout"
                 refreshNewCommentStatus()
                 startReadingSessionIfReady()
             } catch (exception: CancellationException) {
@@ -336,15 +420,13 @@ class ReaderViewModel(
             } catch (exception: Exception) {
                 trackInitialPosition(EventResult.FAILURE, initialSequence = null)
                 recordFailure(exception, CrashOperation.READER_LOAD_FAILED)
-                uiState = uiState.copy(
-                    loadState = ReaderLoadState.Failed(
-                        message = if (initialCommentTarget != null) {
-                            "알림의 본문 또는 문장을 열 수 없습니다.\n대상이 삭제되었거나 접근할 수 없는 상태일 수 있어요."
-                        } else {
-                            "본문을 불러오지 못했습니다."
-                        },
-                    ),
-                )
+                readerTelemetry.rendering.failed("data_load_failed")
+                val error = if (initialCommentTarget != null && exception is IllegalArgumentException) {
+                    ApiErrorUi("알림의 본문 또는 문장을 열 수 없어요. 대상이 삭제되었을 수 있어요.", ApiRecovery.GO_BACK)
+                } else {
+                    exception.apiError("본문을 불러오지 못했어요. 다시 시도해 주세요.")
+                }
+                uiState = uiState.copy(loadState = ReaderLoadState.Failed(error))
             }
         }
     }
@@ -376,6 +458,7 @@ class ReaderViewModel(
         val firstSequence = uiState.passages.firstSequence ?: return
 
         if (
+            uiState.passageError != null ||
             uiState.isLoadingMorePassages ||
             uiState.mode != ReaderMode.Idle
         ) {
@@ -403,7 +486,13 @@ class ReaderViewModel(
                 throw exception
             } catch (exception: Exception) {
                 recordFailure(exception, CrashOperation.READER_PREVIOUS_PAGE_FAILED, passageSequence = window.first)
-                uiState = uiState.copy(isLoadingMorePassages = false)
+                uiState = uiState.copy(
+                    isLoadingMorePassages = false,
+                    passageError = PassageLoadError(
+                        PassageLoadRequest.Previous,
+                        exception.apiError("이전 문단을 불러오지 못했어요."),
+                    ),
+                )
             }
         }
     }
@@ -412,6 +501,7 @@ class ReaderViewModel(
         val lastSequence = uiState.passages.lastSequence ?: return
 
         if (
+            uiState.passageError != null ||
             uiState.isLoadingMorePassages ||
             uiState.mode != ReaderMode.Idle
         ) {
@@ -440,8 +530,22 @@ class ReaderViewModel(
                 throw exception
             } catch (exception: Exception) {
                 recordFailure(exception, CrashOperation.READER_NEXT_PAGE_FAILED, passageSequence = window.first)
-                uiState = uiState.copy(isLoadingMorePassages = false)
+                uiState = uiState.copy(
+                    isLoadingMorePassages = false,
+                    passageError = PassageLoadError(PassageLoadRequest.Next, exception.apiError("다음 문단을 불러오지 못했어요.")),
+                )
             }
+        }
+    }
+
+    fun retryPassageLoad() {
+        val failure = uiState.passageError ?: return
+        if (!failure.error.canRetry) return
+        uiState = uiState.copy(passageError = null)
+        when (val request = failure.request) {
+            PassageLoadRequest.Previous -> loadPreviousPassages()
+            PassageLoadRequest.Next -> loadNextPassages()
+            is PassageLoadRequest.Seek -> moveToPassage(request.sequence, request.isReturn)
         }
     }
 
@@ -455,6 +559,8 @@ class ReaderViewModel(
         }
 
         uiState = uiState.copy(readingSequence = passage.sequence)
+        positionHasChanged = true
+        checkpointPosition(passage, ReadingProgressSyncReason.CHECKPOINT)
         readingSession.onPassageReached(passage.sequence)
         crashReporter.updateContext(
             readerContext(CrashOperation.READER_POSITION_UPDATED, passageSequence = passage.sequence),
@@ -464,7 +570,10 @@ class ReaderViewModel(
     fun onInitialPositionApplied(sequence: Int?) {
         if (initialPositionRecorded) return
         initialPositionRecorded = true
-        val matchesSavedPosition = resumeSource != ReaderResumeSource.SAVED_PROGRESS ||
+        if (sequence != null && sequence in 1..uiState.totalPassageCount) {
+            uiState = uiState.copy(readingSequence = sequence)
+        }
+        val matchesSavedPosition = expectedResumeSequence == null ||
             (sequence != null && sequence == expectedResumeSequence)
         trackInitialPosition(
             result = if (matchesSavedPosition) EventResult.SUCCESS else EventResult.FAILURE,
@@ -473,6 +582,15 @@ class ReaderViewModel(
     }
 
     private fun trackInitialPosition(result: EventResult, initialSequence: Int?) {
+        crashReporter.track(
+            level = if (result == EventResult.SUCCESS) CrashLogLevel.INFO else CrashLogLevel.WARN,
+            context = readerContext(CrashOperation.READER_PROGRESS_RESTORED, initialSequence).copy(
+                progressRevision = restoredLocalProgress?.revision,
+                resumeSource = resumeSource.value,
+                expectedPassageSequence = expectedResumeSequence,
+                initialPassageSequence = initialSequence,
+            ),
+        )
         trackReaderEvent(
             ReaderProgressRestored(
                 bookId = currentBookId,
@@ -481,83 +599,71 @@ class ReaderViewModel(
                 result = result,
                 expectedPassageSequence = expectedResumeSequence,
                 initialPassageSequence = initialSequence,
+                progressRevision = restoredLocalProgress?.revision,
             ),
         )
     }
 
     fun saveReadingProgress(trigger: ReaderSessionEnd, onComplete: () -> Unit = {}) {
-        val runningJob = saveReadingProgressJob
-        if (runningJob?.isActive == true) {
-            viewModelScope.launch {
-                runningJob.join()
-                onComplete()
-            }
-            return
+        if (trigger == ReaderSessionEnd.BACK && isSavingForBack) return
+        val reason = when (trigger) {
+            ReaderSessionEnd.BACK -> ReadingProgressSyncReason.BACK
+            ReaderSessionEnd.BACKGROUND -> ReadingProgressSyncReason.BACKGROUND
         }
-
-        val readingPassage = uiState.passages.findBySequence(uiState.readingSequence)
-        if (readingPassage == null) {
-            track(CrashOperation.READER_PROGRESS_SAVE_SKIPPED, CrashLogLevel.WARN)
+        val passage = uiState.passages.findBySequence(uiState.readingSequence)
+        if (!positionHasChanged || passage == null || uiState.loadState != ReaderLoadState.Success) {
+            progressPersistence.requestSync(reason)
             onComplete()
             return
         }
-
-        if (readingPassage.passageId == lastSavedPassageId) {
-            track(
-                operation = CrashOperation.READER_PROGRESS_SAVE_SKIPPED,
-                level = CrashLogLevel.DEBUG,
-                passageSequence = readingPassage.sequence,
-            )
-            onComplete()
-            return
-        }
-
-        val sessionId = readingSession.sessionId
-        saveReadingProgressJob = viewModelScope.launch {
-            val start = TimeSource.Monotonic.markNow()
+        val checkpointAtSave = latestPositionCheckpoint
+        val receipt = currentBookId?.let { progressPersistence.checkpoint(it, passage, reason) }
+        if (trigger == ReaderSessionEnd.BACK) isSavingForBack = true
+        viewModelScope.launch {
             try {
-                val storedProgress = updatePassage(passageId = readingPassage.passageId)
-                lastSavedPassageId = readingPassage.passageId
-                trackReaderEvent(
-                    ReaderProgressSaved(
-                        bookId = currentBookId,
-                        readingSessionId = sessionId,
-                        passageSequence = readingPassage.sequence,
-                        storedPassageSequence = storedProgress.lastReadPassageSequence,
-                        trigger = trigger,
-                        result = EventResult.SUCCESS,
-                        durationMillis = start.elapsedNow().inWholeMilliseconds,
-                    ),
-                )
-                track(CrashOperation.READER_PROGRESS_SAVE_SUCCEEDED, passageSequence = readingPassage.sequence)
+                receipt?.await()
+                if (trigger == ReaderSessionEnd.BACK && latestPositionCheckpoint !== checkpointAtSave) {
+                    var newerCheckpoint: Deferred<ReadingProgress>?
+                    do {
+                        newerCheckpoint = latestPositionCheckpoint
+                        newerCheckpoint?.await()
+                    } while (newerCheckpoint !== latestPositionCheckpoint)
+                    progressPersistence.requestSync(reason)
+                }
+                progressSaveError = null
+                onComplete()
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (exception: Exception) {
-                trackReaderEvent(
-                    ReaderProgressSaved(
-                        bookId = currentBookId,
-                        readingSessionId = sessionId,
-                        passageSequence = readingPassage.sequence,
-                        storedPassageSequence = null,
-                        trigger = trigger,
-                        result = EventResult.FAILURE,
-                        durationMillis = start.elapsedNow().inWholeMilliseconds,
-                    ),
-                )
-                recordFailure(
-                    exception = exception,
-                    operation = CrashOperation.READER_PROGRESS_SAVE_FAILED,
-                    passageSequence = readingPassage.sequence,
-                )
+            } catch (_: Exception) {
+                progressSaveError = "읽던 위치를 기기에 저장하지 못했어요. 다시 시도해 주세요."
             } finally {
-                saveReadingProgressJob = null
+                if (trigger == ReaderSessionEnd.BACK) isSavingForBack = false
             }
+        }
+    }
 
-            onComplete()
+    fun dismissProgressSaveError() {
+        progressSaveError = null
+    }
+
+    private fun checkpointPosition(passage: PassageUiModel, reason: ReadingProgressSyncReason) {
+        val bookId = currentBookId ?: return
+        val receipt = progressPersistence.checkpoint(bookId, passage, reason) ?: return
+        latestPositionCheckpoint = receipt
+        viewModelScope.launch {
+            try {
+                receipt.await()
+                progressSaveError = null
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Exception) {
+                progressSaveError = "읽던 위치를 기기에 저장하지 못했어요. 다시 시도해 주세요."
+            }
         }
     }
 
     fun selectProgress(progress: Float) {
+        readerTelemetry.navigation.superseded()
         if (uiState.mode !is ReaderMode.SelectingProgress) {
             moveToPassageJob?.cancel()
             cancelPaginationLoads()
@@ -592,8 +698,16 @@ class ReaderViewModel(
     }
 
     fun openTableOfContents() {
-        commitFontSizeChange()
-        trackReaderEvent(TableOfContentsOpened(bookId = currentBookId))
+        commitFontSizeChange(closeReason = "navigation")
+        trackReaderEvent(
+            TableOfContentsOpened(
+                currentBookId,
+                readerTelemetry.navigation.tocOpened(
+                    chapterSequenceFor(uiState.readingSequence),
+                    uiState.chapters.size,
+                ),
+            ),
+        )
         uiState = uiState.copy(
             isTableOfContentsVisible = true,
             isTextSettingMenuExpanded = false,
@@ -602,7 +716,13 @@ class ReaderViewModel(
 
     fun dismissTableOfContents() {
         if (!uiState.isTableOfContentsVisible) return
-        trackReaderEvent(TableOfContentsClosed(currentBookId, chapterSelected = false))
+        trackReaderEvent(
+            TableOfContentsClosed(
+                currentBookId,
+                chapterSelected = false,
+                details = readerTelemetry.navigation.tocClosed("dismiss"),
+            ),
+        )
         uiState = uiState.copy(isTableOfContentsVisible = false)
     }
 
@@ -612,6 +732,7 @@ class ReaderViewModel(
             ChapterSelected(
                 bookId = currentBookId,
                 chapterSequence = chapter.sequence,
+                details = readerTelemetry.navigation.selected(chapter, chapterSequenceFor(uiState.readingSequence)),
             ),
         )
         track(
@@ -621,7 +742,13 @@ class ReaderViewModel(
         )
         trackReadingPositionCleared(ReadingPositionClearedBy.TABLE_OF_CONTENTS)
         if (uiState.isTableOfContentsVisible) {
-            trackReaderEvent(TableOfContentsClosed(currentBookId, chapterSelected = true))
+            trackReaderEvent(
+                TableOfContentsClosed(
+                    currentBookId,
+                    chapterSelected = true,
+                    details = readerTelemetry.navigation.tocClosed("chapter_selected"),
+                ),
+            )
         }
         uiState = uiState.copy(
             isTableOfContentsVisible = false,
@@ -633,6 +760,7 @@ class ReaderViewModel(
     private fun moveToPassage(targetSequence: Int, isReturn: Boolean = false) {
         returningToAnchor = isReturn
         if (targetSequence !in FIRST_PASSAGE_SEQUENCE..uiState.totalPassageCount) {
+            readerTelemetry.navigation.failed()
             uiState = uiState.copy(
                 mode = ReaderMode.Idle,
                 returnPassageSequence = returnAnchorAfterFailedMove(targetSequence),
@@ -667,6 +795,7 @@ class ReaderViewModel(
                 }
 
                 uiState = if (loadedTargetSequence == null) {
+                    readerTelemetry.navigation.failed()
                     track(
                         operation = CrashOperation.READER_SEEK_TARGET_MISSING,
                         level = CrashLogLevel.WARN,
@@ -688,8 +817,13 @@ class ReaderViewModel(
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
+                readerTelemetry.navigation.failed()
                 recordFailure(exception, CrashOperation.READER_SEEK_FAILED, passageSequence = targetSequence)
                 uiState = uiState.copy(
+                    passageError = PassageLoadError(
+                        PassageLoadRequest.Seek(targetSequence, isReturn),
+                        exception.apiError("이동할 문단을 불러오지 못했어요."),
+                    ),
                     mode = ReaderMode.Idle,
                     returnPassageSequence = returnAnchorAfterFailedMove(targetSequence),
                 )
@@ -815,10 +949,9 @@ class ReaderViewModel(
                 recordFailure(e, CrashOperation.COMMENT_COLLECTION_LOAD_FAILED)
                 if (!keepContent) {
                     collectionLoadFailure = failureReason
+                    val error = e.apiError("댓글을 불러오지 못했어요.")
                     uiState = uiState.copy(
-                        commentedSentenceMode = CommentedSentenceMode.Failed(
-                            message = "댓글을 불러오지 못했습니다.",
-                        ),
+                        commentedSentenceMode = CommentedSentenceMode.Failed(error),
                     )
                 }
             }
@@ -830,6 +963,7 @@ class ReaderViewModel(
         if (!movingTo.isTargetLoaded || passage.sequence != movingTo.targetSequence) return
 
         moveToPassageJob = null
+        readerTelemetry.navigation.reached(passage.sequence)
         if (returningToAnchor) {
             trackReturn(ReaderReturnAction.COMPLETED, passage.sequence)
         }
@@ -845,6 +979,8 @@ class ReaderViewModel(
             returnPassageSequence = uiState.returnPassageSequence
                 ?.takeUnless { returnSequence -> returnSequence == passage.sequence },
         )
+        positionHasChanged = true
+        checkpointPosition(passage, ReadingProgressSyncReason.CHECKPOINT)
         refreshNewCommentStatus()
     }
 
@@ -852,6 +988,7 @@ class ReaderViewModel(
         val movingTo = uiState.mode as? ReaderMode.MovingTo ?: return
         if (!movingTo.isTargetLoaded || targetSequence != movingTo.targetSequence) return
 
+        readerTelemetry.navigation.failed()
         track(CrashOperation.READER_SEEK_TARGET_MISSING, CrashLogLevel.WARN, passageSequence = targetSequence)
         moveToPassageJob = null
         returningToAnchor = false
@@ -868,6 +1005,9 @@ class ReaderViewModel(
         if (uiState.isTextSettingMenuExpanded) {
             fontSizeAtMenuOpen = uiState.fontSize
             textSettingsInitialFontSize = uiState.fontSize
+            settingsDialogState = ReaderSettingsDialogState(viewModelScope)
+            readerTelemetry.settingsCloseReason = "system_dismiss"
+            readerTelemetry.settings.open()
             trackReaderEvent(TextSettingOpened)
         } else {
             commitFontSizeChange()
@@ -875,14 +1015,14 @@ class ReaderViewModel(
     }
 
     fun dismissTextSettingMenu() {
-        commitFontSizeChange()
+        commitFontSizeChange(closeReason = readerTelemetry.settingsCloseReason)
         uiState = uiState.copy(
             isTextSettingMenuExpanded = false,
         )
     }
 
     fun openCommentCollections() {
-        commitFontSizeChange()
+        commitFontSizeChange(closeReason = "navigation")
         commentCollectionSession.open(
             bookId = currentBookId,
             hasNewComments = uiState.isNewComment,
@@ -910,14 +1050,54 @@ class ReaderViewModel(
         )
     }
 
-    fun updateFontSize(fontSize: Int) {
-        if (fontSize !in ReaderFontSize.options || fontSize == uiState.fontSize) return
+    fun updateReaderSetting(
+        setting: ReaderSetting,
+        value: Int,
+        beforeChange: (ReaderSettings) -> Unit = {},
+    ) = viewerSettings.update(setting, value, beforeChange)
 
-        readerPreferences.saveFontSize(fontSize)
+    fun selectReaderTheme(theme: ReaderTheme) {
+        viewerSettings.selectTheme(theme)
+        commitReaderSettings(ReaderSettingsChangeTrigger.THEME)
+    }
 
-        uiState = uiState.copy(
-            fontSize = fontSize,
+    fun selectReaderFont(font: ReaderFont, beforeChange: (ReaderSettings) -> Unit = {}) {
+        viewerSettings.selectFont(font, beforeChange = beforeChange)
+        commitReaderSettings(ReaderSettingsChangeTrigger.FONT)
+    }
+
+    fun fallbackReaderFont(beforeChange: (ReaderSettings) -> Unit = {}) {
+        viewerSettings.selectFont(ReaderFont.Default, ReaderFontSelectionOrigin.FALLBACK, beforeChange)
+        commitReaderSettings(ReaderSettingsChangeTrigger.FONT_FALLBACK)
+    }
+
+    fun resetReaderSettings() {
+        readerTelemetry.settings.resetClicked()
+        viewerSettings.reset()
+        commitReaderSettings(ReaderSettingsChangeTrigger.RESET)
+    }
+
+    fun persistReaderSettings() = commitReaderSettings(ReaderSettingsChangeTrigger.ADJUSTMENT)
+
+    private fun commitReaderSettings(trigger: ReaderSettingsChangeTrigger) {
+        viewerSettings.persist()
+        val target = uiState.readerSettings
+        if (committedSettings == target) return
+        val changeId = readerTelemetry.settingsChanged(
+            committedSettings,
+            target,
+            committedSettings.layout != target.layout,
         )
+        val details = buildMap<String, Any> {
+            put("settings_change_id", changeId)
+            if (trigger ==
+                ReaderSettingsChangeTrigger.FONT_FALLBACK
+            ) {
+                put("fallback_reason", readerTelemetry.fallbackReason)
+            }
+        }
+        settingsTracker.commit(target, trigger, currentBookId, readingSession.sessionId, details)
+        committedSettings = target
     }
 
     fun openSentenceComments(sentence: SentenceUiModel) {
@@ -1039,6 +1219,7 @@ class ReaderViewModel(
     }
 
     fun moveToSelectedComment() {
+        readerTelemetry.navigation.superseded()
         val sheet = commentSheet.uiState ?: return
         val targetSequence = sheet.targetPassageSequence ?: return
         val collectionVisitId = commentSheet.collectionVisitId
@@ -1074,6 +1255,7 @@ class ReaderViewModel(
     }
 
     fun returnToReadingAnchor() {
+        readerTelemetry.navigation.superseded()
         val targetSequence = uiState.returnPassageSequence ?: return
         trackReaderEvent(
             ReaderPositionReturned(
@@ -1099,12 +1281,22 @@ class ReaderViewModel(
         trackReaderEvent(ReaderReturnEvent(action, currentBookId, anchor, sequence))
     }
 
-    private fun commitFontSizeChange(closeSettings: Boolean = true) {
+    private fun commitFontSizeChange(closeSettings: Boolean = true, closeReason: String = "dismiss") {
+        commitReaderSettings(
+            if (closeSettings) ReaderSettingsChangeTrigger.DISMISS else ReaderSettingsChangeTrigger.BACKGROUND,
+        )
         if (closeSettings) {
             textSettingsInitialFontSize?.let {
-                trackReaderEvent(TextSettingClosed(currentBookId, fontSizeChanged = it != uiState.fontSize))
+                trackReaderEvent(
+                    TextSettingClosed(
+                        currentBookId,
+                        fontSizeChanged = it != uiState.fontSize,
+                        details = readerTelemetry.settings.close(closeReason),
+                    ),
+                )
             }
             textSettingsInitialFontSize = null
+            settingsDialogState = ReaderSettingsDialogState(viewModelScope)
         }
         val fromFontSize = fontSizeAtMenuOpen ?: return
         fontSizeAtMenuOpen = null
@@ -1217,6 +1409,7 @@ class ReaderViewModel(
 
     fun onScreenStarted() {
         isScreenStarted = true
+        readerTelemetry.foreground(true)
         startReadingSessionIfReady()
         commentCollectionSession.resume()
         if (commentNotificationJob?.isActive != true) {
@@ -1266,6 +1459,7 @@ class ReaderViewModel(
 
     fun onScreenStopped() {
         isScreenStarted = false
+        readerTelemetry.foreground(false)
         commentNotificationJob?.cancel()
         commentNotificationJob = null
         commitFontSizeChange(closeSettings = false)
@@ -1281,7 +1475,10 @@ class ReaderViewModel(
     }
 
     fun finishReadingSession() {
-        commitFontSizeChange()
+        commitFontSizeChange(closeReason = "reader_exit")
+        readerTelemetry.foreground(false, "reader_exit")
+        readerTelemetry.navigation.exited()
+        readerTelemetry.rendering.exited()
         readingSession.end(
             progress = uiState.readingProgress,
             endedBy = ReaderSessionEnd.BACK,
@@ -1298,13 +1495,16 @@ class ReaderViewModel(
             readingSequence = uiState.readingSequence,
             progress = uiState.readingProgress,
         )
+        readerTelemetry.startSession(readingSession.sessionId)
         if (uiState.isNewComment) readingSession.onNewCommentBadgeShown()
     }
+
+    fun tickTelemetry() = readerTelemetry.tick(readingSession.engagementProperties())
 
     private fun cancelPaginationLoads() {
         pagingJob?.cancel()
         pagingJob = null
-        uiState = uiState.copy(isLoadingMorePassages = false)
+        uiState = uiState.copy(isLoadingMorePassages = false, passageError = null)
     }
 
     private fun chapterSequenceFor(passageSequence: Int?): Int? = passageSequence?.let { sequence ->
@@ -1398,18 +1598,6 @@ class ReaderViewModel(
         )
     }
 
-    private suspend fun updatePassage(passageId: Long): MyProgressModel = when (val target = readerTarget) {
-        is ReaderTarget.Group -> readerRepository.updatePassage(
-            clubId = target.id,
-            passageId = passageId,
-        )
-
-        is ReaderTarget.PublicRoom -> publicRoomRepository.updatePassage(
-            publicRoomId = target.id,
-            passageId = passageId,
-        )
-    }
-
     private fun readerContext(
         operation: CrashOperation,
         passageSequence: Int?,
@@ -1423,6 +1611,7 @@ class ReaderViewModel(
         operation = operation,
         bookId = currentBookId,
         publicRoomId = publicRoomId,
+        groupId = (readerTarget as? ReaderTarget.Group)?.id,
         readingSpace = readingSpace,
         chapterSequence = chapterSequence ?: chapterSequenceFor(passageSequence),
         passageSequence = passageSequence,
@@ -1444,6 +1633,7 @@ class ReaderViewModel(
             analyticsTracker: AnalyticsTracker,
             notifications: AppNotifications,
             isCommentLikeEnabled: () -> Boolean,
+            progressPersistence: ReaderProgressPersistence,
             commentTarget: ReaderCommentTarget? = null,
             notificationOpenId: String? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
@@ -1461,6 +1651,7 @@ class ReaderViewModel(
                     analyticsTracker = analyticsTracker,
                     notifications = notifications,
                     isCommentLikeEnabled = isCommentLikeEnabled,
+                    progressPersistence = progressPersistence,
                     commentTarget = commentTarget,
                     notificationOpenId = notificationOpenId,
                 )

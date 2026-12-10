@@ -49,21 +49,6 @@ public class CommentController {
     private final CommentService commentService;
     private final AnalyticsTracker analyticsTracker;
 
-    @Operation(summary = "문장의 댓글 목록 조회 (deprecated)",
-            description = "호환 API. 보이는 댓글을 작성일 오름차순으로 반환하고 VIEWED로 전환한다. 신규 클라이언트는 POST 상세 조회를 사용한다.",
-            deprecated = true)
-    @GetMapping("/api/clubs/{clubId}/sentences/{sentenceId}/comments")
-    public CommentsResponse findComments(@AuthMember Long memberId,
-                                         @Parameter(description = CLUB_ID_DESCRIPTION) @PathVariable Long clubId,
-                                         @Parameter(description = "문장 ID") @PathVariable Long sentenceId) {
-        logCommentAttempt("comment.findComments", clubId, sentenceId);
-        CommentsResponse response = commentService.findComments(memberId, clubId, sentenceId);
-        analyticsTracker.track(memberId, AnalyticsEvent.commentsViewFromDeprecatedGet(
-                clubId, sentenceId, response.comments().size()));
-        logCommentSuccess("comment.findComments", clubId, sentenceId, response.comments().size());
-        return response;
-    }
-
     @Operation(summary = "문장의 댓글 상세 조회와 직접 확인", description = "보이는 댓글을 작성일 오름차순으로 반환하고 VIEWED로 전환한다.")
     @PostMapping("/api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
     public CommentsResponse findCommentDetails(@AuthMember Long memberId,

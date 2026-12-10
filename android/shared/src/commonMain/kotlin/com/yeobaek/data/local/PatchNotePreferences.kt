@@ -4,20 +4,24 @@ import com.russhwolf.settings.Settings
 import com.yeobaek.core.config.PatchNote
 import com.yeobaek.core.config.decodePatchNote
 import com.yeobaek.core.update.UpdatePolicyPlatform
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 class PatchNotePreferences(private val settings: Settings) {
+    private val cachedPatchNote = MutableStateFlow(settings.getStringOrNull(CACHED_PATCH_NOTE))
     private val mutableAcknowledgedIds = MutableStateFlow(readAcknowledgedIds())
     val acknowledgedIds = mutableAcknowledgedIds.asStateFlow()
 
-    fun readFor(platform: UpdatePolicyPlatform, appVersion: String): PatchNote? =
-        settings.getStringOrNull(NEXT_PATCH_NOTE)?.let { decodePatchNote(it, platform, appVersion) }
+    fun observeFor(platform: UpdatePolicyPlatform, appVersion: String): Flow<PatchNote?> =
+        cachedPatchNote.map { raw -> raw?.let { decodePatchNote(it, platform, appVersion) } }
 
-    fun saveForNextLaunch(raw: String) {
-        settings.putString(NEXT_PATCH_NOTE, raw)
+    fun save(raw: String) {
+        settings.putString(CACHED_PATCH_NOTE, raw)
+        cachedPatchNote.value = raw
     }
 
     fun acknowledge(id: String) {
@@ -38,7 +42,7 @@ class PatchNotePreferences(private val settings: Settings) {
     }
 
     private companion object {
-        const val NEXT_PATCH_NOTE = "nextPatchNote"
+        const val CACHED_PATCH_NOTE = "nextPatchNote"
         const val ACKNOWLEDGED_PATCH_NOTES = "acknowledgedPatchNotes"
     }
 }

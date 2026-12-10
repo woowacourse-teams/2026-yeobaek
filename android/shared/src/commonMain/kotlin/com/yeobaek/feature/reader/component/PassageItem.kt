@@ -1,7 +1,6 @@
 package com.yeobaek.feature.reader.component
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,45 +11,48 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekHighlight
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
+import androidx.compose.ui.unit.em
+import com.yeobaek.core.designsystem.theme.LocalReaderColors
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
-import com.yeobaek.core.designsystem.theme.YeobaekUnderline
+import com.yeobaek.core.designsystem.theme.readerBodyTextStyle
+import com.yeobaek.core.readersettings.ReaderLayout
 import com.yeobaek.feature.reader.ReaderPassageText
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
+import kotlin.math.roundToInt
 
 @Composable
 fun PassageItem(
     passage: PassageUiModel,
-    fontSize: Int,
+    layout: ReaderLayout,
     onSentenceClick: (SentenceUiModel) -> Unit,
     modifier: Modifier = Modifier,
-    onTextLayout: (ReaderPassageText, TextLayoutResult) -> Unit = { _, _ -> },
+    onTextLayout: (ReaderPassageText, TextLayoutResult, Int) -> Unit = { _, _, _ -> },
 ) {
+    val readerColors = LocalReaderColors.current
     val currentOnSentenceClick by rememberUpdatedState(onSentenceClick)
     val currentOnTextLayout by rememberUpdatedState(onTextLayout)
     val underlineOffset = 6.dp
-    val passageTextStyle = MaterialTheme.typography.bodyLarge.copy(
-        fontFamily = YeobaekMaruBuri,
-        fontSize = fontSize.sp,
-        lineHeight = (fontSize * 2f).sp,
-        letterSpacing = 1.sp,
+    val passageTextStyle = readerBodyTextStyle(layout).copy(
+        textIndent = TextIndent(firstLine = 1.em, restLine = 0.em),
     )
     val readerText = remember(passage.sentences) { ReaderPassageText(passage.sentences) }
-    val (passageText, underlineTextRanges) = remember(readerText) {
+    val (passageText, underlineTextRanges) = remember(readerText, readerColors.highlight) {
         val commentedSentenceRanges = mutableListOf<TextRange>()
         val text = buildAnnotatedString {
             passage.sentences.forEachIndexed { index, sentence ->
@@ -60,7 +62,7 @@ fun PassageItem(
                         tag = sentence.sentenceId.toString(),
                         styles = TextLinkStyles(
                             pressedStyle = SpanStyle(
-                                background = YeobaekHighlight,
+                                background = readerColors.highlight,
                             ),
                         ),
                         linkInteractionListener = {
@@ -92,16 +94,21 @@ fun PassageItem(
         text = passageText,
         onTextLayout = { result ->
             textLayoutResult = result
-            currentOnTextLayout(readerText, result)
         },
         modifier = modifier
             .fillMaxWidth()
+            .onPlaced { coordinates ->
+                textLayoutResult?.let { result ->
+                    currentOnTextLayout(readerText, result, coordinates.positionInParent().y.roundToInt())
+                }
+            }
             .drawBehind {
                 val layoutResult = textLayoutResult ?: return@drawBehind
                 drawCommentUnderlines(
                     layoutResult = layoutResult,
                     underlineTextRanges = underlineTextRanges,
                     underlineOffset = underlineOffset,
+                    underlineColor = readerColors.underline,
                 )
             },
         style = passageTextStyle,
@@ -112,6 +119,7 @@ private fun DrawScope.drawCommentUnderlines(
     layoutResult: TextLayoutResult,
     underlineTextRanges: List<TextRange>,
     underlineOffset: Dp,
+    underlineColor: Color,
 ) {
     underlineTextRanges.forEach { underlineRange ->
         val firstLine = layoutResult.getLineForOffset(underlineRange.start)
@@ -128,14 +136,10 @@ private fun DrawScope.drawCommentUnderlines(
 
             if (underlineStart >= underlineEnd) continue
 
-            val startX = if (underlineStart == lineStart) {
-                layoutResult.getLineLeft(lineIndex)
-            } else {
-                layoutResult.getHorizontalPosition(
-                    offset = underlineStart,
-                    usePrimaryDirection = true,
-                )
-            }
+            val startX = layoutResult.getHorizontalPosition(
+                offset = underlineStart,
+                usePrimaryDirection = true,
+            )
             val endX = if (underlineEnd == lineEnd) {
                 layoutResult.getLineRight(lineIndex)
             } else {
@@ -148,7 +152,7 @@ private fun DrawScope.drawCommentUnderlines(
                 underlineOffset.toPx()
 
             drawLine(
-                color = YeobaekUnderline,
+                color = underlineColor,
                 start = Offset(x = startX, y = underlineY),
                 end = Offset(x = endX, y = underlineY),
                 strokeWidth = 1.dp.toPx(),
@@ -199,7 +203,7 @@ private fun PassageItemPreview() {
                     ),
                 ),
             ),
-            fontSize = 18,
+            layout = ReaderLayout(),
             onSentenceClick = {},
         )
     }

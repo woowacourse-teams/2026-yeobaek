@@ -8,10 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import com.yeobaek.core.common.ExternalLinkOpener
+import com.yeobaek.core.common.rememberExternalLinkOpener
 import com.yeobaek.core.config.SurveyConfig
 import com.yeobaek.core.survey.SurveyLinkLauncher
-import com.yeobaek.core.survey.SurveyLinkOpener
-import com.yeobaek.core.survey.rememberSurveyLinkOpener
 import com.yeobaek.data.local.SurveyPreferences
 import com.yeobaek.feature.survey.component.SurveyPromptDialog
 import kotlinx.coroutines.CancellationException
@@ -25,7 +25,7 @@ fun SurveyPrompt(
     preferences: SurveyPreferences,
     linkLauncher: SurveyLinkLauncher,
     onClose: () -> Unit,
-    linkOpener: SurveyLinkOpener = rememberSurveyLinkOpener(),
+    linkOpener: ExternalLinkOpener = rememberExternalLinkOpener(),
     visible: Boolean = true,
 ) {
     if (userId <= 0 || config.id.isBlank()) return

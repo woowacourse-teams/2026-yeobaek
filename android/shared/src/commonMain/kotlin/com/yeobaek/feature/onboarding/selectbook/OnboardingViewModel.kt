@@ -22,7 +22,9 @@ import com.yeobaek.core.analytics.ReadingOnboardingBookSelected
 import com.yeobaek.core.analytics.ReadingOnboardingOption
 import com.yeobaek.core.analytics.ReadingOnboardingOptionSelected
 import com.yeobaek.core.analytics.ReadingOnboardingPublicRoomJoinSubmitted
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
@@ -54,6 +56,7 @@ class OnboardingViewModel(
     val bookListTracker = BookListVisitTracker(BookDetailEntryPoint.ONBOARDING) { analyticsTracker.track(it) }
     var detailVisit = BookDetailVisit()
         private set
+    private var initJob: Job? = null
     private var searchJob: Job? = null
     private var bookDetailJob: Job? = null
     val bookSearchTracker = BookSearchTracker(BookSearchEntryPoint.ONBOARDING, { analyticsTracker.track(it) })
@@ -63,13 +66,14 @@ class OnboardingViewModel(
     }
 
     fun initList() {
+        if (initJob?.isActive == true) return
         searchJob?.cancel()
         uiState = uiState.copy(
             initBookState = InitBookState.Loading,
             searchState = SearchState.Idle,
         )
 
-        viewModelScope.launch {
+        initJob = viewModelScope.launch {
             try {
                 val bookList = bookRepository.getBooks()
                 crashReporter.track(
@@ -94,7 +98,9 @@ class OnboardingViewModel(
                         operation = CrashOperation.ONBOARDING_BOOKS_LOAD_FAILED,
                     ),
                 )
-                uiState = uiState.copy(initBookState = InitBookState.Failure(e.message ?: "알 수 없는 오류"))
+                uiState = uiState.copy(
+                    initBookState = InitBookState.Failure(e.apiError("책 목록을 불러오지 못했어요. 다시 시도해 주세요.")),
+                )
             }
         }
     }
@@ -108,7 +114,19 @@ class OnboardingViewModel(
             searchTextValue = newValue,
             searchState = SearchState.Loading,
         )
+        searchBooks(newValue, searchVersion)
+    }
 
+    fun retryBooks() {
+        if (uiState.initBookState is InitBookState.Failure) {
+            initList()
+        } else if (uiState.searchState is SearchState.Failure) {
+            searchBooks(uiState.searchTextValue, bookSearchTracker.queryVersion)
+        }
+    }
+
+    private fun searchBooks(newValue: String, searchVersion: Long) {
+        uiState = uiState.copy(searchState = SearchState.Loading)
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             try {
@@ -125,7 +143,7 @@ class OnboardingViewModel(
                 throw e
             } catch (e: Exception) {
                 uiState = uiState.copy(
-                    searchState = SearchState.Failure(e.message ?: "책 검색에 실패했습니다."),
+                    searchState = SearchState.Failure(e.apiError("책을 검색하지 못했어요. 다시 시도해 주세요.", inputRequest = true)),
                 )
             }
         }
@@ -163,7 +181,11 @@ class OnboardingViewModel(
 
     fun retryBookDetail() {
         val bookId = uiState.selectedBookUiState.selectedBook?.id ?: return
-        if (uiState.bookDetailState is BookDetailState.Idle) return
+        if (uiState.bookDetailState is BookDetailState.Idle ||
+            uiState.bookDetailState is BookDetailState.Loading
+        ) {
+            return
+        }
         loadBookDetail(bookId)
     }
 
@@ -183,7 +205,7 @@ class OnboardingViewModel(
                 currentCoroutineContext().ensureActive()
                 if (uiState.selectedBookUiState.selectedBook?.id == bookId) {
                     uiState = uiState.copy(
-                        bookDetailState = BookDetailState.Failure(e.message ?: "책 정보를 불러오지 못했습니다."),
+                        bookDetailState = BookDetailState.Failure(e.apiError("책 정보를 불러오지 못했어요. 다시 시도해 주세요.")),
                     )
                 }
             }
@@ -290,7 +312,7 @@ class OnboardingViewModel(
                         ReadingOnboardingPublicRoomJoinSubmitted(bookId, attemptId, EventResult.FAILURE),
                     )
                     uiState = uiState.copy(
-                        publicRoomState = PublicRoomState.Failure("해당 책에 대한 공개방이 없습니다."),
+                        publicRoomState = PublicRoomState.Failure(ApiErrorUi("해당 책에 대한 공개방이 없습니다.")),
                     )
                 }
             } catch (e: CancellationException) {
@@ -303,7 +325,9 @@ class OnboardingViewModel(
                 analyticsTracker.track(
                     ReadingOnboardingPublicRoomJoinSubmitted(bookId, attemptId, EventResult.FAILURE),
                 )
-                uiState = uiState.copy(publicRoomState = PublicRoomState.Failure(e.message ?: "알 수 없는 오류"))
+                uiState = uiState.copy(
+                    publicRoomState = PublicRoomState.Failure(e.apiError("공개방에 참여하지 못했어요. 다시 시도해 주세요.")),
+                )
             }
         }
     }
@@ -351,19 +375,19 @@ sealed class InitBookState {
     data object Idle : InitBookState()
     data object Loading : InitBookState()
     data object Success : InitBookState()
-    data class Failure(val message: String) : InitBookState()
+    data class Failure(val error: ApiErrorUi) : InitBookState()
 }
 
 sealed class PublicRoomState {
     data object Idle : PublicRoomState()
     data object Loading : PublicRoomState()
     data object Success : PublicRoomState()
-    data class Failure(val message: String) : PublicRoomState()
+    data class Failure(val error: ApiErrorUi) : PublicRoomState()
 }
 
 sealed class SearchState {
     data object Idle : SearchState()
     data object Loading : SearchState()
     data object Success : SearchState()
-    data class Failure(val message: String) : SearchState()
+    data class Failure(val error: ApiErrorUi) : SearchState()
 }

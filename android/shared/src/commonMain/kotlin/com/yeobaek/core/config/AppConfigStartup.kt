@@ -48,7 +48,10 @@ class AppConfigStartup(
             currentCoroutineContext().ensureActive()
             _isReady.value = true
 
-            if (result?.isSuccess != true) return@launch
+            if (result?.isSuccess != true) {
+                started.value = false
+                return@launch
+            }
 
             observeUpdates()
             refresh()

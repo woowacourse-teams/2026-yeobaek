@@ -20,6 +20,7 @@ fun NicknameTextField(
     placeholder: String,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
+    enabled: Boolean = true,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -36,6 +37,7 @@ fun NicknameTextField(
             onValueChange = onValueChange,
             placeholder = placeholder,
             isError = isError,
+            enabled = enabled,
         )
     }
 }
