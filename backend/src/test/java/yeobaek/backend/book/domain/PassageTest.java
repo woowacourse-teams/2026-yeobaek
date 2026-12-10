@@ -68,6 +68,30 @@ class PassageTest {
     }
 
     @Test
+    @DisplayName("자신의 문단 ID와 일치하면 같은 문단으로 판단한다")
+    void isSamePassageWhenIdMatches() {
+        Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);
+        Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
+        Passage passage = new Passage(chapter, 1, List.of(new SentenceContent("본문")));
+        ReflectionTestUtils.setField(passage, "id", 1042L);
+
+        assertThat(passage.isSamePassage(1042L)).isTrue();
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {1043L})
+    @DisplayName("다른 문단 ID이거나 ID가 없으면 같은 문단으로 판단하지 않는다")
+    void isNotSamePassageWhenIdDiffersOrIsNull(Long passageId) {
+        Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);
+        Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
+        Passage passage = new Passage(chapter, 1, List.of(new SentenceContent("본문")));
+        ReflectionTestUtils.setField(passage, "id", 1042L);
+
+        assertThat(passage.isSamePassage(passageId)).isFalse();
+    }
+
+    @Test
     @DisplayName("본문이 속하지 않은 도서를 전달하면 거짓을 반환한다")
     void doesNotBelongToOtherBook() {
         Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);

@@ -14,7 +14,7 @@ import yeobaek.backend.book.domain.Sentence;
 
 class ReadingPositionTest {
 
-    private final Book book = new Book(new BookTitle("제목"), null, null, 4, null, null, null);
+    private final Book book = new Book(new BookTitle("제목"), null, null, 4, null, null, null, List.of(), List.of());
     private final Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
 
     @Test
