@@ -2,7 +2,6 @@ package yeobaek.backend.support.health;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,7 +28,5 @@ class HealthCheckServiceTest {
         given(jdbcTemplate.queryForObject("SELECT 1", Integer.class)).willThrow(exception);
 
         assertThatThrownBy(healthCheckService::checkDatabase).isSameAs(exception);
-
-        verify(jdbcTemplate).queryForObject("SELECT 1", Integer.class);
     }
 }

@@ -19,9 +19,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberRepository;
-import yeobaek.backend.support.IntegrationTest;
+import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
 
-class MemberNicknameApiTest extends IntegrationTest {
+class MemberNicknameApiTest extends DatabaseCleaningIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
@@ -88,6 +88,7 @@ class MemberNicknameApiTest extends IntegrationTest {
 
     @Test
     @DisplayName("두 회원이 동시에 같은 닉네임으로 변경하면 한 요청만 성공한다")
+    // 동시 요청에서도 닉네임 중복을 차단하고 업무 오류로 응답하는 API 계약을 보호한다 (docs/API.md).
     void concurrentNicknameUpdates() throws Exception {
         Member first = memberRepository.save(new Member(new Nickname("첫회원")));
         Member second = memberRepository.save(new Member(new Nickname("둘째회원")));

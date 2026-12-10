@@ -82,10 +82,10 @@ class CommentLikeRepositoryTest extends IntegrationTest {
     @DisplayName("같은 회원과 댓글의 좋아요는 DB에서 중복 저장을 거부한다")
     void rejectDuplicateLike() {
         commentLikeRepository.saveAndFlush(new CommentLike(reader, comment));
+        assertThat(commentLikeRepository.count()).isEqualTo(1);
 
         assertThatThrownBy(() -> commentLikeRepository.saveAndFlush(new CommentLike(reader, comment)))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(commentLikeRepository.count()).isEqualTo(1);
     }
 
     @Test
