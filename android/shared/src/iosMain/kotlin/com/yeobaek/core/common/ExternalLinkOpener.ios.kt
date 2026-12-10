@@ -1,4 +1,4 @@
-package com.yeobaek.core.survey
+package com.yeobaek.core.common
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -10,10 +10,10 @@ import platform.UIKit.UIApplication
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun rememberSurveyLinkOpener(): SurveyLinkOpener = remember {
-    SurveyLinkOpener { value ->
-        val url = NSURL.URLWithString(value) ?: return@SurveyLinkOpener false
-        if (url.scheme?.lowercase() != "https") return@SurveyLinkOpener false
+actual fun rememberExternalLinkOpener(): ExternalLinkOpener = remember {
+    ExternalLinkOpener { value ->
+        val url = NSURL.URLWithString(value) ?: return@ExternalLinkOpener false
+        if (url.scheme?.lowercase() != "https") return@ExternalLinkOpener false
         suspendCancellableCoroutine { continuation ->
             UIApplication.sharedApplication.openURL(url, options = emptyMap<Any?, Any?>()) { opened ->
                 if (continuation.isActive) continuation.resume(opened)

@@ -20,10 +20,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.espresso.Espresso.pressBack
 import com.russhwolf.settings.SharedPreferencesSettings
 import com.yeobaek.core.common.AppPromptBlocker
+import com.yeobaek.core.common.ExternalLinkOpener
 import com.yeobaek.core.config.SurveyConfig
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.survey.SurveyLinkLauncher
-import com.yeobaek.core.survey.SurveyLinkOpener
 import com.yeobaek.data.local.SurveyPreferences
 import com.yeobaek.data.model.SurveyPromptState
 import com.yeobaek.data.repository.SurveyRepository
@@ -121,7 +121,7 @@ class HomeSurveyPromptUiTest {
     @Test
     fun linkOpenedWhileBackgroundedDoesNotRestorePrompt() {
         val gate = CompletableDeferred<Boolean>()
-        show(SurveyLinkOpener { gate.await() })
+        show(ExternalLinkOpener { gate.await() })
         rule.onNodeWithText("설문 참여하기").performClick()
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         gate.complete(true)
@@ -138,7 +138,7 @@ class HomeSurveyPromptUiTest {
     fun restoredPromptObservesExistingLinkRequestAndAllowsRetryAfterFailure() {
         val gate = CompletableDeferred<Boolean>()
         var opens = 0
-        show(SurveyLinkOpener { opens++; gate.await() })
+        show(ExternalLinkOpener { opens++; gate.await() })
         rule.onNodeWithText("설문 참여하기").performClick()
 
         restorationTester.emulateSavedInstanceStateRestore()
@@ -313,7 +313,7 @@ class HomeSurveyPromptUiTest {
         assertCalls(1)
     }
 
-    private fun show(linkOpener: SurveyLinkOpener = SurveyLinkOpener { true }) {
+    private fun show(linkOpener: ExternalLinkOpener = ExternalLinkOpener { true }) {
         val preferences = preferences()
         val launcher = SurveyLinkLauncher(preferences, linkScope)
         restorationTester.setContent {

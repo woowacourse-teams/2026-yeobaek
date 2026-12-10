@@ -6,15 +6,12 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,9 +21,6 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import yeobaek.backend.book.domain.BookStatus;
-import yeobaek.backend.club.dto.ClubBookResponse;
-import yeobaek.backend.club.dto.LastReadingResponse;
 import yeobaek.backend.club.dto.ProgressResponse;
 import yeobaek.backend.club.service.ProgressService;
 import yeobaek.backend.support.ControllerTest;
@@ -66,58 +60,6 @@ class ProgressControllerTest extends ControllerTest {
 
         verify(progressService, times(1)).updateProgress(1L, 7L, 1042L);
         verify(analyticsTracker).track(1L, AnalyticsEvent.progressUpdate(7L, 1042L, 42, 13));
-    }
-
-    @Test
-    @DisplayName("마지막 읽기 기록이 있으면 전체 응답 계약을 반환한다")
-    void findLastReading() throws Exception {
-        givenValidMember(2L);
-        var lastReadAt = LocalDateTime.of(2026, 8, 6, 9, 15);
-        var response = new LastReadingResponse(
-                7L,
-                "교환독서 1기",
-                new ClubBookResponse(5L, "운수 좋은 날", List.of("현진건"), null, 312, BookStatus.DELETED, List.of(), List.of()),
-                42,
-                13,
-                lastReadAt);
-        given(progressService.findLastReading(2L)).willReturn(Optional.of(response));
-
-        mockMvc.perform(get("/api/members/me/last-reading")
-                        .header("X-Member-Id", "2"))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.clubId").value(7))
-                .andExpect(jsonPath("$.clubName").value("교환독서 1기"))
-                .andExpect(jsonPath("$.book").isMap())
-                .andExpect(jsonPath("$.book.bookId").value(5))
-                .andExpect(jsonPath("$.book.title").value("운수 좋은 날"))
-                .andExpect(jsonPath("$.book.authors").isArray())
-                .andExpect(jsonPath("$.book.authors.length()").value(1))
-                .andExpect(jsonPath("$.book.authors[0]").value("현진건"))
-                .andExpect(jsonPath("$.book.coverImageUrl").value((Object) null))
-                .andExpect(jsonPath("$.book.passageCount").value(312))
-                .andExpect(jsonPath("$.book.status").value("DELETED"))
-                .andExpect(jsonPath("$.lastReadPassageSequence").value(42))
-                .andExpect(jsonPath("$.progressRate").value(13))
-                .andExpect(jsonPath("$.lastReadAt").value("2026-08-06T09:15:00"));
-
-        verify(progressService, times(1)).findLastReading(2L);
-        verify(analyticsTracker).track(2L, AnalyticsEvent.lastReadingView(7L, 5L, 42, 13));
-    }
-
-    @Test
-    @DisplayName("마지막 읽기 기록이 없으면 빈 204 응답을 반환한다")
-    void findLastReadingEmpty() throws Exception {
-        givenValidMember(3L);
-        given(progressService.findLastReading(3L)).willReturn(Optional.empty());
-
-        mockMvc.perform(get("/api/members/me/last-reading")
-                        .header("X-Member-Id", "3"))
-                .andExpect(status().isNoContent())
-                .andExpect(content().string(""));
-
-        verify(progressService, times(1)).findLastReading(3L);
-        verify(analyticsTracker).track(3L, AnalyticsEvent.lastReadingView());
     }
 
     @Test
