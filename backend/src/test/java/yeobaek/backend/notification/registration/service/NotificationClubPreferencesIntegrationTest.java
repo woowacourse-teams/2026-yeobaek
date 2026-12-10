@@ -29,6 +29,7 @@ import yeobaek.backend.support.ForbiddenException;
 import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
 import yeobaek.backend.support.NotFoundException;
 
+// 재시도 REQUIRES_NEW 조회가 변경된 모임 설정과 참여 상태를 볼 수 있도록 픽스처를 커밋한다.
 class NotificationClubPreferencesIntegrationTest extends DatabaseCleaningIntegrationTest {
     private static final FirebaseInstallationId PHONE = new FirebaseInstallationId("c" + "a".repeat(21));
     private static final FirebaseInstallationId TABLET = new FirebaseInstallationId("d" + "a".repeat(21));

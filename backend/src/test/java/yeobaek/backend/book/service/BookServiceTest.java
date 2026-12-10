@@ -31,6 +31,7 @@ import yeobaek.backend.book.repository.ChapterRepository;
 import yeobaek.backend.book.repository.PassageRepository;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.NotFoundException;
+import yeobaek.backend.support.LogCapture;
 
 @ExtendWith(MockitoExtension.class)
 class BookServiceTest {
@@ -149,6 +150,36 @@ class BookServiceTest {
         assertThatThrownBy(() -> bookService.findBook(99L))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.BOOK_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("검색어가 없더라도 도서 조회 로그에 keyword 필드를 null로 기록한다")
+    void logNullKeyword() {
+        try (var logs = new LogCapture(BookService.class.getName())) {
+            bookService.findBooks(null);
+
+            var events = logs.events("book.findBooks");
+            assertThat(events).isNotEmpty();
+            assertThat(events).allSatisfy(event -> assertThat(logs.hasField(event, "keyword")).isTrue());
+            assertThat(events).allSatisfy(event -> assertThat(logs.field(event, "keyword")).isNull());
+            assertThat(events).extracting(event -> logs.field(event, "searchUsed"))
+                    .containsOnly(false);
+        }
+    }
+
+    @Test
+    @DisplayName("검색어로 도서를 조회하면 모든 로그에 keyword와 searchUsed를 기록한다")
+    void logSearchKeyword() {
+        try (var logs = new LogCapture(BookService.class.getName())) {
+            bookService.findBooks("여백");
+
+            var events = logs.events("book.findBooks");
+            assertThat(events).isNotEmpty();
+            assertThat(events).extracting(event -> logs.field(event, "keyword"))
+                    .containsOnly("여백");
+            assertThat(events).extracting(event -> logs.field(event, "searchUsed"))
+                    .containsOnly(true);
+        }
     }
 
     private Book book(Long id) {

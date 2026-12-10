@@ -90,6 +90,7 @@ class PublicRoomCommentServiceTest extends DatabaseCleaningIntegrationTest {
 
     @Test
     @DisplayName("같은 공개방 댓글의 동시 반복 신고는 신고 한 건만 저장한다")
+    // 재요청과 동시 신고로 신고 건수가 늘지 않는 API 계약을 보호한다 (docs/API.md#댓글-신고).
     void concurrentDuplicateReports() throws Exception {
         ReadingFixture fixture = createRoom("동시 신고 책", 1);
         Member writer = memberRepository.save(new Member(new Nickname("신고 대상")));

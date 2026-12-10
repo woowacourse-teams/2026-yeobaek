@@ -11,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
@@ -38,7 +37,6 @@ import yeobaek.backend.publicroom.domain.PublicRoom;
 import yeobaek.backend.publicroom.repository.PublicRoomRepository;
 import yeobaek.backend.support.IntegrationTest;
 
-@Transactional
 class CommentRepositoryTest extends IntegrationTest {
 
     @Autowired
@@ -179,6 +177,8 @@ class CommentRepositoryTest extends IntegrationTest {
                 passageId,
                 1,
                 1));
+        // 엔티티 적재 제거 후 목표 부하의 p95 500 ms를 충족한 조회다.
+        // 근거: backend/docs/비기능_요구사항.md, https://app.notion.com/p/3f7fb08ea3e680a0a95cd40590c962b9
         assertThat(entityManager.unwrap(Session.class).getStatistics().getEntityCount()).isZero();
     }
 

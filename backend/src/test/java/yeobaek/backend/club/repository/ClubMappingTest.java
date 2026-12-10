@@ -3,12 +3,12 @@ package yeobaek.backend.club.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.support.TransactionTemplate;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.repository.BookManagementRepository;
@@ -20,9 +20,12 @@ import yeobaek.backend.club.domain.vo.JoinCode;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberRepository;
-import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
+import yeobaek.backend.support.IntegrationTest;
 
-class ClubMappingTest extends DatabaseCleaningIntegrationTest {
+class ClubMappingTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private ClubRepository clubRepository;
@@ -37,9 +40,6 @@ class ClubMappingTest extends DatabaseCleaningIntegrationTest {
     private BookManagementRepository bookRepository;
 
     @Autowired
-    private TransactionTemplate transactionTemplate;
-
-    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private Book saveBook() {
@@ -51,12 +51,13 @@ class ClubMappingTest extends DatabaseCleaningIntegrationTest {
     void saveAndFind() {
         Club saved = clubRepository.save(new Club(new ClubName("교환독서 1기"), saveBook(), new JoinCode("A3F9KQ")));
 
-        transactionTemplate.executeWithoutResult(status -> {
-            Club found = clubRepository.findById(saved.getId()).orElseThrow();
+        entityManager.flush();
+        entityManager.clear();
 
-            assertThat(found.getJoinCode()).isEqualTo("A3F9KQ");
-            assertThat(found.getBook().getTitle()).isEqualTo(new BookTitle("운수 좋은 날"));
-        });
+        Club found = clubRepository.findById(saved.getId()).orElseThrow();
+
+        assertThat(found.getJoinCode()).isEqualTo("A3F9KQ");
+        assertThat(found.getBook().getTitle()).isEqualTo(new BookTitle("운수 좋은 날"));
     }
 
     @Test
@@ -88,8 +89,12 @@ class ClubMappingTest extends DatabaseCleaningIntegrationTest {
 
         ClubMember saved = clubMemberRepository.save(new ClubMember(member, club));
 
-        assertThat(saved.getLastReadPassage()).isNull();
-        assertThat(saved.getLastReadAt()).isNull();
+        entityManager.flush();
+        entityManager.clear();
+        ClubMember found = clubMemberRepository.findById(saved.getId()).orElseThrow();
+
+        assertThat(found.getLastReadPassage()).isNull();
+        assertThat(found.getLastReadAt()).isNull();
     }
 
     @Test
@@ -99,13 +104,14 @@ class ClubMappingTest extends DatabaseCleaningIntegrationTest {
         Club club = clubRepository.save(new Club(new ClubName("1기"), saveBook(), new JoinCode("CODE03")));
         ClubMember membership = clubMemberRepository.save(new ClubMember(member, club));
         membership.leave();
-        clubMemberRepository.saveAndFlush(membership);
+        clubMemberRepository.save(membership);
 
-        transactionTemplate.executeWithoutResult(status -> {
-            ClubMember found = clubMemberRepository.findById(membership.getId()).orElseThrow();
+        entityManager.flush();
+        entityManager.clear();
 
-            assertThat(found.getStatus()).isEqualTo(ClubMemberStatus.LEFT);
-        });
+        ClubMember found = clubMemberRepository.findById(membership.getId()).orElseThrow();
+
+        assertThat(found.getStatus()).isEqualTo(ClubMemberStatus.LEFT);
     }
 
     @Test

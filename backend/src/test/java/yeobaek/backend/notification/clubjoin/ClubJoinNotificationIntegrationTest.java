@@ -54,6 +54,7 @@ import yeobaek.backend.notification.registration.service.NotificationPreferences
 import yeobaek.backend.notification.registration.service.NotificationRegistrationService;
 import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
 
+// 가입 커밋 이후 실행되는 알림 리스너가 커밋된 회원·등록·설정 데이터를 조회한다.
 class ClubJoinNotificationIntegrationTest extends DatabaseCleaningIntegrationTest {
     private static final JoinCode JOIN_CODE = new JoinCode("JOIN02");
     private static final String PHONE = "c" + "a".repeat(21);

@@ -7,6 +7,10 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -155,6 +159,27 @@ class CommentServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
             assertThat(first).isEqualTo(new CommentLikeResponse(2, true));
             assertThat(repeated).isEqualTo(first);
             assertThat(commentLikeRepository.count()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("동일 회원이 동시에 좋아요를 추가해도 한 건만 저장하고 두 요청 모두 현재 상태를 반환한다")
+        void concurrentLikeRequests() throws Exception {
+            // 동시 추가로 좋아요 수가 중복 증가하지 않는 API 계약을 보호한다 (docs/API.md#댓글-좋아요).
+            var start = new CyclicBarrier(2);
+            Callable<CommentLikeResponse> addLike = () -> {
+                start.await(5, TimeUnit.SECONDS);
+                return commentService.addLike(other.getId(), comment.getId());
+            };
+
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                var first = executor.submit(addLike);
+                var second = executor.submit(addLike);
+
+                assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                        .containsOnly(new CommentLikeResponse(1, true));
+            }
+            assertThat(commentLikeRepository.count()).isOne();
+            assertThat(commentLikeRepository.existsByMemberIdAndCommentId(other.getId(), comment.getId())).isTrue();
         }
 
         @Test

@@ -92,6 +92,8 @@ import yeobaek.backend.publicroom.repository.PublicRoomRepository;
 import yeobaek.backend.support.LogCapture;
 
 @SpringJUnitConfig(CommentNotificationTransactionTest.TestConfig.class)
+// 댓글이 커밋된 뒤 발송하고 알림 실패가 댓글 저장 결과를 되돌리지 않는 경계를 보호한다.
+// 근거: https://github.com/woowacourse-teams/2026-yeobaek/blob/develop/backend/docs/알림_설정.md
 class CommentNotificationTransactionTest {
 
     @Autowired

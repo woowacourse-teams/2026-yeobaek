@@ -2,6 +2,7 @@ package yeobaek.backend.club.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,9 +26,12 @@ import yeobaek.backend.club.repository.ClubRepository;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberRepository;
-import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
+import yeobaek.backend.support.IntegrationTest;
 
-class ProgressPersistenceTest extends DatabaseCleaningIntegrationTest {
+class ProgressServiceIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private BookManagementRepository bookRepository;
@@ -60,6 +64,9 @@ class ProgressPersistenceTest extends DatabaseCleaningIntegrationTest {
 
         progressService.updateProgress(reader.getId(), club.getId(), second.getId());
         progressService.updateProgress(reader.getId(), club.getId(), first.getId());
+
+        entityManager.flush();
+        entityManager.clear();
 
         assertThat(jdbcTemplate.queryForList("""
                 select last_read_passage_id from club_member_last_reads where club_member_id = ?

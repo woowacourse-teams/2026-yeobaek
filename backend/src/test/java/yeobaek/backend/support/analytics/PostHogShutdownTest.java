@@ -14,7 +14,7 @@ import org.mockito.InOrder;
 class PostHogShutdownTest {
 
     @Test
-    @DisplayName("종료할 때 대기 중인 이벤트를 전송한 뒤 SDK를 닫는다")
+    @DisplayName("종료 시 대기 이벤트 전송을 SDK에 요청한 뒤 SDK를 닫는다")
     void flushBeforeClose() {
         PostHogInterface postHog = mock(PostHogInterface.class);
         try (PostHogShutdown ignored = new PostHogShutdown(postHog)) {

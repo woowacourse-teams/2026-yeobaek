@@ -32,9 +32,9 @@ import yeobaek.backend.member.domain.MemberBlock;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberBlockRepository;
 import yeobaek.backend.member.repository.MemberRepository;
-import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
+import yeobaek.backend.support.IntegrationTest;
 
-class PassageCommentCountIntegrationTest extends DatabaseCleaningIntegrationTest {
+class PassageServiceIntegrationTest extends IntegrationTest {
 
     @Autowired
     private PassageService passageService;

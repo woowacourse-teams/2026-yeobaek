@@ -2,6 +2,7 @@ package yeobaek.backend.survey.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,9 +23,12 @@ import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberRepository;
 import yeobaek.backend.publicroom.domain.PublicRoom;
 import yeobaek.backend.publicroom.repository.PublicRoomRepository;
-import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
+import yeobaek.backend.support.IntegrationTest;
 
-class SurveyHistoryPersistenceTest extends DatabaseCleaningIntegrationTest {
+class SurveyServiceIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private SurveyService surveyService;
@@ -68,6 +72,8 @@ class SurveyHistoryPersistenceTest extends DatabaseCleaningIntegrationTest {
         assertThat(surveyService.getSurveyRequirement(reader.getId()).surveyRequired()).isTrue();
 
         commentService.delete(writer.getId(), comment.commentId());
+        entityManager.flush();
+        entityManager.clear();
 
         assertThat(surveyService.getSurveyRequirement(reader.getId()).surveyRequired()).isFalse();
         assertThat(surveyService.getSurveyRequirement(writer.getId()).surveyRequired()).isFalse();

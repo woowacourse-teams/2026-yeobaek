@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDateTime;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -47,9 +49,17 @@ import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.ForbiddenException;
 import yeobaek.backend.support.NotFoundException;
+import yeobaek.backend.support.LogCapture;
 
 @ExtendWith(MockitoExtension.class)
 class ClubServiceTest {
+
+    private static final long READER_ID = 1L;
+    private static final long CLUB_ID = 10L;
+    private static final long BOOK_ID = 20L;
+    private static final String CLUB_JOIN_CODE = "CODE01";
+    private static final String TAKEN_JOIN_CODE = "TAKEN1";
+    private static final String AVAILABLE_JOIN_CODE = "FRESH1";
 
     @Mock
     private ClubRepository clubRepository;
@@ -80,25 +90,25 @@ class ClubServiceTest {
     @BeforeEach
     void setUp() {
         book = new Book(new BookTitle("함께 읽는 책"), null, null, 4, null, null, null, null, null);
-        ReflectionTestUtils.setField(book, "id", 20L);
-        club = new Club(new ClubName("독서 모임"), book, new JoinCode("CODE01"));
-        ReflectionTestUtils.setField(club, "id", 10L);
-        reader = member(1L, "독자");
+        ReflectionTestUtils.setField(book, "id", BOOK_ID);
+        club = new Club(new ClubName("독서 모임"), book, new JoinCode(CLUB_JOIN_CODE));
+        ReflectionTestUtils.setField(club, "id", CLUB_ID);
+        reader = member(READER_ID, "독자");
         membership = new ClubMember(reader, club);
     }
 
     @Test
     @DisplayName("모임 생성자는 발급된 코드의 모임에 자동 참여한다")
     void creatorJoinsNewClub() {
-        given(bookRepository.getById(20L)).willReturn(book);
+        given(bookRepository.getById(BOOK_ID)).willReturn(book);
         given(clubRepository.save(any(Club.class))).willAnswer(invocation -> {
             Club created = invocation.getArgument(0);
             ReflectionTestUtils.setField(created, "id", 11L);
             return created;
         });
-        given(memberRepository.getReferenceById(1L)).willReturn(reader);
+        given(memberRepository.getReferenceById(READER_ID)).willReturn(reader);
 
-        var response = clubService.create(1L, new ClubName("새 모임"), 20L);
+        var response = clubService.create(READER_ID, new ClubName("새 모임"), BOOK_ID);
 
         ArgumentCaptor<ClubMember> saved = ArgumentCaptor.forClass(ClubMember.class);
         verify(clubMemberRepository).save(saved.capture());
@@ -111,16 +121,16 @@ class ClubServiceTest {
     @Test
     @DisplayName("유효한 코드로 최초 참여하면 참여 상태를 저장한다")
     void joinByCode() {
-        given(clubRepository.findByJoinCode("CODE01")).willReturn(Optional.of(club));
-        given(memberRepository.getReferenceById(1L)).willReturn(reader);
+        given(clubRepository.findByJoinCode(CLUB_JOIN_CODE)).willReturn(Optional.of(club));
+        given(memberRepository.getReferenceById(READER_ID)).willReturn(reader);
 
-        var response = clubService.join(1L, new JoinCode("CODE01"));
+        var response = clubService.join(READER_ID, new JoinCode(CLUB_JOIN_CODE));
 
         ArgumentCaptor<ClubMember> saved = ArgumentCaptor.forClass(ClubMember.class);
         verify(clubMemberRepository).save(saved.capture());
         assertThat(saved.getValue().getMember()).isSameAs(reader);
         assertThat(saved.getValue().getClub()).isSameAs(club);
-        assertThat(response.clubId()).isEqualTo(10L);
+        assertThat(response.clubId()).isEqualTo(CLUB_ID);
     }
 
     @Test
@@ -128,9 +138,9 @@ class ClubServiceTest {
     void repeatedJoin() {
         givenMembership();
 
-        var response = clubService.join(1L, new JoinCode("CODE01"));
+        var response = clubService.join(READER_ID, new JoinCode(CLUB_JOIN_CODE));
 
-        assertThat(response.clubId()).isEqualTo(10L);
+        assertThat(response.clubId()).isEqualTo(CLUB_ID);
         assertThat(membership.isJoined()).isTrue();
         verifyNoInteractions(eventPublisher);
     }
@@ -145,23 +155,23 @@ class ClubServiceTest {
         membership.leave();
         givenMembership();
 
-        clubService.join(1L, new JoinCode("CODE01"));
+        clubService.join(READER_ID, new JoinCode(CLUB_JOIN_CODE));
 
         assertThat(membership.isJoined()).isTrue();
         assertThat(membership.getLastReadPassage()).isSameAs(passage);
         assertThat(membership.getLastReadAt()).isEqualTo(readAt);
         ArgumentCaptor<ClubMemberJoinedEvent> event = ArgumentCaptor.forClass(ClubMemberJoinedEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
-        assertThat(event.getValue().memberId()).isEqualTo(1L);
+        assertThat(event.getValue().memberId()).isEqualTo(READER_ID);
     }
 
     @Test
     @DisplayName("삭제된 도서의 모임에는 참여할 수 없다")
     void rejectJoiningClubOfDeletedBook() {
         book.delete();
-        given(clubRepository.findByJoinCode("CODE01")).willReturn(Optional.of(club));
+        given(clubRepository.findByJoinCode(CLUB_JOIN_CODE)).willReturn(Optional.of(club));
 
-        assertThatThrownBy(() -> clubService.join(1L, new JoinCode("CODE01")))
+        assertThatThrownBy(() -> clubService.join(READER_ID, new JoinCode(CLUB_JOIN_CODE)))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.BOOK_NOT_AVAILABLE));
         verifyNoInteractions(eventPublisher);
@@ -170,7 +180,7 @@ class ClubServiceTest {
     @Test
     @DisplayName("없는 참여 코드는 참여 코드 오류로 구분한다")
     void missingJoinCode() {
-        assertThatThrownBy(() -> clubService.join(1L, new JoinCode("CODE01")))
+        assertThatThrownBy(() -> clubService.join(READER_ID, new JoinCode(CLUB_JOIN_CODE)))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.JOIN_CODE_NOT_FOUND));
     }
@@ -178,11 +188,11 @@ class ClubServiceTest {
     @Test
     @DisplayName("탈퇴를 반복해도 탈퇴 상태를 유지한다")
     void repeatedLeave() {
-        given(clubRepository.findById(10L)).willReturn(Optional.of(club));
-        given(clubMemberRepository.findByMemberIdAndClubId(1L, 10L)).willReturn(Optional.of(membership));
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findByMemberIdAndClubId(READER_ID, CLUB_ID)).willReturn(Optional.of(membership));
 
-        clubService.leave(1L, 10L);
-        clubService.leave(1L, 10L);
+        clubService.leave(READER_ID, CLUB_ID);
+        clubService.leave(READER_ID, CLUB_ID);
 
         assertThat(membership.isJoined()).isFalse();
     }
@@ -190,9 +200,9 @@ class ClubServiceTest {
     @Test
     @DisplayName("가입 이력이 없으면 탈퇴할 수 없다")
     void rejectLeaveWithoutMembership() {
-        given(clubRepository.findById(10L)).willReturn(Optional.of(club));
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
 
-        assertThatThrownBy(() -> clubService.leave(1L, 10L))
+        assertThatThrownBy(() -> clubService.leave(READER_ID, CLUB_ID))
                 .isInstanceOfSatisfying(ForbiddenException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
     }
@@ -200,10 +210,10 @@ class ClubServiceTest {
     @Test
     @DisplayName("없는 모임을 조회하거나 탈퇴하면 모임 오류로 구분한다")
     void missingClub() {
-        assertThatThrownBy(() -> clubService.findDetail(1L, 10L))
+        assertThatThrownBy(() -> clubService.findDetail(READER_ID, CLUB_ID))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.CLUB_NOT_FOUND));
-        assertThatThrownBy(() -> clubService.leave(1L, 10L))
+        assertThatThrownBy(() -> clubService.leave(READER_ID, CLUB_ID))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.CLUB_NOT_FOUND));
     }
@@ -213,14 +223,14 @@ class ClubServiceTest {
     void detailMemberVisibility() {
         ClubMember blocked = new ClubMember(member(2L, "다른 독자"), club);
         book.delete();
-        given(clubRepository.findById(10L)).willReturn(Optional.of(club));
-        given(clubMemberRepository.findAllJoinedWithMemberByClubId(10L)).willReturn(List.of(membership, blocked));
-        given(memberBlockRepository.findBlockedMemberIds(1L, List.of(1L, 2L))).willReturn(List.of(2L));
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findAllJoinedWithMemberByClubId(CLUB_ID)).willReturn(List.of(membership, blocked));
+        given(memberBlockRepository.findBlockedMemberIds(READER_ID, List.of(READER_ID, 2L))).willReturn(List.of(2L));
 
-        var response = clubService.findDetail(1L, 10L);
+        var response = clubService.findDetail(READER_ID, CLUB_ID);
 
         assertThat(response.members()).extracting(member -> tuple(member.memberId(), member.mine(), member.blocked()))
-                .containsExactly(tuple(1L, true, false), tuple(2L, false, true));
+                .containsExactly(tuple(READER_ID, true, false), tuple(2L, false, true));
         assertThat(response.myProgress()).isNull();
         assertThat(response.book().status()).isEqualTo(BookStatus.DELETED);
     }
@@ -228,9 +238,9 @@ class ClubServiceTest {
     @Test
     @DisplayName("참여 중인 회원 목록에 없으면 모임 상세를 볼 수 없다")
     void rejectDetailWithoutMembership() {
-        given(clubRepository.findById(10L)).willReturn(Optional.of(club));
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
 
-        assertThatThrownBy(() -> clubService.findDetail(1L, 10L))
+        assertThatThrownBy(() -> clubService.findDetail(READER_ID, CLUB_ID))
                 .isInstanceOfSatisfying(ForbiddenException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
     }
@@ -242,12 +252,12 @@ class ClubServiceTest {
                 List.of(new SentenceContent("읽은 본문")));
         membership.updateProgress(passage, LocalDateTime.of(2026, 1, 1, 12, 0));
         book.delete();
-        given(clubMemberRepository.findAllJoinedWithClubAndBookByMemberId(1L)).willReturn(List.of(membership));
-        given(clubMemberRepository.countJoinedMembersByClubIds(List.of(10L))).willReturn(List.of(memberCount));
-        given(memberCount.getClubId()).willReturn(10L);
+        given(clubMemberRepository.findAllJoinedWithClubAndBookByMemberId(READER_ID)).willReturn(List.of(membership));
+        given(clubMemberRepository.countJoinedMembersByClubIds(List.of(CLUB_ID))).willReturn(List.of(memberCount));
+        given(memberCount.getClubId()).willReturn(CLUB_ID);
         given(memberCount.getMemberCount()).willReturn(3L);
 
-        var response = clubService.findMyClubs(1L);
+        var response = clubService.findMyClubs(READER_ID);
 
         assertThat(response.clubs()).singleElement().satisfies(result -> {
             assertThat(result.memberCount()).isEqualTo(3L);
@@ -258,13 +268,50 @@ class ClubServiceTest {
     }
 
     private void givenMembership() {
-        given(clubRepository.findByJoinCode("CODE01")).willReturn(Optional.of(club));
-        given(clubMemberRepository.findByMemberIdAndClubId(1L, 10L)).willReturn(Optional.of(membership));
+        given(clubRepository.findByJoinCode(CLUB_JOIN_CODE)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findByMemberIdAndClubId(READER_ID, CLUB_ID)).willReturn(Optional.of(membership));
     }
 
     private Member member(Long id, String nickname) {
         Member member = new Member(new Nickname(nickname));
         ReflectionTestUtils.setField(member, "id", id);
         return member;
+    }
+
+    @Test
+    @DisplayName("발급된 코드가 이미 존재하면 재생성해 유일한 코드를 발급한다")
+    void regenerateOnCollision() {
+        given(bookRepository.getById(BOOK_ID)).willReturn(book);
+        given(clubRepository.existsByJoinCode(TAKEN_JOIN_CODE)).willReturn(true);
+        given(clubRepository.existsByJoinCode(AVAILABLE_JOIN_CODE)).willReturn(false);
+        given(clubRepository.save(any(Club.class))).willAnswer(invocation -> invocation.getArgument(0));
+        given(memberRepository.getReferenceById(READER_ID)).willReturn(reader);
+
+        try (var logs = new LogCapture(ClubService.class.getName());
+                MockedStatic<JoinCode> mockedJoinCode = mockStatic(JoinCode.class)) {
+            mockedJoinCode.when(JoinCode::generate)
+                    .thenReturn(new JoinCode(TAKEN_JOIN_CODE), new JoinCode(TAKEN_JOIN_CODE),
+                            new JoinCode(AVAILABLE_JOIN_CODE));
+            var response = clubService.create(READER_ID, new ClubName("새 모임"), BOOK_ID);
+
+            var recovered = logs.event("club.generateUniqueJoinCode", "recovered");
+            assertThat(logs.field(recovered, "retryCount")).isEqualTo(2);
+            assertThat(logs.structuredText()).doesNotContain(TAKEN_JOIN_CODE, AVAILABLE_JOIN_CODE);
+            assertThat(response.joinCode()).isEqualTo(AVAILABLE_JOIN_CODE);
+        }
+    }
+
+    @Test
+    @DisplayName("5회 연속 충돌하면 서버 에러로 처리한다")
+    void failAfterFiveCollisions() {
+        given(bookRepository.getById(BOOK_ID)).willReturn(book);
+        given(clubRepository.existsByJoinCode(TAKEN_JOIN_CODE)).willReturn(true);
+
+        try (MockedStatic<JoinCode> mockedJoinCode = mockStatic(JoinCode.class)) {
+            mockedJoinCode.when(JoinCode::generate).thenReturn(new JoinCode(TAKEN_JOIN_CODE));
+
+            assertThatThrownBy(() -> clubService.create(READER_ID, new ClubName("새 모임"), BOOK_ID))
+                    .isInstanceOf(IllegalStateException.class);
+        }
     }
 }

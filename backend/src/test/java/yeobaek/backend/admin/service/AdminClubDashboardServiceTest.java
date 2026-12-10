@@ -3,6 +3,7 @@ package yeobaek.backend.admin.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,9 +35,12 @@ import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberBlockRepository;
 import yeobaek.backend.member.repository.MemberRepository;
 import yeobaek.backend.member.service.MemberService;
-import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
+import yeobaek.backend.support.IntegrationTest;
 
-class AdminClubDashboardServiceTest extends DatabaseCleaningIntegrationTest {
+class AdminClubDashboardServiceTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private AdminClubDashboardService adminClubDashboardService;
@@ -94,8 +98,13 @@ class AdminClubDashboardServiceTest extends DatabaseCleaningIntegrationTest {
                 new Comment(leftMembership, passage.getSentences().getFirst(), new CommentContent("탈퇴자 댓글")),
                 new Comment(deletedMembership, passage.getSentences().getFirst(), new CommentContent("삭제될 댓글")),
                 new Comment(secondMembership, passage.getSentences().getFirst(), new CommentContent("다른 모임 댓글"))));
+        entityManager.flush();
+        entityManager.clear();
         memberService.delete(deleted.getId());
         bookRepository.delete(book.getId());
+
+        entityManager.flush();
+        entityManager.clear();
 
         AdminDashboardClubsResponse response = adminClubDashboardService.findClubsWithMemberAndCommentCounts();
 

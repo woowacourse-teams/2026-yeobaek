@@ -2,7 +2,10 @@ package yeobaek.backend.support;
 
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 public abstract class DatabaseCleaningIntegrationTest extends IntegrationTest {
 
     @Autowired

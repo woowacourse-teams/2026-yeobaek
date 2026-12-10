@@ -67,6 +67,7 @@ class PublicRoomServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
 
     @Test
     @DisplayName("동시 최초 방문과 진도 저장은 활동 한 건에 두 상태를 모두 보존한다")
+    // 동시 최초 방문에서 방문 수가 중복 증가하지 않는 API 계약을 보호한다 (docs/API.md#공개방-방문-기록).
     void concurrentFirstWrites() throws Exception {
         ReadingFixture fixture = createRoom("동시성 책", 1);
         Member member = memberRepository.save(new Member(new Nickname("동시 독자")));

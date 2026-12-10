@@ -30,9 +30,9 @@ import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberRepository;
-import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
+import yeobaek.backend.support.IntegrationTest;
 
-class CommentLikeRepositoryTest extends DatabaseCleaningIntegrationTest {
+class CommentLikeRepositoryTest extends IntegrationTest {
 
     @Autowired
     private CommentLikeRepository commentLikeRepository;
@@ -82,10 +82,10 @@ class CommentLikeRepositoryTest extends DatabaseCleaningIntegrationTest {
     @DisplayName("같은 회원과 댓글의 좋아요는 DB에서 중복 저장을 거부한다")
     void rejectDuplicateLike() {
         commentLikeRepository.saveAndFlush(new CommentLike(reader, comment));
+        assertThat(commentLikeRepository.count()).isEqualTo(1);
 
         assertThatThrownBy(() -> commentLikeRepository.saveAndFlush(new CommentLike(reader, comment)))
                 .isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(commentLikeRepository.count()).isEqualTo(1);
     }
 
     @Test

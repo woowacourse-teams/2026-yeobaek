@@ -39,6 +39,12 @@ import yeobaek.backend.support.NotFoundException;
 @ExtendWith(MockitoExtension.class)
 class ProgressServiceTest {
 
+    private static final long MEMBER_ID = 1L;
+    private static final long CLUB_ID = 10L;
+    private static final long CLUB_BOOK_ID = 20L;
+    private static final long OTHER_BOOK_ID = 21L;
+    private static final long REQUESTED_PASSAGE_ID = 30L;
+
     @Mock
     private ClubRepository clubRepository;
     @Mock
@@ -56,9 +62,9 @@ class ProgressServiceTest {
     @BeforeEach
     void setUp() {
         book = new Book(new BookTitle("운수 좋은 날"), null, null, 4, null, null, null, null, null);
-        ReflectionTestUtils.setField(book, "id", 20L);
+        ReflectionTestUtils.setField(book, "id", CLUB_BOOK_ID);
         club = new Club(new ClubName("독서 모임"), book, new JoinCode("CODE01"));
-        ReflectionTestUtils.setField(club, "id", 10L);
+        ReflectionTestUtils.setField(club, "id", CLUB_ID);
         membership = new ClubMember(new Member(new Nickname("독자")), club);
         second = new Passage(new Chapter(book, new ChapterTitle("1장"), 1), 2,
                 List.of(new SentenceContent("두 번째 본문")));
@@ -69,10 +75,10 @@ class ProgressServiceTest {
     void rereadingEarlierPassage() {
         Passage fourth = new Passage(second.getChapter(), 4, List.of(new SentenceContent("마지막 본문")));
         membership.updateProgress(fourth, LocalDateTime.of(2026, 1, 1, 12, 0));
-        givenTargets(second);
+        stubProgressUpdateLookups(second);
         LocalDateTime before = LocalDateTime.now();
 
-        var response = progressService.updateProgress(1L, 10L, 30L);
+        var response = progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID);
 
         assertThat(response.lastReadPassageSequence()).isEqualTo(2);
         assertThat(response.progressRate()).isEqualTo(50);
@@ -83,9 +89,9 @@ class ProgressServiceTest {
     @Test
     @DisplayName("현재 모임 참여자가 아니면 진도를 변경할 수 없다")
     void rejectNonParticipant() {
-        given(clubRepository.findById(10L)).willReturn(Optional.of(club));
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
 
-        assertThatThrownBy(() -> progressService.updateProgress(1L, 10L, 30L))
+        assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(ForbiddenException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
         assertThat(membership.getLastReadPassage()).isNull();
@@ -95,12 +101,12 @@ class ProgressServiceTest {
     @DisplayName("다른 도서의 본문은 현재 모임 진도에 저장하지 않는다")
     void rejectOtherBook() {
         Book other = new Book(new BookTitle("다른 책"), null, null, 1, null, null, null, null, null);
-        ReflectionTestUtils.setField(other, "id", 21L);
+        ReflectionTestUtils.setField(other, "id", OTHER_BOOK_ID);
         Passage otherPassage = new Passage(new Chapter(other, new ChapterTitle("첫 장"), 1), 1,
                 List.of(new SentenceContent("다른 본문")));
-        givenTargets(otherPassage);
+        stubProgressUpdateLookups(otherPassage);
 
-        assertThatThrownBy(() -> progressService.updateProgress(1L, 10L, 30L))
+        assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOf(InvalidRequestException.class);
         assertThat(membership.getLastReadPassage()).isNull();
     }
@@ -109,9 +115,9 @@ class ProgressServiceTest {
     @DisplayName("삭제된 책의 진도는 갱신할 수 없다")
     void rejectDeletedBook() {
         book.delete();
-        givenTargets(second);
+        stubProgressUpdateLookups(second);
 
-        assertThatThrownBy(() -> progressService.updateProgress(1L, 10L, 30L))
+        assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.BOOK_NOT_AVAILABLE));
         assertThat(membership.getLastReadPassage()).isNull();
@@ -120,7 +126,7 @@ class ProgressServiceTest {
     @Test
     @DisplayName("존재하지 않는 모임은 모임 오류로 구분한다")
     void missingClub() {
-        assertThatThrownBy(() -> progressService.updateProgress(1L, 10L, 30L))
+        assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.CLUB_NOT_FOUND));
     }
@@ -128,17 +134,17 @@ class ProgressServiceTest {
     @Test
     @DisplayName("존재하지 않는 본문은 본문 오류로 구분한다")
     void missingPassage() {
-        given(clubRepository.findById(10L)).willReturn(Optional.of(club));
-        given(clubMemberRepository.findJoinedByMemberIdAndClubId(1L, 10L)).willReturn(Optional.of(membership));
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findJoinedByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(Optional.of(membership));
 
-        assertThatThrownBy(() -> progressService.updateProgress(1L, 10L, 30L))
+        assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PASSAGE_NOT_FOUND));
     }
 
-    private void givenTargets(Passage passage) {
-        given(clubRepository.findById(10L)).willReturn(Optional.of(club));
-        given(clubMemberRepository.findJoinedByMemberIdAndClubId(1L, 10L)).willReturn(Optional.of(membership));
-        given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
+    private void stubProgressUpdateLookups(Passage passage) {
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findJoinedByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(Optional.of(membership));
+        given(passageRepository.findById(REQUESTED_PASSAGE_ID)).willReturn(Optional.of(passage));
     }
 }
