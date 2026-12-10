@@ -134,6 +134,8 @@ class CommentRepositoryTest extends IntegrationTest {
                 });
     }
 
+    // 엔티티 적재 제거 후 목표 부하의 p95 500 ms를 충족한 조회다.
+    // 근거: backend/docs/비기능_요구사항.md, https://app.notion.com/p/3f7fb08ea3e680a0a95cd40590c962b9
     @Test
     @DisplayName("모임 댓글 문장 집계에 필요한 스칼라 값만 조회하고 보이지 않는 댓글은 제외한다")
     void findAllVisibleSentenceRowsByMemberIdAndClubId() {
@@ -177,8 +179,6 @@ class CommentRepositoryTest extends IntegrationTest {
                 passageId,
                 1,
                 1));
-        // 엔티티 적재 제거 후 목표 부하의 p95 500 ms를 충족한 조회다.
-        // 근거: backend/docs/비기능_요구사항.md, https://app.notion.com/p/3f7fb08ea3e680a0a95cd40590c962b9
         assertThat(entityManager.unwrap(Session.class).getStatistics().getEntityCount()).isZero();
     }
 
