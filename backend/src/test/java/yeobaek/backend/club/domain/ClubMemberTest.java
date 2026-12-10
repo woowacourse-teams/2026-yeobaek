@@ -97,31 +97,7 @@ class ClubMemberTest {
     }
 
     @Test
-    @DisplayName("탈퇴한 회원은 모임 도서의 문단을 읽을 수 없다")
-    void ensureCanReadRejectsLeftMember() {
-        Book book = book(1L);
-        ClubMember clubMember = clubMember(book);
-        clubMember.leave();
-
-        assertThatThrownBy(() -> clubMember.ensureCanRead(passage(book, 11L)))
-                .isInstanceOf(ForbiddenException.class)
-                .extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-    }
-
-    @Test
-    @DisplayName("재가입한 회원은 다시 모임 도서의 문단을 읽을 수 있다")
-    void ensureCanReadAllowsRejoinedMember() {
-        Book book = book(1L);
-        ClubMember clubMember = clubMember(book);
-        clubMember.leave();
-        clubMember.rejoin();
-
-        assertThatCode(() -> clubMember.ensureCanRead(passage(book, 11L)))
-                .doesNotThrowAnyException();
-    }
-
-    @Test
-    @DisplayName("다른 도서에 속한 문단은 읽을 수 없다")
+    @DisplayName("참여 중이어도 모임에서 읽을 수 없는 문단이면 거절한다")
     void ensureCanReadRejectsOtherBookPassage() {
         Book clubBook = book(1L);
         Book otherBook = book(2L);
@@ -133,30 +109,27 @@ class ClubMemberTest {
     }
 
     @Test
-    @DisplayName("삭제된 도서에 속한 문단은 읽을 수 없다")
-    void ensureCanReadRejectsDeletedBookPassage() {
+    @DisplayName("모임에서 읽을 수 있는 문단이어도 탈퇴한 회원이면 거절한다")
+    void ensureCanReadRejectsLeftMember() {
         Book book = book(1L);
         ClubMember clubMember = clubMember(book);
         Passage passage = passage(book, 11L);
-        book.delete();
+        clubMember.leave();
 
         assertThatThrownBy(() -> clubMember.ensureCanRead(passage))
-                .isInstanceOf(BadRequestException.class)
-                .extracting("code").isEqualTo(ErrorCode.BOOK_NOT_AVAILABLE);
+                .isInstanceOfSatisfying(ForbiddenException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
     }
 
     @Test
-    @DisplayName("탈퇴 상태를 문단 소속과 도서 가용성보다 먼저 검증한다")
-    void ensureCanReadChecksJoinedStatusFirst() {
-        Book clubBook = book(1L);
-        Book otherBook = book(2L);
-        ClubMember clubMember = clubMember(clubBook);
+    @DisplayName("탈퇴한 회원은 참여 상태 검증에서 거절된다")
+    void ensureJoinedRejectsLeftMember() {
+        ClubMember clubMember = clubMember(book(1L));
         clubMember.leave();
-        clubBook.delete();
 
-        assertThatThrownBy(() -> clubMember.ensureCanRead(passage(otherBook, 11L)))
-                .isInstanceOf(ForbiddenException.class)
-                .extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
+        assertThatThrownBy(clubMember::ensureJoined)
+                .isInstanceOfSatisfying(ForbiddenException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
     }
 
     private ClubMember clubMember(Book book) {

@@ -12,6 +12,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.util.HashMap;
+import java.util.Map;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -21,6 +23,8 @@ import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.PassageCount;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 
 @Entity
 @Table(name = "clubs", uniqueConstraints = {
@@ -79,7 +83,28 @@ public class Club {
         return getBook().getPassageCount();
     }
 
+    public void ensureReadablePassage(Passage passage) {
+        if (!isReading(passage)) {
+            throw new BadRequestException(
+                    ErrorCode.INVALID_REQUEST,
+                    "해당 모임의 도서에 속한 문단이 아닙니다.",
+                    readingLogContext(passage));
+        }
+        ensureBookAvailable();
+    }
+
     public void ensureBookAvailable() {
         getBook().ensureAvailable();
+    }
+
+    private Map<String, String> readingLogContext(Passage passage) {
+        Map<String, String> context = new HashMap<>();
+        if (getId() != null) {
+            context.put("clubId", getId().toString());
+        }
+        if (passage.getId() != null) {
+            context.put("passageId", passage.getId().toString());
+        }
+        return context;
     }
 }

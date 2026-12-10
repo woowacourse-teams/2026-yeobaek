@@ -21,7 +21,6 @@ import yeobaek.backend.club.repository.ClubRepository;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.ForbiddenException;
 import yeobaek.backend.support.NotFoundException;
-import yeobaek.backend.support.InvalidRequestException;
 
 @Service
 @RequiredArgsConstructor
@@ -37,30 +36,11 @@ public class ProgressService {
         log.atInfo().addKeyValue(OPERATION, "progress.updateProgress")
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("passageId", passageId).log("진도를 갱신합니다.");
-        Club club = clubRepository.findById(clubId)
-                .orElseThrow(() -> new NotFoundException(
-                        ErrorCode.CLUB_NOT_FOUND,
-                        "진도를 갱신할 모임이 존재하지 않습니다: clubId=" + clubId,
-                        Map.of(CLUB_ID, clubId.toString())));
-        ClubMember clubMember = clubMemberRepository
-                .findJoinedByMemberIdAndClubId(memberId, clubId)
-                .orElseThrow(() -> new ForbiddenException(
-                        ErrorCode.NOT_CLUB_MEMBER,
-                        "모임에 참여 중인 회원만 진도를 갱신할 수 있습니다: clubId=" + clubId,
-                        Map.of(CLUB_ID, clubId.toString())));
-        Passage passage = passageRepository.findById(passageId)
-                .orElseThrow(() -> new NotFoundException(
-                        ErrorCode.PASSAGE_NOT_FOUND,
-                        "진도를 갱신할 본문이 존재하지 않습니다: passageId=" + passageId,
-                        Map.of(CLUB_ID, clubId.toString(),
-                                "passageId", passageId.toString())));
-        if (!club.isReading(passage)) {
-            throw new InvalidRequestException(
-                    "모임의 도서에 속하지 않는 본문입니다.",
-                    Map.of(CLUB_ID, clubId.toString(),
-                            "passageId", passageId.toString()));
-        }
-        club.ensureBookAvailable();
+        Club club = findClub(clubId);
+        ClubMember clubMember = findClubMember(memberId, clubId);
+        clubMember.ensureJoined();
+        Passage passage = findPassage(clubId, passageId);
+        club.ensureReadablePassage(passage);
         clubMember.updateProgress(passage, LocalDateTime.now());
         var response = new ProgressResponse(
                 passage.getSequence().value(), clubMember.progressRate(), clubMember.getLastReadAt());
@@ -68,5 +48,30 @@ public class ProgressService {
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("progressRate", response.progressRate()).log("진도를 갱신했습니다.");
         return response;
+    }
+
+    private Club findClub(Long clubId) {
+        return clubRepository.findById(clubId)
+                .orElseThrow(() -> new NotFoundException(
+                        ErrorCode.CLUB_NOT_FOUND,
+                        "진도를 갱신할 모임이 존재하지 않습니다: clubId=" + clubId,
+                        Map.of(CLUB_ID, clubId.toString())));
+    }
+
+    private ClubMember findClubMember(Long memberId, Long clubId) {
+        return clubMemberRepository.findByMemberIdAndClubId(memberId, clubId)
+                .orElseThrow(() -> new ForbiddenException(
+                        ErrorCode.NOT_CLUB_MEMBER,
+                        "모임에 참여 중인 회원만 진도를 갱신할 수 있습니다: clubId=" + clubId,
+                        Map.of(CLUB_ID, clubId.toString())));
+    }
+
+    private Passage findPassage(Long clubId, Long passageId) {
+        return passageRepository.findById(passageId)
+                .orElseThrow(() -> new NotFoundException(
+                        ErrorCode.PASSAGE_NOT_FOUND,
+                        "진도를 갱신할 본문이 존재하지 않습니다: passageId=" + passageId,
+                        Map.of(CLUB_ID, clubId.toString(),
+                                "passageId", passageId.toString())));
     }
 }

@@ -23,7 +23,6 @@ import lombok.NoArgsConstructor;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.ProgressRate;
 import yeobaek.backend.member.domain.Member;
-import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.ForbiddenException;
 
@@ -100,32 +99,27 @@ public class ClubMember {
         return lastRead == null ? null : lastRead.getLastReadAt();
     }
 
-    public void ensureCanRead(Passage passage) {
+    public void ensureJoined() {
         if (!isJoined()) {
             throw new ForbiddenException(
                     ErrorCode.NOT_CLUB_MEMBER,
                     "모임에 참여 중인 회원이 아닙니다.",
-                    readingLogContext(passage));
+                    membershipLogContext());
         }
-        if (!club.isReading(passage)) {
-            throw new BadRequestException(
-                    ErrorCode.INVALID_REQUEST,
-                    "해당 모임의 도서에 속한 문단이 아닙니다.",
-                    readingLogContext(passage));
-        }
-        club.ensureBookAvailable();
     }
 
-    private Map<String, String> readingLogContext(Passage passage) {
+    public void ensureCanRead(Passage passage) {
+        ensureJoined();
+        club.ensureReadablePassage(passage);
+    }
+
+    private Map<String, String> membershipLogContext() {
         Map<String, String> context = new HashMap<>();
         if (member.getId() != null) {
             context.put("memberId", member.getId().toString());
         }
         if (club.getId() != null) {
             context.put("clubId", club.getId().toString());
-        }
-        if (passage.getId() != null) {
-            context.put("passageId", passage.getId().toString());
         }
         return context;
     }

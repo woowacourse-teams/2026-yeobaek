@@ -20,6 +20,8 @@ import yeobaek.backend.book.domain.vo.PassageCount;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 
 class ClubTest {
 
@@ -86,5 +88,50 @@ class ClubTest {
         Club club = new Club(new ClubName("1기"), book, new JoinCode("CODE01"));
 
         assertThat(club.totalPassageCount()).isEqualTo(new PassageCount(7));
+    }
+
+    @Test
+    @DisplayName("모임의 이용 가능한 도서에 속한 문단은 읽을 수 있다")
+    void allowsReadablePassage() {
+        Book book = book(1L);
+        Club club = new Club(new ClubName("1기"), book, new JoinCode("CODE01"));
+        Passage passage = passage(book);
+
+        assertThatCode(() -> club.ensureReadablePassage(passage)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("다른 도서에 속한 문단은 읽을 수 없다")
+    void rejectsOtherBookPassage() {
+        Club club = new Club(new ClubName("1기"), book(1L), new JoinCode("CODE01"));
+        Passage passage = passage(book(2L));
+
+        assertThatThrownBy(() -> club.ensureReadablePassage(passage))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
+    }
+
+    @Test
+    @DisplayName("삭제된 모임 도서의 문단은 읽을 수 없다")
+    void rejectsDeletedBookPassage() {
+        Book book = book(1L);
+        Club club = new Club(new ClubName("1기"), book, new JoinCode("CODE01"));
+        Passage passage = passage(book);
+        book.delete();
+
+        assertThatThrownBy(() -> club.ensureReadablePassage(passage))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.BOOK_NOT_AVAILABLE));
+    }
+
+    private Book book(Long id) {
+        Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);
+        ReflectionTestUtils.setField(book, "id", id);
+        return book;
+    }
+
+    private Passage passage(Book book) {
+        Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
+        return new Passage(chapter, 1, Collections.singletonList(new SentenceContent("본문")));
     }
 }

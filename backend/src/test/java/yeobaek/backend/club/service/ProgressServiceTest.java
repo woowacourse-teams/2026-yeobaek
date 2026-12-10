@@ -33,7 +33,6 @@ import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.ForbiddenException;
-import yeobaek.backend.support.InvalidRequestException;
 import yeobaek.backend.support.NotFoundException;
 
 @ExtendWith(MockitoExtension.class)
@@ -107,7 +106,8 @@ class ProgressServiceTest {
         stubProgressUpdateLookups(otherPassage);
 
         assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
-                .isInstanceOf(InvalidRequestException.class);
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
         assertThat(membership.getLastReadPassage()).isNull();
     }
 
@@ -135,7 +135,7 @@ class ProgressServiceTest {
     @DisplayName("존재하지 않는 본문은 본문 오류로 구분한다")
     void missingPassage() {
         given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
-        given(clubMemberRepository.findJoinedByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(Optional.of(membership));
+        given(clubMemberRepository.findByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(Optional.of(membership));
 
         assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(NotFoundException.class,
@@ -144,7 +144,7 @@ class ProgressServiceTest {
 
     private void stubProgressUpdateLookups(Passage passage) {
         given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
-        given(clubMemberRepository.findJoinedByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(Optional.of(membership));
+        given(clubMemberRepository.findByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(Optional.of(membership));
         given(passageRepository.findById(REQUESTED_PASSAGE_ID)).willReturn(Optional.of(passage));
     }
 }
