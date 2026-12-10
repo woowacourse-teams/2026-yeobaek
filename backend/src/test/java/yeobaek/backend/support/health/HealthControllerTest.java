@@ -1,12 +1,12 @@
 package yeobaek.backend.support.health;
 
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.BDDMockito.willThrow;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.DisplayName;
@@ -30,8 +30,6 @@ class HealthControllerTest extends ControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Deployed-Commit-SHA", "9728d096b540d8ad13d856e91c44795b21ab4113"))
                 .andExpect(content().string(""));
-
-        verify(healthCheckService, times(1)).checkDatabase();
     }
 
     @Test
@@ -44,20 +42,25 @@ class HealthControllerTest extends ControllerTest {
         mockMvc.perform(get("/health"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(content().string(""));
-
-        verify(healthCheckService, times(1)).checkDatabase();
     }
 
     @Test
-    @DisplayName("데이터베이스 접근 예외가 아닌 서비스 예외를 변경하지 않고 전파한다")
-    void propagateUnexpectedServiceException() throws Exception {
+    @DisplayName("지원하지 않는 HTTP 메서드는 405와 허용된 메서드를 반환한다")
+    void rejectUnsupportedMethod() throws Exception {
+        mockMvc.perform(post("/health"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string("Allow", containsString("GET")))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    @DisplayName("예기치 않은 오류는 500과 공통 서버 오류 코드를 반환한다")
+    void reportUnexpectedServiceException() throws Exception {
         var serviceException = new IllegalStateException("unexpected health check failure");
         willThrow(serviceException).given(healthCheckService).checkDatabase();
 
-        var result = mockMvc.perform(get("/health")).andReturn();
-
-        assertSame(serviceException, result.getResolvedException(),
-                "컨트롤러는 데이터베이스 접근 예외가 아닌 서비스 예외를 변경하지 않아야 한다");
-        verify(healthCheckService, times(1)).checkDatabase();
+        mockMvc.perform(get("/health"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
     }
 }

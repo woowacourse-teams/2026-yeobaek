@@ -49,6 +49,8 @@ import yeobaek.backend.notification.registration.service.NotificationRecipientQu
 import yeobaek.backend.support.LogCapture;
 
 @SpringJUnitConfig(ClubJoinNotificationTransactionTest.TestConfig.class)
+// 가입이 커밋된 뒤 발송하고 알림 실패가 가입 결과를 되돌리지 않는 경계를 보호한다.
+// 근거: https://github.com/woowacourse-teams/2026-yeobaek/blob/develop/backend/docs/알림_설정.md
 class ClubJoinNotificationTransactionTest {
     @Autowired
     private PlatformTransactionManager transactions;

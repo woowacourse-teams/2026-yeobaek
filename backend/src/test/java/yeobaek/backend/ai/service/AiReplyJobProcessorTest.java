@@ -2,8 +2,10 @@ package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.util.List;
@@ -81,8 +83,14 @@ class AiReplyJobProcessorTest {
     @DisplayName("답변 문맥 준비")
     class ReplyContext {
 
+        @Mock
+        private Comment question;
+        @Mock
+        private Comment reply;
+        private AiParticipant participant;
+
         @BeforeEach
-        void setUpContext(@Mock Club club, @Mock Comment question, @Mock Comment reply) {
+        void setUpContext(@Mock Club club) {
             var book = new Book(new BookTitle("문맥을 읽는 책"), null, null, 3, null, null, null, null, null);
             ReflectionTestUtils.setField(book, "id", BOOK_ID);
             var chapter = new Chapter(book, new ChapterTitle("첫 장"), 1);
@@ -90,7 +98,7 @@ class AiReplyJobProcessorTest {
             Passage current = passage(chapter, QUESTION_PASSAGE_SEQUENCE, "질문 대상 문장");
             Passage next = passage(chapter, NEXT_PASSAGE_SEQUENCE, "뒤 문단");
             Sentence sentence = current.getSentences().getFirst();
-            var participant = new AiParticipant(club, new AiPersona("독서 친구", "profile-key", "따뜻한 말투로 답한다"));
+            participant = new AiParticipant(club, new AiPersona("독서 친구", "profile-key", "따뜻한 말투로 답한다"));
 
             given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
@@ -102,11 +110,6 @@ class AiReplyJobProcessorTest {
                     .willReturn(List.of(new AuthorBook(new Author(new AuthorName("테스트 작가")), book)));
             var answer = new CommentContent("함께 생각해 봅시다.");
             given(client.generate(any())).willReturn(answer);
-            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
-            given(jobs.lockProcessing(JOB_ID)).willReturn(true);
-            given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
-            given(commentService.publishAiReply(question, participant, answer)).willReturn(reply);
-            given(reply.getId()).willReturn(REPLY_COMMENT_ID);
         }
 
         @Test
@@ -130,7 +133,31 @@ class AiReplyJobProcessorTest {
                             "이 문장은 어떤 의미인가요?", "따뜻한 말투로 답한다");
         }
 
+        /**
+         * 목적: 외부 AI 호출 중 취소된 작업의 답변이 게시되는 것을 방지한다.
+         * 방법: 생성 응답을 받은 뒤 작업이 처리 중이 아니면 댓글 저장과 완료 기록을 수행하지 않는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 답변 신뢰성 요구사항.
+         */
+        @Test
+        @DisplayName("답변을 생성했어도 게시 전에 작업이 취소됐으면 댓글을 저장하지 않는다")
+        void doesNotPublishWhenJobWasCancelledDuringGeneration() {
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockProcessing(JOB_ID)).willReturn(false);
+
+            processor.process(new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID));
+
+            verifyNoInteractions(commentService);
+            verify(jobs, never()).succeed(anyLong(), anyLong());
+        }
+
         private AiReplyPrompt processAndCapturePrompt() {
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockProcessing(JOB_ID)).willReturn(true);
+            given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
+            given(commentService.publishAiReply(question, participant, new CommentContent("함께 생각해 봅시다.")))
+                    .willReturn(reply);
+            given(reply.getId()).willReturn(REPLY_COMMENT_ID);
+
             processor.process(new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID));
 
             ArgumentCaptor<AiReplyPrompt> prompt = ArgumentCaptor.forClass(AiReplyPrompt.class);

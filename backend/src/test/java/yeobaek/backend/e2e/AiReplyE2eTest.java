@@ -189,6 +189,11 @@ class AiReplyE2eTest extends E2eTest {
                 .body("code", equalTo("AI_REPLY_JOB_NOT_FOUND"));
     }
 
+    /**
+     * 목적: 외부 AI 호출이 실패해도 접수한 질문을 보존하고 실패 결과를 조회할 수 있게 한다.
+     * 방법: 외부 API의 오류 응답 후 답변 조회와 댓글 재조회로 실패 상태 및 질문 보존을 확인한다.
+     * 근거: backend/docs/비기능_요구사항.md, docs/API.md의 질문하고 답변 받기 계약
+     */
     @Test
     @DisplayName("답변 생성 실패를 조회한 뒤에도 질문 댓글이 남아 있다")
     void reportsProviderFailureAndKeepsTheQuestion() {
@@ -208,7 +213,8 @@ class AiReplyE2eTest extends E2eTest {
         memberRequest(port, memberId)
                 .post("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views", clubId, sentenceId)
                 .then().log().ifValidationFails().statusCode(200)
-                .body("comments.commentId", hasItem(questionId));
+                .body("comments.commentId", hasItem(questionId))
+                .body("comments[0].aiReplyStatus", equalTo("FAILED"));
     }
 
     @Test

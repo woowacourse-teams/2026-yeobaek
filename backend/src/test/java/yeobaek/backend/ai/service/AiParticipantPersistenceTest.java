@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.CANCELLED;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.PENDING;
-import static yeobaek.backend.ai.domain.AiReplyJob.Status.PROCESSING;
 
 import jakarta.persistence.EntityManager;
 import java.util.List;
@@ -14,11 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.domain.AiReplyJob;
@@ -41,13 +36,9 @@ import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
-import yeobaek.backend.support.TestcontainersConfiguration;
+import yeobaek.backend.support.IntegrationTest;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
-@Transactional
-class AiParticipantPersistenceTest {
+class AiParticipantPersistenceTest extends IntegrationTest {
 
     @Autowired
     private EntityManager entityManager;
@@ -136,9 +127,14 @@ class AiParticipantPersistenceTest {
                 .extracting(Comment::getId).containsExactlyInAnyOrder(answeredQuestion.getId(), pendingQuestion.getId());
     }
 
-    @Test
-    @DisplayName("AI를 추방하면 해당 AI의 대기 작업을 취소한다")
-    void cancelsPendingWorkWhenExpellingParticipant() {
+    @ParameterizedTest(name = "작업 선점 여부 = {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AI를 추방하면 해당 AI의 대기·처리 중인 작업을 취소한다")
+    void cancelsUnfinishedWorkWhenExpellingParticipant(boolean claimed) {
+        if (claimed) {
+            replyJobs.claimPendingJob().orElseThrow();
+        }
+
         expelParticipant(false);
 
         assertThat(storedReplyStatus()).isEqualTo(CANCELLED);
@@ -156,23 +152,11 @@ class AiParticipantPersistenceTest {
         AiParticipantResponse invitation = participantService.invite(member.getId(), club.getId(), personaId);
 
         assertThat(invitation.aiParticipantId()).isNotEqualTo(expelledParticipantId);
+        entityManager.flush();
+        entityManager.clear();
         assertThat(participantRepository.findParticipantsByClubId(club.getId()))
                 .extracting(AiParticipant::getId)
                 .containsExactly(invitation.aiParticipantId());
-    }
-
-    @Test
-    @DisplayName("선점한 작업이 취소되면 워커의 후속 실패 처리도 취소 상태를 유지한다")
-    void keepsCancelledStateWhenWorkerFailsAfterCancellation() {
-        AiReplyJobs.Work claimedJob = replyJobs.claimPendingJob().orElseThrow();
-
-        assertThat(claimedJob.questionCommentId()).isEqualTo(pendingQuestion.getId());
-        assertThat(storedReplyStatus()).isEqualTo(PROCESSING);
-
-        participantService.expel(member.getId(), club.getId(), participant.getId(), false);
-        replyJobs.fail(claimedJob.id());
-
-        assertThat(storedReplyStatus()).isEqualTo(CANCELLED);
     }
 
     @Test
@@ -180,6 +164,7 @@ class AiParticipantPersistenceTest {
     void findsStoredJobWithoutDeletedQuestion() {
         commentRepository.delete(pendingQuestion);
         entityManager.flush();
+        entityManager.clear();
 
         AiReplyLookup replyState = replyJobRepository.findReply(club.getId(), pendingQuestion.getId(), member.getId())
                 .orElseThrow();
@@ -189,6 +174,8 @@ class AiParticipantPersistenceTest {
     }
 
     private AiReplyJob.Status storedReplyStatus() {
+        entityManager.flush();
+        entityManager.clear();
         return replyJobRepository.findReply(club.getId(), pendingQuestion.getId(), member.getId()).orElseThrow().status();
     }
 

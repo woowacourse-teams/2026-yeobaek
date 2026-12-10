@@ -8,10 +8,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
-import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.book.domain.Book;
@@ -29,13 +25,9 @@ import yeobaek.backend.comment.domain.CommentLike;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
-import yeobaek.backend.support.TestcontainersConfiguration;
+import yeobaek.backend.support.IntegrationTest;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(TestcontainersConfiguration.class)
-@Transactional
-class AiCommentRepositoryTest {
+class AiCommentRepositoryTest extends IntegrationTest {
 
     @Autowired
     private EntityManager entityManager;
@@ -91,6 +83,9 @@ class AiCommentRepositoryTest {
     @Test
     @DisplayName("기존 미확인 댓글 수는 AI 답변을 제외한다")
     void legacyUnreadCountExcludesAiReplies() {
+        entityManager.flush();
+        entityManager.clear();
+
         assertThat(commentRepository.countNewVisibleCommentsWithinProgress(member.getId(), club.getId(), 1))
                 .isEqualTo(1);
     }
@@ -98,6 +93,9 @@ class AiCommentRepositoryTest {
     @Test
     @DisplayName("기존 댓글 문장 집계는 AI 답변을 제외한다")
     void legacySentenceRowsExcludeAiReplies() {
+        entityManager.flush();
+        entityManager.clear();
+
         assertThat(commentRepository.findAllVisibleSentenceRowsByMemberIdAndClubId(member.getId(), club.getId()))
                 .extracting(CommentSentenceRow::commentId)
                 .containsExactly(question.getId());
@@ -106,6 +104,9 @@ class AiCommentRepositoryTest {
     @Test
     @DisplayName("기존 본문의 댓글 수는 AI 답변을 제외한다")
     void legacyPassageCountExcludesAiReplies() {
+        entityManager.flush();
+        entityManager.clear();
+
         assertThat(commentRepository.countVisibleByMemberIdAndClubIdAndSentenceIdIn(
                 member.getId(), club.getId(), List.of(question.getSentenceId())).getFirst().getCommentCount())
                 .isEqualTo(1);
@@ -151,6 +152,7 @@ class AiCommentRepositoryTest {
         entityManager.persist(new CommentLike(otherMember, question));
         entityManager.persist(new CommentLike(otherMember, reply));
         entityManager.flush();
+        entityManager.clear();
 
         List<CommentLikeSummary> summaries = commentLikeRepository.findSummariesByCommentIds(
                 member.getId(), List.of(question.getId(), reply.getId()));

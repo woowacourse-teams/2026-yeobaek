@@ -1,6 +1,9 @@
 package yeobaek.backend.support;
 
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -44,17 +47,11 @@ class ApiDocsServingTest extends IntegrationTest {
                         "$['components']['schemas']['ClubMemberResponse']['properties']['blocked']['type']")
                         .value("boolean"))
                 .andExpect(jsonPath(
-                        "$['components']['schemas']['ClubBookResponse']['properties']['status']['enum'][0]")
-                        .value("ACTIVE"))
+                        "$['components']['schemas']['ClubBookResponse']['properties']['status']['enum']")
+                        .value(containsInAnyOrder("ACTIVE", "DELETED")))
                 .andExpect(jsonPath(
-                        "$['components']['schemas']['ClubBookResponse']['properties']['status']['enum'][1]")
-                        .value("DELETED"))
-                .andExpect(jsonPath(
-                        "$['components']['schemas']['AdminAuthorBookResponse']['properties']['status']['enum'][0]")
-                        .value("ACTIVE"))
-                .andExpect(jsonPath(
-                        "$['components']['schemas']['AdminAuthorBookResponse']['properties']['status']['enum'][1]")
-                        .value("DELETED"));
+                        "$['components']['schemas']['AdminAuthorBookResponse']['properties']['status']['enum']")
+                        .value(containsInAnyOrder("ACTIVE", "DELETED")));
     }
 
     @Test
@@ -76,6 +73,24 @@ class ApiDocsServingTest extends IntegrationTest {
     @DisplayName("/docs 진입 시 Swagger UI로 리다이렉트된다")
     void redirectDocsToSwaggerUi() throws Exception {
         mockMvc.perform(get("/docs"))
-                .andExpect(status().is3xxRedirection());
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", containsString("/swagger-ui/index.html")));
+    }
+
+    @Test
+    @DisplayName("VO 요청 필드는 OpenAPI에서도 기존 문자열 타입으로 노출한다")
+    void requestSchemasRemainStrings() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.MemberCreateRequest.properties.nickname.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.MemberNicknameUpdateRequest.properties.nickname.type")
+                        .value("string"))
+                .andExpect(jsonPath("$.components.schemas.ClubCreateRequest.properties.name.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.ClubJoinRequest.properties.joinCode.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.CommentCreateRequest.properties.content.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.CommentUpdateRequest.properties.content.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.BookUploadRequest.properties.title.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.ChapterUploadRequest.properties.title.type").value("string"))
+                .andExpect(jsonPath("$.components.schemas.SentenceUploadRequest.properties.content.type").value("string"));
     }
 }
