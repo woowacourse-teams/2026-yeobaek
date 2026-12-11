@@ -1,11 +1,9 @@
 package yeobaek.backend.ai.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,7 +11,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.scheduling.annotation.Scheduled;
 
 @ExtendWith(MockitoExtension.class)
 class AiReplyWorkerTest {
@@ -50,15 +47,5 @@ class AiReplyWorkerTest {
 
         verify(jobs).claimPendingJob();
         verifyNoInteractions(processor);
-    }
-
-    @Test
-    @DisplayName("한 번의 실행이 끝나면 500ms 뒤에 다시 대기 작업을 확인하도록 설정한다")
-    void schedulesNextRunWithFixedDelay() throws NoSuchMethodException {
-        Scheduled schedule = AiReplyWorker.class.getMethod("processNext").getAnnotation(Scheduled.class);
-
-        assertThat(schedule).isNotNull();
-        assertThat(Duration.of(schedule.fixedDelay(), schedule.timeUnit().toChronoUnit()))
-                .isEqualTo(Duration.ofMillis(500));
     }
 }

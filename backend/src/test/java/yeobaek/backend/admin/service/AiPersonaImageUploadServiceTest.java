@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.net.URI;
 import java.time.Duration;
@@ -69,8 +70,11 @@ class AiPersonaImageUploadServiceTest {
     @ValueSource(strings = "image/gif")
     @DisplayName("지원하지 않는 형식의 프로필 이미지 업로드를 거절한다")
     void rejectUnsupportedContentType(String contentType) {
-        assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(new AiPersonaImageUploadRequest(contentType, PROFILE_IMAGE_BYTES)))
+        assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(
+                new AiPersonaImageUploadRequest(contentType, PROFILE_IMAGE_BYTES)))
                 .isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(presigner);
     }
 
     @ParameterizedTest
@@ -80,6 +84,8 @@ class AiPersonaImageUploadServiceTest {
     void rejectInvalidContentLength(Long contentLength) {
         assertThatThrownBy(() -> service.issueAiPersonaUploadUrl(new AiPersonaImageUploadRequest("image/png", contentLength)))
                 .isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(presigner);
     }
 
     @Test

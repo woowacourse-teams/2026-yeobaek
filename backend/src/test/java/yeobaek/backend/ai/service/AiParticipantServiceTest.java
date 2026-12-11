@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.util.List;
 import java.util.Optional;
@@ -116,6 +119,19 @@ class AiParticipantServiceTest {
         assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_ALREADY_PARTICIPATING));
+        verify(participantRepository, never()).save(any(AiParticipant.class));
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 페르소나를 초대할 수 없다")
+    void rejectsInvitationForUnknownPersona() {
+        allowMember();
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
+                .isInstanceOfSatisfying(NotFoundException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PERSONA_NOT_FOUND));
+        verify(participantRepository, never()).save(any(AiParticipant.class));
     }
 
     @Test
@@ -126,6 +142,7 @@ class AiParticipantServiceTest {
         assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
+        verifyNoInteractions(personaRepository, participantRepository);
     }
 
     @Test

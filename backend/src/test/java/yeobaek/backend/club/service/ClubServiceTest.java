@@ -23,6 +23,10 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
+import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.repository.AiParticipantRepository;
+import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.BookStatus;
 import yeobaek.backend.book.domain.Chapter;
@@ -37,6 +41,10 @@ import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
+import yeobaek.backend.club.dto.ClubDetailResponse;
+import yeobaek.backend.club.dto.ClubDetailV2Response;
+import yeobaek.backend.club.dto.ClubMemberResponse;
+import yeobaek.backend.club.dto.ClubParticipantResponse;
 import yeobaek.backend.club.event.ClubMemberJoinedEvent;
 import yeobaek.backend.club.repository.ClubMemberRepository;
 import yeobaek.backend.club.repository.ClubMemberCount;
@@ -57,6 +65,7 @@ class ClubServiceTest {
     private static final long READER_ID = 1L;
     private static final long CLUB_ID = 10L;
     private static final long BOOK_ID = 20L;
+    private static final long AI_PARTICIPANT_ID = 31L;
     private static final String CLUB_JOIN_CODE = "CODE01";
     private static final String TAKEN_JOIN_CODE = "TAKEN1";
     private static final String AVAILABLE_JOIN_CODE = "FRESH1";
@@ -79,6 +88,10 @@ class ClubServiceTest {
     private ApplicationEventPublisher eventPublisher;
     @Mock
     private ClubMemberCount memberCount;
+    @Mock
+    private AiParticipantRepository aiParticipantRepository;
+    @Mock
+    private AiProfileImageUrlResolver aiProfileImageUrlResolver;
     @InjectMocks
     private ClubService clubService;
 
@@ -233,6 +246,28 @@ class ClubServiceTest {
                 .containsExactly(tuple(READER_ID, true, false), tuple(2L, false, true));
         assertThat(response.myProgress()).isNull();
         assertThat(response.book().status()).isEqualTo(BookStatus.DELETED);
+    }
+
+    @Test
+    @DisplayName("AI를 초대한 모임도 구버전 명단은 회원만 반환하고 v2 명단에는 AI가 포함된다")
+    void includesAiOnlyInV2Detail() {
+        var persona = new AiPersona("독서 친구", "profiles/ai-personas/reader", "친절하게 답한다");
+        var participant = new AiParticipant(club, persona);
+        ReflectionTestUtils.setField(participant, "id", AI_PARTICIPANT_ID);
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findAllJoinedWithMemberByClubId(CLUB_ID)).willReturn(List.of(membership));
+        given(aiParticipantRepository.findParticipantsByClubId(CLUB_ID)).willReturn(List.of(participant));
+        given(aiProfileImageUrlResolver.resolve(persona.getProfileImageKey()))
+                .willReturn("https://images.test/reader");
+
+        ClubDetailResponse legacyDetail = clubService.findDetail(READER_ID, CLUB_ID);
+        ClubDetailV2Response detailWithAi = clubService.findDetailV2(READER_ID, CLUB_ID);
+
+        assertThat(legacyDetail.members()).extracting(ClubMemberResponse::memberId).containsExactly(READER_ID);
+        assertThat(detailWithAi.members()).extracting(ClubParticipantResponse::type, ClubParticipantResponse::memberId,
+                        ClubParticipantResponse::aiParticipantId, ClubParticipantResponse::profileImageUrl)
+                .containsExactlyInAnyOrder(tuple("MEMBER", READER_ID, null, null),
+                        tuple("AI", null, AI_PARTICIPANT_ID, "https://images.test/reader"));
     }
 
     @Test

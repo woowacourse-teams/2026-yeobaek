@@ -92,6 +92,31 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     }
 
     @Test
+    @DisplayName("이미지 교체를 포함한 수정 요청의 모든 필드를 전달한다")
+    void bindReplacementImageOnUpdate() throws Exception {
+        var request = new AdminAiPersonaUpdateRequest("독서 친구", "prefix/profiles/ai-personas/replacement",
+                "친절하게 답한다");
+        var response = new AdminAiPersonaResponse(PERSONA_ID, request.name(), request.profileImageKey(),
+                "https://images.example/replacement", request.instructions());
+        given(personaService.update(PERSONA_ID, request)).willReturn(response);
+
+        mockMvc.perform(patch("/api/admin/ai-personas/{personaId}", PERSONA_ID)
+                        .header("X-Admin-Token", "controller-test-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"독서 친구","profileImageKey":"prefix/profiles/ai-personas/replacement","instructions":"친절하게 답한다"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.personaId").value((int) PERSONA_ID))
+                .andExpect(jsonPath("$.name").value(request.name()))
+                .andExpect(jsonPath("$.profileImageKey").value(request.profileImageKey()))
+                .andExpect(jsonPath("$.profileImageUrl").value(response.profileImageUrl()))
+                .andExpect(jsonPath("$.instructions").value(request.instructions()));
+
+        verify(personaService, times(1)).update(PERSONA_ID, request);
+    }
+    @Test
     @DisplayName("편집 가능한 페르소나 목록의 모든 응답 필드를 반환한다")
     void listPersonasForEditing() throws Exception {
         given(personaService.findAll()).willReturn(List.of(persona()));
@@ -109,6 +134,19 @@ class AdminAiPersonaControllerTest extends ControllerTest {
         verify(personaService, times(1)).findAll();
     }
 
+    @Test
+    @DisplayName("등록한 페르소나가 없으면 빈 목록을 반환한다")
+    void listNoPersonas() throws Exception {
+        given(personaService.findAll()).willReturn(List.of());
+
+        mockMvc.perform(get("/api/admin/ai-personas").header("X-Admin-Token", "controller-test-token"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$").isEmpty());
+
+        verify(personaService, times(1)).findAll();
+    }
     @Test
     @DisplayName("파일 메타데이터를 전달하고 업로드 URL과 필수 헤더를 반환한다")
     void issueImageUploadUrl() throws Exception {
@@ -132,23 +170,29 @@ class AdminAiPersonaControllerTest extends ControllerTest {
         verify(imageUploadService, times(1)).issueAiPersonaUploadUrl(request);
     }
 
-    @Test
-    @DisplayName("페르소나 등록의 필수값이 없으면 요청을 거절한다")
-    void rejectMissingCreateFields() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"profileImageKey\":\"prefix/profiles/ai-personas/key\",\"instructions\":\"질문한다\"}",
+            "{\"name\":\"소크라테스\",\"instructions\":\"질문한다\"}",
+            "{\"name\":\"소크라테스\",\"profileImageKey\":\"prefix/profiles/ai-personas/key\"}"
+    })
+    @DisplayName("페르소나 등록의 필수값이 하나라도 없으면 요청을 거절한다")
+    void rejectMissingCreateFields(String body) throws Exception {
         mockMvc.perform(post("/api/admin/ai-personas").header("X-Admin-Token", "controller-test-token")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"소크라테스\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(personaService);
     }
 
-    @Test
-    @DisplayName("업로드 파일 크기가 없으면 요청을 거절한다")
-    void rejectMissingImageContentLength() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"contentType\":\"image/png\"}", "{\"contentLength\":120}"})
+    @DisplayName("업로드 이미지의 형식이나 크기가 없으면 요청을 거절한다")
+    void rejectMissingImageMetadata(String body) throws Exception {
         mockMvc.perform(post("/api/admin/ai-persona-images/upload-url")
                         .header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"contentType\":\"image/png\"}"))
+                        .content(body))
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(imageUploadService);

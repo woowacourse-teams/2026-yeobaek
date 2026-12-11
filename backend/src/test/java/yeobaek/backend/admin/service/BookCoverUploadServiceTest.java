@@ -17,6 +17,9 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
@@ -46,7 +49,7 @@ class BookCoverUploadServiceTest {
     }
 
     @Test
-    @DisplayName("원본과 두 JPEG에 같은 UUID와 10분짜리 PUT URL 및 고정 캐시 헤더를 발급한다")
+    @DisplayName("원본 표지의 저장 키와 업로드 URL 및 필수 헤더를 반환한다")
     void issuePresignedPutUrl() throws Exception {
         Instant expiration = Instant.parse("2026-08-26T12:10:00Z");
         stubSuccessfulPresign(expiration);
@@ -120,17 +123,25 @@ class BookCoverUploadServiceTest {
         }
     }
 
-    @Test
-    @DisplayName("지원하지 않는 형식과 범위를 벗어난 크기는 URL 발급 전에 거부한다")
-    void rejectInvalidFileMetadata() {
-        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/gif", ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest(null, ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", 0L, COMPRESSED_IMAGE_BYTES)))
-                .isInstanceOf(IllegalArgumentException.class);
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "image/gif")
+    @DisplayName("지원하지 않는 표지 이미지 형식은 서명 전에 거절한다")
+    void rejectsUnsupportedContentType(String contentType) {
         assertThatThrownBy(() -> service.issueBookCoverUploadUrl(
-                new BookCoverUploadUrlRequest("image/jpeg", AdminImageUploadService.MAX_CONTENT_LENGTH + 1, COMPRESSED_IMAGE_BYTES)))
+                new BookCoverUploadUrlRequest(contentType, ORIGINAL_IMAGE_BYTES, COMPRESSED_IMAGE_BYTES)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(s3Presigner);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, AdminImageUploadService.MAX_CONTENT_LENGTH + 1})
+    @DisplayName("원본 이미지 크기가 없거나 허용 범위를 벗어나면 서명 전에 거절한다")
+    void rejectsInvalidOriginalContentLength(Long contentLength) {
+        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(
+                new BookCoverUploadUrlRequest("image/png", contentLength, COMPRESSED_IMAGE_BYTES)))
                 .isInstanceOf(IllegalArgumentException.class);
 
         verifyNoInteractions(s3Presigner);
@@ -155,13 +166,15 @@ class BookCoverUploadServiceTest {
                 .containsEntry("Cache-Control", AdminImageUploadService.CACHE_CONTROL);
     }
 
-    @Test
-    @DisplayName("압축본 크기가 누락되거나 범위를 벗어나면 모든 서명을 시작하기 전에 거부한다")
-    void rejectInvalidLowContentLength() {
-        for (Long length : java.util.Arrays.asList(null, 0L, AdminImageUploadService.MAX_CONTENT_LENGTH + 1)) {
-            assertThatThrownBy(() -> service.issueBookCoverUploadUrl(new BookCoverUploadUrlRequest("image/png", ORIGINAL_IMAGE_BYTES, length)))
-                    .isInstanceOf(IllegalArgumentException.class);
-        }
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, AdminImageUploadService.MAX_CONTENT_LENGTH + 1})
+    @DisplayName("압축 이미지 크기가 없거나 허용 범위를 벗어나면 서명 전에 거절한다")
+    void rejectsInvalidCompressedContentLength(Long contentLength) {
+        assertThatThrownBy(() -> service.issueBookCoverUploadUrl(
+                new BookCoverUploadUrlRequest("image/png", ORIGINAL_IMAGE_BYTES, contentLength)))
+                .isInstanceOf(IllegalArgumentException.class);
+
         verifyNoInteractions(s3Presigner);
     }
 
