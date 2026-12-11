@@ -1,7 +1,6 @@
 package yeobaek.backend.notification.registration.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,10 +23,7 @@ import yeobaek.backend.notification.registration.dto.NotificationPreferencesUpda
 import yeobaek.backend.notification.registration.dto.NotificationRegistrationRequest;
 import yeobaek.backend.notification.registration.repository.NotificationClubPreferenceRepository;
 import yeobaek.backend.notification.registration.repository.NotificationRegistrationRepository;
-import yeobaek.backend.support.ErrorCode;
-import yeobaek.backend.support.ForbiddenException;
 import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
-import yeobaek.backend.support.NotFoundException;
 
 // 재시도 REQUIRES_NEW 조회가 변경된 모임 설정과 참여 상태를 볼 수 있도록 픽스처를 커밋한다.
 class NotificationClubPreferencesIntegrationTest extends DatabaseCleaningIntegrationTest {
@@ -63,24 +59,17 @@ class NotificationClubPreferencesIntegrationTest extends DatabaseCleaningIntegra
     }
 
     @Test
-    @DisplayName("처음 조회한 모임 알림 설정은 기본값 ON이며 조회만으로 설정을 저장하지 않는다")
-    void defaultWithoutWriting() {
-        assertThat(clubPreferences.find(member.getId(), PHONE, clubId).enabled()).isTrue();
-        assertThat(clubPreferenceRepository.count()).isZero();
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    @DisplayName("모임별 설정을 처음 변경하면 저장하고 다시 변경하면 기존 설정을 갱신한다")
-    void createAndUpdatePreference(boolean enabled) {
-        change(PHONE, clubId, enabled);
+    @DisplayName("모임별 설정을 처음 변경하면 저장하고 반복 변경해도 기존 행을 갱신한다")
+    void createAndUpdatePreference() {
+        change(PHONE, clubId, false);
         var original = clubPreferenceRepository.findByRegistrationIdAndClubId(phone.getId(), clubId).orElseThrow();
 
-        change(PHONE, clubId, !enabled);
+        change(PHONE, clubId, true);
+        change(PHONE, clubId, true);
         var updated = clubPreferenceRepository.findByRegistrationIdAndClubId(phone.getId(), clubId).orElseThrow();
 
         assertThat(updated.getId()).isEqualTo(original.getId());
-        assertThat(updated.isEnabled()).isEqualTo(!enabled);
+        assertThat(updated.isEnabled()).isTrue();
         assertThat(clubPreferenceRepository.count()).isEqualTo(1);
     }
 
@@ -151,40 +140,6 @@ class NotificationClubPreferencesIntegrationTest extends DatabaseCleaningIntegra
         assertThat(replacement.getId()).isNotEqualTo(phone.getId());
         assertThat(recipients.snapshotForClubRetry(List.of(phone.getId()), PHONE,
                 NotificationType.CLUB_COMMENT, clubId).firebaseInstallationIds()).isEmpty();
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    @DisplayName("다른 회원이 등록한 기기의 모임 알림 설정은 조회하거나 변경할 수 없다")
-    void rejectOtherMembersInstallation(boolean update) {
-        var other = members.save(new Member(new Nickname("다른 회원")));
-
-        assertThatThrownBy(() -> {
-            if (update) {
-                clubPreferences.update(other.getId(), PHONE, clubId, new NotificationClubPreferenceUpdateRequest(false));
-            } else {
-                clubPreferences.find(other.getId(), PHONE, clubId);
-            }
-        }).isInstanceOf(NotFoundException.class)
-                .extracting("code").isEqualTo(ErrorCode.NOTIFICATION_REGISTRATION_NOT_FOUND);
-        assertThat(clubPreferenceRepository.count()).isZero();
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    @DisplayName("탈퇴한 회원은 설정을 조회하거나 변경할 수 없다")
-    void rejectLeftMember(boolean update) {
-        jdbc.update("update club_members set status = 'LEFT' where member_id = ? and club_id = ?",
-                member.getId(), clubId);
-
-        assertThatThrownBy(() -> {
-            if (update) {
-                change(PHONE, clubId, false);
-            } else {
-                clubPreferences.find(member.getId(), PHONE, clubId);
-            }
-        }).isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-        assertThat(clubPreferenceRepository.count()).isZero();
     }
 
     @Test

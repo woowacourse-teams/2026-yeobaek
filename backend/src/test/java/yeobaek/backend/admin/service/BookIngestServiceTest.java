@@ -22,6 +22,8 @@ import yeobaek.backend.admin.dto.ChapterUploadRequest;
 import yeobaek.backend.admin.dto.PassageUploadRequest;
 import yeobaek.backend.admin.dto.SentenceUploadRequest;
 import yeobaek.backend.book.domain.Author;
+import yeobaek.backend.book.domain.AuthorBook;
+import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.vo.AuthorName;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
@@ -138,6 +140,27 @@ class BookIngestServiceTest {
         assertThatThrownBy(() -> service.upload(requestWithAuthors(
                 new AuthorEntryRequest(13L, new AuthorName("작가"), null))))
                 .isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    @DisplayName("작가의 입력 순서가 달라도 기존 활성 도서와 서지·작가 집합이 같으면 거부한다")
+    void rejectDuplicateBookWithReorderedAuthors() {
+        Author first = new Author(new AuthorName("첫 작가"));
+        Author second = new Author(new AuthorName("둘째 작가"));
+        ReflectionTestUtils.setField(first, "id", 11L);
+        ReflectionTestUtils.setField(second, "id", 12L);
+        Book existing = new Book(new BookTitle("테스트 도서"), null, null, 1, null, null, null, null, null);
+        ReflectionTestUtils.setField(existing, "id", 21L);
+        when(authorRepository.findById(11L)).thenReturn(Optional.of(first));
+        when(authorRepository.findById(12L)).thenReturn(Optional.of(second));
+        when(activeBookRepository.findAllByTitle(existing.getTitle())).thenReturn(List.of(existing));
+        when(authorBookRepository.findAllWithAuthorByBookIdIn(List.of(21L)))
+                .thenReturn(List.of(new AuthorBook(first, existing), new AuthorBook(second, existing)));
+
+        assertThatThrownBy(() -> service.upload(requestWithAuthors(
+                new AuthorEntryRequest(12L, null, null), new AuthorEntryRequest(11L, null, null))))
+                .isInstanceOf(BadRequestException.class)
+                .extracting("code").isEqualTo(ErrorCode.DUPLICATE_BOOK);
     }
 
     private BookUploadRequest requestWithAuthors(AuthorEntryRequest... authors) {
