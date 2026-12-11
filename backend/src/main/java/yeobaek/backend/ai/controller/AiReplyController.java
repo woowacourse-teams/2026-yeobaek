@@ -108,16 +108,21 @@ public class AiReplyController {
             Long memberId,
             Long clubId,
             Long questionCommentId
-    ) throws InterruptedException {
+    ) {
         long deadline = System.nanoTime() + MAX_WAIT.toNanos();
-        do {
-            Optional<CommentResponseV2> reply = commentService.findAiReply(memberId, clubId, questionCommentId);
-            if (reply.isPresent()) {
-                return reply;
-            }
-            long remaining = deadline - System.nanoTime();
-            TimeUnit.NANOSECONDS.sleep(Math.min(POLL_INTERVAL.toNanos(), remaining));
-        } while (System.nanoTime() < deadline);
+        try {
+            do {
+                Optional<CommentResponseV2> reply = commentService.findAiReply(memberId, clubId, questionCommentId);
+                if (reply.isPresent()) {
+                    return reply;
+                }
+                long remaining = deadline - System.nanoTime();
+                TimeUnit.NANOSECONDS.sleep(Math.min(POLL_INTERVAL.toNanos(), remaining));
+            } while (System.nanoTime() < deadline);
+        } catch (InterruptedException exception) {
+            // 비동기 타임아웃 콜백보다 조회 스레드의 중단이 먼저 도착해도 204를 반환한다.
+            Thread.currentThread().interrupt();
+        }
         return Optional.empty();
     }
 }
