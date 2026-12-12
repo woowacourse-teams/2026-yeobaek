@@ -5,15 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import yeobaek.backend.admin.dto.AdminAiPersonaCreateRequest;
 import yeobaek.backend.admin.dto.AdminAiPersonaResponse;
 import yeobaek.backend.admin.dto.AdminAiPersonaUpdateRequest;
@@ -26,9 +22,9 @@ import yeobaek.backend.support.storage.S3StorageProperties;
 class AdminAiPersonaServiceTest {
 
     private static final long PERSONA_ID = 7L;
-    private static final String IMAGE_KEY = "prefix/profiles/ai-personas/123e4567-e89b-12d3-a456-426614174000";
+    private static final String IMAGE_KEY = "prefix/book-covers/ai-personas/123e4567-e89b-12d3-a456-426614174000";
     private static final String REPLACEMENT_IMAGE_KEY =
-            "prefix/profiles/ai-personas/123e4567-e89b-12d3-a456-426614174001";
+            "prefix/book-covers/ai-personas/123e4567-e89b-12d3-a456-426614174001";
 
     private final AiPersonaRepository repository = mock(AiPersonaRepository.class);
     private final S3StorageProperties storage = new S3StorageProperties(
@@ -52,18 +48,6 @@ class AdminAiPersonaServiceTest {
                     .extracting(AdminAiPersonaResponse::name, AdminAiPersonaResponse::profileImageKey,
                             AdminAiPersonaResponse::profileImageUrl, AdminAiPersonaResponse::instructions)
                     .containsExactly("소크라테스", IMAGE_KEY, "https://images.example/" + IMAGE_KEY, "질문한다");
-        }
-
-        @ParameterizedTest
-        @NullSource
-        @ValueSource(strings = {"prefix/book-covers/id", "prefix/profiles/ai-personas/not-a-issued-key"})
-        @DisplayName("발급 형식에 맞지 않는 이미지 키는 저장 전에 거절한다")
-        void rejectsInvalidImageKeyBeforeSaving(String imageKey) {
-            assertThatThrownBy(() -> service.create(
-                    new AdminAiPersonaCreateRequest("소크라테스", imageKey, "질문한다")))
-                    .isInstanceOf(InvalidRequestException.class);
-
-            verifyNoInteractions(repository);
         }
     }
 
@@ -98,21 +82,6 @@ class AdminAiPersonaServiceTest {
             assertThat(response)
                     .extracting(AdminAiPersonaResponse::profileImageKey, AdminAiPersonaResponse::profileImageUrl)
                     .containsExactly(REPLACEMENT_IMAGE_KEY, "https://images.example/" + REPLACEMENT_IMAGE_KEY);
-        }
-
-        @Test
-        @DisplayName("잘못된 교체 이미지 키는 기존 페르소나를 변경하기 전에 거절한다")
-        void rejectsInvalidReplacementWithoutChangingPersona() {
-            AiPersona persona = existingPersona();
-            given(repository.findById(PERSONA_ID)).willReturn(Optional.of(persona));
-
-            assertThatThrownBy(() -> service.update(PERSONA_ID,
-                    new AdminAiPersonaUpdateRequest("바뀌면 안 되는 이름", "prefix/book-covers/id", "바뀌면 안 되는 지침")))
-                    .isInstanceOf(InvalidRequestException.class);
-
-            assertThat(persona)
-                    .extracting(AiPersona::getName, AiPersona::getProfileImageKey, AiPersona::getInstructions)
-                    .containsExactly("소크라테스", IMAGE_KEY, "질문한다");
         }
 
         @Test

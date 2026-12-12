@@ -30,7 +30,8 @@ public class AdminImageUploadService {
 
     public static final long MAX_CONTENT_LENGTH = 5L * 1024 * 1024;
     public static final String CACHE_CONTROL = "public,max-age=31536000,immutable";
-    static final String AI_PERSONA_IMAGE_KEY_PATH = "/profiles/ai-personas/";
+    // 임시 경로: 운영 S3 권한이 book-covers/* 에만 열려 있어 그 하위를 쓴다. 권한을 바꿀 수 있게 되면 /profiles/ai-personas/로 되돌린다.
+    static final String AI_PERSONA_IMAGE_KEY_PATH = "/book-covers/ai-personas/";
     private static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(10);
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
 

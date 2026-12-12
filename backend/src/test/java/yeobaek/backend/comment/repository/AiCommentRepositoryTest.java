@@ -56,7 +56,7 @@ class AiCommentRepositoryTest extends IntegrationTest {
         entityManager.persist(club);
         var membership = new ClubMember(member, club);
         entityManager.persist(membership);
-        var persona = new AiPersona("소크라테스", "profiles/ai-personas/image", "질문하며 답한다");
+        var persona = new AiPersona("소크라테스", "book-covers/ai-personas/image", "질문하며 답한다");
         entityManager.persist(persona);
         participant = new AiParticipant(club, persona);
         entityManager.persist(participant);
@@ -99,6 +99,17 @@ class AiCommentRepositoryTest extends IntegrationTest {
         assertThat(commentRepository.findAllVisibleSentenceRowsByMemberIdAndClubId(member.getId(), club.getId()))
                 .extracting(CommentSentenceRow::commentId)
                 .containsExactly(question.getId());
+    }
+
+    @Test
+    @DisplayName("v3 댓글 문장 집계는 AI 답변을 포함한다")
+    void sentenceRowsWithAiIncludeAiReplies() {
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(commentRepository.findAllVisibleSentenceRowsByMemberIdAndClubIdWithAi(member.getId(), club.getId()))
+                .extracting(CommentSentenceRow::commentId)
+                .containsExactlyInAnyOrder(question.getId(), reply.getId());
     }
 
     @Test

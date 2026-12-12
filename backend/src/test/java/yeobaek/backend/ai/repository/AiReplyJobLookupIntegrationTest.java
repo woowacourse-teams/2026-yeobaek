@@ -57,7 +57,7 @@ class AiReplyJobLookupIntegrationTest extends IntegrationTest {
         var membership = new ClubMember(writer, club);
         entityManager.persist(membership);
         entityManager.persist(new ClubMember(reader, club));
-        var persona = new AiPersona("독서 친구", "profiles/ai-personas/reader", "함께 생각한다");
+        var persona = new AiPersona("독서 친구", "book-covers/ai-personas/reader", "함께 생각한다");
         entityManager.persist(persona);
         var participant = new AiParticipant(club, persona);
         entityManager.persist(participant);
@@ -96,22 +96,13 @@ class AiReplyJobLookupIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("질문이 삭제되어도 작성자는 남은 작업과 질문의 부재를 확인할 수 있다")
+    @DisplayName("질문이 삭제돼도 작성자가 아닌 모임 회원이 남은 작업과 질문의 부재를 확인할 수 있다")
     void findsStoredJobAfterQuestionWasDeleted() {
         entityManager.remove(question);
         flushAndClear();
 
-        assertThat(jobs.findReply(club.getId(), question.getId(), writer.getId()))
+        assertThat(jobs.findReply(club.getId(), question.getId(), reader.getId()))
                 .contains(new AiReplyLookup(AiReplyJob.Status.PENDING, null, null));
-    }
-
-    @Test
-    @DisplayName("삭제된 다른 회원의 질문에 연결된 작업은 노출하지 않는다")
-    void hidesJobForAnotherMembersDeletedQuestion() {
-        entityManager.remove(question);
-        flushAndClear();
-
-        assertThat(jobs.findReply(club.getId(), question.getId(), reader.getId())).isEmpty();
     }
 
     private void flushAndClear() {

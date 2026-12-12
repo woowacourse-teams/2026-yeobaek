@@ -48,19 +48,19 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     @Test
     @DisplayName("페르소나 등록 요청을 전달하고 생성된 편집 정보를 반환한다")
     void createPersona() throws Exception {
-        var request = new AdminAiPersonaCreateRequest("소크라테스", "prefix/profiles/ai-personas/key", "질문한다");
+        var request = new AdminAiPersonaCreateRequest("소크라테스", "prefix/book-covers/ai-personas/key", "질문한다");
         given(personaService.create(request)).willReturn(persona());
 
         mockMvc.perform(post("/api/admin/ai-personas").header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"소크라테스","profileImageKey":"prefix/profiles/ai-personas/key","instructions":"질문한다"}
+                                {"name":"소크라테스","profileImageKey":"prefix/book-covers/ai-personas/key","instructions":"질문한다"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.personaId").value((int) PERSONA_ID))
                 .andExpect(jsonPath("$.name").value("소크라테스"))
-                .andExpect(jsonPath("$.profileImageKey").value("prefix/profiles/ai-personas/key"))
+                .andExpect(jsonPath("$.profileImageKey").value("prefix/book-covers/ai-personas/key"))
                 .andExpect(jsonPath("$.profileImageUrl").value("https://images.example/profile"))
                 .andExpect(jsonPath("$.instructions").value("질문한다"));
 
@@ -84,7 +84,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.personaId").value((int) PERSONA_ID))
                 .andExpect(jsonPath("$.name").value("소크라테스"))
-                .andExpect(jsonPath("$.profileImageKey").value("prefix/profiles/ai-personas/key"))
+                .andExpect(jsonPath("$.profileImageKey").value("prefix/book-covers/ai-personas/key"))
                 .andExpect(jsonPath("$.profileImageUrl").value("https://images.example/profile"))
                 .andExpect(jsonPath("$.instructions").value("질문한다"));
 
@@ -94,7 +94,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     @Test
     @DisplayName("이미지 교체를 포함한 수정 요청의 모든 필드를 전달한다")
     void bindReplacementImageOnUpdate() throws Exception {
-        var request = new AdminAiPersonaUpdateRequest("독서 친구", "prefix/profiles/ai-personas/replacement",
+        var request = new AdminAiPersonaUpdateRequest("독서 친구", "prefix/book-covers/ai-personas/replacement",
                 "친절하게 답한다");
         var response = new AdminAiPersonaResponse(PERSONA_ID, request.name(), request.profileImageKey(),
                 "https://images.example/replacement", request.instructions());
@@ -104,7 +104,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                         .header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name":"독서 친구","profileImageKey":"prefix/profiles/ai-personas/replacement","instructions":"친절하게 답한다"}
+                                {"name":"독서 친구","profileImageKey":"prefix/book-covers/ai-personas/replacement","instructions":"친절하게 답한다"}
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -127,7 +127,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].personaId").value((int) PERSONA_ID))
                 .andExpect(jsonPath("$[0].name").value("소크라테스"))
-                .andExpect(jsonPath("$[0].profileImageKey").value("prefix/profiles/ai-personas/key"))
+                .andExpect(jsonPath("$[0].profileImageKey").value("prefix/book-covers/ai-personas/key"))
                 .andExpect(jsonPath("$[0].profileImageUrl").value("https://images.example/profile"))
                 .andExpect(jsonPath("$[0].instructions").value("질문한다"));
 
@@ -151,7 +151,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     @DisplayName("파일 메타데이터를 전달하고 업로드 URL과 필수 헤더를 반환한다")
     void issueImageUploadUrl() throws Exception {
         var request = new AiPersonaImageUploadRequest("image/png", PROFILE_IMAGE_BYTES);
-        var response = new AiPersonaImageUploadResponse("prefix/profiles/ai-personas/key", "https://s3.example/upload",
+        var response = new AiPersonaImageUploadResponse("prefix/book-covers/ai-personas/key", "https://s3.example/upload",
                 Instant.parse("2026-12-02T01:00:00Z"), Map.of("Content-Type", "image/png"));
         given(imageUploadService.issueAiPersonaUploadUrl(request)).willReturn(response);
 
@@ -172,11 +172,12 @@ class AdminAiPersonaControllerTest extends ControllerTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "{\"profileImageKey\":\"prefix/profiles/ai-personas/key\",\"instructions\":\"질문한다\"}",
+            "{\"profileImageKey\":\"prefix/book-covers/ai-personas/key\",\"instructions\":\"질문한다\"}",
             "{\"name\":\"소크라테스\",\"instructions\":\"질문한다\"}",
-            "{\"name\":\"소크라테스\",\"profileImageKey\":\"prefix/profiles/ai-personas/key\"}"
+            "{\"name\":\"소크라테스\",\"profileImageKey\":\"prefix/book-covers/ai-personas/key\"}",
+            "{\"name\":\"   \",\"profileImageKey\":\"prefix/book-covers/ai-personas/key\",\"instructions\":\"질문한다\"}"
     })
-    @DisplayName("페르소나 등록의 필수값이 하나라도 없으면 요청을 거절한다")
+    @DisplayName("페르소나 등록의 필수값이 없거나 이름이 공백뿐이면 요청을 거절한다")
     void rejectMissingCreateFields(String body) throws Exception {
         mockMvc.perform(post("/api/admin/ai-personas").header("X-Admin-Token", "controller-test-token")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -213,7 +214,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     }
 
     private AdminAiPersonaResponse persona() {
-        return new AdminAiPersonaResponse(PERSONA_ID, "소크라테스", "prefix/profiles/ai-personas/key",
+        return new AdminAiPersonaResponse(PERSONA_ID, "소크라테스", "prefix/book-covers/ai-personas/key",
                 "https://images.example/profile", "질문한다");
     }
 }

@@ -79,6 +79,8 @@ import yeobaek.backend.support.NotFoundException;
 @Slf4j
 public class CommentService {
 
+    private static final String AI_QUESTION = "aiQuestion";
+
     private final CommentRepository commentRepository;
     private final CommentLikeRepository commentLikeRepository;
     private final CommentReportRepository commentReportRepository;
@@ -181,6 +183,7 @@ public class CommentService {
                                   Long questionTargetAiParticipantId) {
         log.atInfo().addKeyValue(OPERATION, "comment.create")
                 .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
+                .addKeyValue(AI_QUESTION, questionTargetAiParticipantId != null)
                 .log("댓글을 작성합니다.");
 
         SentenceContext context = validateSentenceContext(memberId, clubId, sentenceId);
@@ -201,9 +204,13 @@ public class CommentService {
                 context.sentence().getPassage().getSequence().value(),
                 comment.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant()));
 
-        log.atInfo().addKeyValue(OPERATION, "comment.create").addKeyValue(RESULT, SUCCESS)
+        var completed = log.atInfo().addKeyValue(OPERATION, "comment.create").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId).addKeyValue(SENTENCE_ID, sentenceId)
-                .addKeyValue(COMMENT_ID, comment.getId()).log("댓글을 작성했습니다.");
+                .addKeyValue(COMMENT_ID, comment.getId()).addKeyValue(AI_QUESTION, target != null);
+        if (target != null) {
+            completed = completed.addKeyValue("aiParticipantId", target.getId());
+        }
+        completed.log("댓글을 작성했습니다.");
         return comment;
     }
 

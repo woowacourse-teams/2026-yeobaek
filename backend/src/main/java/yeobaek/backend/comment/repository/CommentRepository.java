@@ -62,7 +62,7 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
 
     @Modifying
     @Query("delete from Comment c where c.aiParticipant.id = :participantId")
-    void deleteAllByAiParticipantId(@Param("participantId") Long participantId);
+    int deleteAllByAiParticipantId(@Param("participantId") Long participantId);
 
     @Query("""
             select c from Comment c

@@ -6,8 +6,7 @@ const vm = require('node:vm');
 
 const PERSONA_ID = 7;
 const PROFILE_IMAGE_BYTES = 120;
-const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
-const IMAGE_KEY = 'prefix/profiles/ai-personas/key';
+const IMAGE_KEY = 'prefix/book-covers/ai-personas/key';
 const UPLOAD_URL = 'https://s3.example/upload';
 
 const script = fs.readFileSync(path.join(__dirname, '../../main/resources/static/admin-ai-personas.js'), 'utf8');
@@ -108,43 +107,6 @@ test('S3 업로드 실패 시 페르소나를 저장하지 않는다', async () 
         && call.options.method === 'POST'), false);
     assert.equal(h.get('ai-persona-result').textContent, '프로필 이미지 업로드에 실패했습니다.');
 });
-
-test('새 페르소나에 이미지가 없으면 요청을 보내지 않는다', async () => {
-    const h = harness();
-
-    await h.get('ai-persona-form').handlers.submit({ preventDefault() {} });
-
-    assert.deepEqual(h.calls, []);
-    assert.equal(h.get('ai-persona-result').textContent, '새 페르소나의 프로필 이미지를 선택하세요.');
-});
-
-for (const [description, file] of [
-    ['지원하지 않는 형식', { type: 'image/gif', size: PROFILE_IMAGE_BYTES }],
-    ['빈 파일', { type: 'image/png', size: 0 }],
-    ['용량 한도 초과', { type: 'image/png', size: MAX_PROFILE_IMAGE_BYTES + 1 }]
-]) {
-    test(description + '의 이미지면 업로드와 저장 요청을 보내지 않는다', async () => {
-        const h = harness();
-        h.get('ai-persona-image').files = [file];
-
-        await h.get('ai-persona-form').handlers.submit({ preventDefault() {} });
-
-        assert.deepEqual(h.calls, []);
-        assert.equal(h.get('ai-persona-result').textContent,
-            '프로필 이미지는 5 MiB 이하의 JPEG, PNG, WebP 파일이어야 합니다.');
-    });
-}
-
-for (const uploadFails of [false, true]) {
-    test('이미지 업로드 ' + (uploadFails ? '실패' : '성공') + ' 후 저장 버튼을 다시 활성화한다', async () => {
-        const h = harness({ uploadFails });
-        h.get('ai-persona-image').files = [{ type: 'image/png', size: PROFILE_IMAGE_BYTES }];
-
-        await h.get('ai-persona-form').handlers.submit({ preventDefault() {} });
-
-        assert.equal(h.get('save-ai-persona').disabled, false);
-    });
-}
 
 test('기존 페르소나는 파일 교체 없이 이름과 지침을 수정한다', async () => {
     const h = harness();

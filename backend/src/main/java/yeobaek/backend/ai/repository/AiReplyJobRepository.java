@@ -59,7 +59,6 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             from AiReplyJob job
             left join Comment question on question.id = job.questionCommentId
             where job.clubId = :clubId and job.questionCommentId = :questionId
-              and (question.id is not null or job.questionWriterId = :memberId)
               and not exists (
                   select mb.id from MemberBlock mb
                   where mb.blocker.id = :memberId and mb.blocked.id = job.questionWriterId

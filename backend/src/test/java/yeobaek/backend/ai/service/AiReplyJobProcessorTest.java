@@ -8,6 +8,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import ch.qos.logback.classic.Level;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +24,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
-import org.springframework.web.client.RestClientException;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
@@ -42,6 +43,7 @@ import yeobaek.backend.comment.domain.Comment;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.comment.service.CommentService;
+import yeobaek.backend.support.LogCapture;
 
 @ExtendWith(MockitoExtension.class)
 class AiReplyJobProcessorTest {
@@ -176,14 +178,30 @@ class AiReplyJobProcessorTest {
         }
 
         @Test
-        @DisplayName("외부 AI가 실패하면 답변을 게시하지 않고 실패를 기록한다")
-        void recordsProviderFailure() {
-            given(client.generate(any())).willThrow(new RestClientException("외부 AI 호출 실패"));
+        @DisplayName("작업 도중 예외가 발생하면 답변을 게시하지 않고 실패를 기록한다")
+        void recordsFailure() {
+            given(client.generate(any())).willThrow(new RuntimeException("작업 실패"));
 
             processor.process(WORK);
 
             verify(jobs).fail(JOB_ID);
             verifyNoInteractions(commentService);
+        }
+
+        @Test
+        @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남긴다")
+        void logsFailureAsError() {
+            given(client.generate(any())).willThrow(new RuntimeException("작업 실패"));
+            given(jobs.fail(JOB_ID)).willReturn(true);
+
+            try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                processor.process(WORK);
+
+                var event = logs.event("aiReply.process", "failure");
+                assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                assertThat(List.of(logs.field(event, "aiReplyJobId"), logs.field(event, "jobStatus"),
+                        logs.field(event, "errorType"))).containsExactly(JOB_ID, "FAILED", "RuntimeException");
+            }
         }
 
         @Nested
@@ -198,17 +216,40 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("게시 가능한 작업은 생성한 답변과 완료 상태를 기록한다")
             void publishesAnswerAndRecordsSuccess(@Mock Comment reply) {
+                givenPublishableJob(reply);
+
+                processor.process(WORK);
+
+                verify(commentService).publishAiReply(question, participant, ANSWER);
+                verify(jobs).succeed(JOB_ID, REPLY_COMMENT_ID);
+            }
+
+            @Test
+            @DisplayName("답변 게시 로그는 처리·생성·질문 후 게시까지의 시간을 남기고 원문을 제외한다")
+            void logsPublicationTimings(@Mock Comment reply) {
+                givenPublishableJob(reply);
+                given(question.getCreatedAt()).willReturn(LocalDateTime.now().minusSeconds(3));
+
+                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiReply.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "replyCommentId")))
+                            .containsExactly("SUCCEEDED", REPLY_COMMENT_ID);
+                    assertThat(List.of(logs.hasField(event, "durationMs"), logs.hasField(event, "generationDurationMs")))
+                            .containsOnly(true);
+                    assertThat((Long) logs.field(event, "replyLatencyMs")).isGreaterThanOrEqualTo(3_000L);
+                    assertThat(logs.structuredText()).doesNotContain(ANSWER.value(), "이 문장은 어떤 의미인가요?");
+                }
+            }
+
+            private void givenPublishableJob(Comment reply) {
                 given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID))
                         .willReturn(Optional.of(participant));
                 given(jobs.lockProcessing(JOB_ID)).willReturn(true);
                 given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
                 given(commentService.publishAiReply(question, participant, ANSWER)).willReturn(reply);
                 given(reply.getId()).willReturn(REPLY_COMMENT_ID);
-
-                processor.process(WORK);
-
-                verify(commentService).publishAiReply(question, participant, ANSWER);
-                verify(jobs).succeed(JOB_ID, REPLY_COMMENT_ID);
             }
 
             /**
@@ -249,8 +290,13 @@ class AiReplyJobProcessorTest {
                 given(jobs.lockProcessing(JOB_ID)).willReturn(true);
                 given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.empty());
 
-                processor.process(WORK);
+                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                    processor.process(WORK);
 
+                    var event = logs.event("aiReply.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "cancelReason")))
+                            .containsExactly("CANCELLED", "question_deleted");
+                }
                 verify(jobs).cancel(JOB_ID);
                 verifyNoInteractions(commentService);
             }

@@ -91,7 +91,17 @@ class AnalyticsEventTest {
                 arguments(AnalyticsEvent.commentDelete(7L), "backend_comment_delete",
                         Map.of("comment_id", 7L)),
                 arguments(AnalyticsEvent.commentReport(7L), "backend_comment_report",
-                        Map.of("comment_id", 7L))
+                        Map.of("comment_id", 7L)),
+                arguments(AnalyticsEvent.aiPersonasView(10L, 2), "backend_ai_personas_view",
+                        Map.of("club_id", 10L, "result_count", 2)),
+                arguments(AnalyticsEvent.aiParticipantsView(10L, 1), "backend_ai_participants_view",
+                        Map.of("club_id", 10L, "result_count", 1)),
+                arguments(AnalyticsEvent.aiParticipantInvite(10L, 3L, 12L), "backend_ai_participant_invite",
+                        Map.of("club_id", 10L, "persona_id", 3L, "ai_participant_id", 12L)),
+                arguments(AnalyticsEvent.aiParticipantExpel(10L, 12L, true), "backend_ai_participant_expel",
+                        Map.of("club_id", 10L, "ai_participant_id", 12L, "delete_comments", true)),
+                arguments(AnalyticsEvent.aiReplyView(10L, 20L, 30L), "backend_ai_reply_view",
+                        Map.of("club_id", 10L, "question_comment_id", 20L, "reply_comment_id", 30L))
         );
     }
 }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -24,6 +25,7 @@ import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ControllerTest;
 import yeobaek.backend.support.ErrorCode;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
 import yeobaek.backend.support.analytics.AnalyticsTracker;
 
 @WebMvcTest(AiReplyController.class)
@@ -78,6 +80,8 @@ class AiReplyControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.aiReplyStatus").value((Object) null));
 
         verify(commentService, times(1)).findAiReply(MEMBER_ID, CLUB_ID, QUESTION_COMMENT_ID);
+        verify(analyticsTracker).track(MEMBER_ID,
+                AnalyticsEvent.aiReplyView(CLUB_ID, QUESTION_COMMENT_ID, REPLY_COMMENT_ID));
     }
 
     @Test
@@ -97,7 +101,7 @@ class AiReplyControllerTest extends ControllerTest {
     }
 
     @Test
-    @DisplayName("답변 대기가 중단돼도 오류 대신 본문 없는 204를 반환한다")
+    @DisplayName("답변 대기가 중단돼도 오류 대신 본문 없는 204를 반환하고 답변 조회 이벤트는 남기지 않는다")
     void returnsNoContentWhenPollingIsInterrupted() throws Exception {
         given(commentService.findAiReply(MEMBER_ID, CLUB_ID, QUESTION_COMMENT_ID)).willAnswer(invocation -> {
             Thread.currentThread().interrupt();
@@ -114,6 +118,7 @@ class AiReplyControllerTest extends ControllerTest {
                 .andExpect(content().string(""));
 
         verify(commentService, times(1)).findAiReply(MEMBER_ID, CLUB_ID, QUESTION_COMMENT_ID);
+        verifyNoInteractions(analyticsTracker);
     }
 
     @Test

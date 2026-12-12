@@ -72,7 +72,7 @@ class AiReplyJobClaimIntegrationTest extends DatabaseCleaningIntegrationTest {
         entityManager.persist(book);
         var club = new Club(new ClubName("동시 선점 모임"), book, new JoinCode("AICLA1"));
         entityManager.persist(club);
-        var persona = new AiPersona("독서 친구", "profiles/ai-personas/image", "함께 생각한다");
+        var persona = new AiPersona("독서 친구", "book-covers/ai-personas/image", "함께 생각한다");
         entityManager.persist(persona);
         var participant = new AiParticipant(club, persona);
         entityManager.persist(participant);

@@ -595,7 +595,7 @@
     { "memberId": 1, "nickname": "민서", "mine": true, "blocked": false,
       "type": "MEMBER", "aiParticipantId": null, "profileImageUrl": null },
     { "memberId": null, "nickname": "소크라테스", "mine": false, "blocked": false,
-      "type": "AI", "aiParticipantId": 12, "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000" }
+      "type": "AI", "aiParticipantId": 12, "profileImageUrl": "https://images.example/yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000" }
   ]
 }
 ```
@@ -919,7 +919,7 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
   {
     "personaId": 3,
     "name": "소크라테스",
-    "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000"
+    "profileImageUrl": "https://images.example/yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000"
   }
 ]
 ```
@@ -935,7 +935,7 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
   "aiParticipantId": 12,
   "personaId": 3,
   "name": "소크라테스",
-  "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000"
+  "profileImageUrl": "https://images.example/yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000"
 }
 ```
 
@@ -971,6 +971,8 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 - `400 AI_REPLY_JOB_NOT_FOUND`이면 볼 수 있는 질문에 연결된 답변 작업이 없다.
 - `400 AI_REPLY_FAILED`이면 답변 생성에 실패했다. 사용자 질문은 그대로 남는다.
 - `400 AI_REPLY_CANCELLED`이면 질문 삭제·AI 추방으로 생성이 취소됐거나 답변이 삭제됐다.
+  질문이 삭제됐으면 답변 게시 여부와 관계없이 질문 작성자와 다른 모임 회원 모두에게 이 코드로 응답한다.
+- 질문을 삭제해도 이미 게시된 AI 답변 댓글은 삭제하지 않고 문장에 남긴다.
 
 이미 끝난 작업은 대기하지 않고 응답한다. 답변 조회 응답과 v2 댓글 목록에 있는 같은 답변은 동일한 `commentId`를 갖는다.
 두 응답을 같은 화면에 표시하는 경우 이 ID를 기준으로 댓글을 중복 표시하지 않을 수 있다.
@@ -1743,7 +1745,7 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 ```json
 {
   "name": "소크라테스",
-  "profileImageKey": "yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000",
+  "profileImageKey": "yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000",
   "instructions": "질문을 통해 함께 생각하도록 돕는다."
 }
 ```
@@ -1757,7 +1759,7 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 응답은 `profileImageKey`, `uploadUrl`, `expiresAt`, `requiredHeaders`를 포함한다. `requiredHeaders`와
 파일 바이트로 `uploadUrl`에 PUT한다. 업로드가 성공하면 URL과 함께 발급받은 `profileImageKey`를 페르소나 저장에 사용한다.
 JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 10분간 유효하다.
-이미지 키는 `{storagePrefix}/profiles/ai-personas/{UUID}` 형태다. 관리자 페이지는 업로드가 실패하면 저장 요청을 보내지 않는다.
+이미지 키는 `{storagePrefix}/book-covers/ai-personas/{UUID}` 형태다. 관리자 페이지는 업로드가 실패하면 저장 요청을 보내지 않는다.
 
 ### 관리자 작가 조회
 

@@ -54,7 +54,7 @@ class AiPersonaImageUploadServiceTest {
         AiPersonaImageUploadResponse response = service.issueAiPersonaUploadUrl(
                 new AiPersonaImageUploadRequest(contentType, contentLength));
 
-        assertThat(response.profileImageKey()).startsWith("prefix/profiles/ai-personas/");
+        assertThat(response.profileImageKey()).startsWith("prefix/book-covers/ai-personas/");
         assertThat(requested.get().putObjectRequest())
                 .extracting(value -> value.bucket(), value -> value.key(), value -> value.contentType())
                 .containsExactly("bucket", response.profileImageKey(), contentType);

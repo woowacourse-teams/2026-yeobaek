@@ -31,6 +31,7 @@ import yeobaek.backend.club.repository.ClubRepository;
 import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
+import yeobaek.backend.support.LogCapture;
 import yeobaek.backend.support.NotFoundException;
 
 @ExtendWith(MockitoExtension.class)
@@ -66,7 +67,7 @@ class AiParticipantServiceTest {
 
     @BeforeEach
     void setUp() {
-        var persona = new AiPersona("소크라테스", "dev/profiles/ai-personas/image", "질문으로 대화를 이끈다.");
+        var persona = new AiPersona("소크라테스", "dev/book-covers/ai-personas/image", "질문으로 대화를 이끈다.");
         ReflectionTestUtils.setField(persona, "id", PERSONA_ID);
         participant = new AiParticipant(club, persona);
         ReflectionTestUtils.setField(participant, "id", AI_PARTICIPANT_ID);
@@ -77,7 +78,7 @@ class AiParticipantServiceTest {
     void findPersonasNotAlreadyParticipating() {
         allowMember();
         given(club.getId()).willReturn(CLUB_ID);
-        var available = new AiPersona("독서 친구", "dev/profiles/ai-personas/available", "친절하게 답한다.");
+        var available = new AiPersona("독서 친구", "dev/book-covers/ai-personas/available", "친절하게 답한다.");
         ReflectionTestUtils.setField(available, "id", INVITABLE_PERSONA_ID);
         given(participantRepository.findParticipantsByClubId(CLUB_ID)).willReturn(List.of(participant));
         given(personaRepository.findAll(Sort.by("id"))).willReturn(List.of(participant.getPersona(), available));
@@ -98,7 +99,7 @@ class AiParticipantServiceTest {
             ReflectionTestUtils.setField(invited, "id", AI_PARTICIPANT_ID);
             return invited;
         });
-        given(imageUrlResolver.resolve("dev/profiles/ai-personas/image")).willReturn("https://images.test/image");
+        given(imageUrlResolver.resolve("dev/book-covers/ai-personas/image")).willReturn("https://images.test/image");
 
         AiParticipantResponse response = service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID);
 
@@ -154,6 +155,38 @@ class AiParticipantServiceTest {
         assertThatThrownBy(() -> service.getClubParticipantForUpdate(CLUB_ID, AI_PARTICIPANT_ID))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PARTICIPANT_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("추방 완료 로그는 취소한 답변 작업 수와 삭제한 AI 댓글 수를 기록한다")
+    void logExpulsionResultCounts() {
+        allowMember();
+        given(club.getId()).willReturn(CLUB_ID);
+        given(participantRepository.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+        given(replyJobs.cancelForParticipant(AI_PARTICIPANT_ID)).willReturn(2);
+        given(commentRepository.deleteAllByAiParticipantId(AI_PARTICIPANT_ID)).willReturn(5);
+
+        try (var logs = new LogCapture(AiParticipantService.class.getName())) {
+            service.expel(MEMBER_ID, CLUB_ID, AI_PARTICIPANT_ID, true);
+
+            var event = logs.event("aiParticipant.expel", "success");
+            assertThat(List.of(logs.field(event, "aiParticipantId"), logs.field(event, "deleteComments"),
+                    logs.field(event, "cancelledJobCount"), logs.field(event, "deletedCommentCount")))
+                    .containsExactly(AI_PARTICIPANT_ID, true, 2, 5);
+        }
+    }
+
+    @Test
+    @DisplayName("이미 추방한 AI는 다시 추방할 수 없고 답변 작업과 댓글을 변경하지 않는다")
+    void rejectExpellingParticipantAlreadyExpelled() {
+        allowMember();
+        participant.expel();
+        given(participantRepository.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+
+        assertThatThrownBy(() -> service.expel(MEMBER_ID, CLUB_ID, AI_PARTICIPANT_ID, true))
+                .isInstanceOfSatisfying(NotFoundException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PARTICIPANT_NOT_FOUND));
+        verifyNoInteractions(replyJobs, commentRepository);
     }
 
     private void allowMember() {

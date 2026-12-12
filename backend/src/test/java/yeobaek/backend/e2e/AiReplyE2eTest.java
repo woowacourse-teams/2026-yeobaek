@@ -210,7 +210,7 @@ class AiReplyE2eTest extends E2eTest {
         long personaId = RestAssured.given().baseUri("http://localhost").port(port).contentType(JSON)
                 .header("X-Admin-Token", "e2e-admin-token")
                 .body(Map.of("name", "독서 친구", "instructions", "질문에 친절히 답하세요.",
-                        "profileImageKey", "yeobaek/profiles/ai-personas/12345678-1234-1234-1234-123456789abc"))
+                        "profileImageKey", "yeobaek/book-covers/ai-personas/12345678-1234-1234-1234-123456789abc"))
                 .post("/api/admin/ai-personas")
                 .then().log().ifValidationFails().statusCode(201)
                 .extract().jsonPath().getLong("personaId");

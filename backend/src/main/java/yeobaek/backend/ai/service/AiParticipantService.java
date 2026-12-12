@@ -1,7 +1,13 @@
 package yeobaek.backend.ai.service;
 
+import static yeobaek.backend.support.LogField.CLUB_ID;
+import static yeobaek.backend.support.LogField.OPERATION;
+import static yeobaek.backend.support.LogField.RESULT;
+import static yeobaek.backend.support.LogField.SUCCESS;
+
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +28,7 @@ import yeobaek.backend.support.NotFoundException;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AiParticipantService {
 
     private final AiPersonaRepository personaRepository;
@@ -70,11 +77,15 @@ public class AiParticipantService {
         AiParticipant participant = getClubParticipantForUpdate(clubId, participantId);
 
         participant.expel();
-        replyJobs.cancelForParticipant(participantId);
+        int cancelledJobCount = replyJobs.cancelForParticipant(participantId);
+        int deletedCommentCount = deleteComments ? commentRepository.deleteAllByAiParticipantId(participantId) : 0;
 
-        if (deleteComments) {
-            commentRepository.deleteAllByAiParticipantId(participantId);
-        }
+        log.atInfo().addKeyValue(OPERATION, "aiParticipant.expel").addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(CLUB_ID, clubId).addKeyValue("aiParticipantId", participantId)
+                .addKeyValue("deleteComments", deleteComments)
+                .addKeyValue("cancelledJobCount", cancelledJobCount)
+                .addKeyValue("deletedCommentCount", deletedCommentCount)
+                .log("AI 참여자를 추방했습니다.");
     }
 
     @Transactional

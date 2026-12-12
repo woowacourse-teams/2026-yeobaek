@@ -96,11 +96,13 @@ class AiReplyLookupServiceTest {
                             exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_REPLY_JOB_NOT_FOUND));
         }
 
-        @Test
-        @DisplayName("원본 질문이 삭제되면 게시된 AI 답변도 취소로 응답한다")
-        void reportsCancellationWhenOriginalQuestionWasDeleted() {
+        @ParameterizedTest
+        @EnumSource(value = Status.class, names = {"PENDING", "SUCCEEDED"})
+        @DisplayName("원본 질문이 삭제됐으면 답변 게시 여부와 관계없이 취소로 응답한다")
+        void reportsCancellationWhenOriginalQuestionWasDeleted(Status status) {
+            Long replyCommentId = status == Status.SUCCEEDED ? REPLY_COMMENT_ID : null;
             given(aiReplyJobRepository.findReply(CLUB_ID, QUESTION_COMMENT_ID, REQUESTER_ID))
-                    .willReturn(Optional.of(new AiReplyLookup(Status.SUCCEEDED, REPLY_COMMENT_ID, null)));
+                    .willReturn(Optional.of(new AiReplyLookup(status, replyCommentId, null)));
 
             assertThatThrownBy(() -> commentService.findAiReply(REQUESTER_ID, CLUB_ID, QUESTION_COMMENT_ID))
                     .isInstanceOfSatisfying(BadRequestException.class,

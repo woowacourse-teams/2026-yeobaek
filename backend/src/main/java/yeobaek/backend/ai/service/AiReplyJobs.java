@@ -24,8 +24,8 @@ public class AiReplyJobs {
     }
 
     @Transactional
-    public void cancelForParticipant(Long participantId) {
-        jobs.cancelForParticipant(participantId);
+    public int cancelForParticipant(Long participantId) {
+        return jobs.cancelForParticipant(participantId);
     }
 
     @Transactional
@@ -48,8 +48,8 @@ public class AiReplyJobs {
     }
 
     @Transactional
-    void fail(Long jobId) {
-        jobs.finishProcessing(jobId, AiReplyJob.Status.FAILED);
+    boolean fail(Long jobId) {
+        return jobs.finishProcessing(jobId, AiReplyJob.Status.FAILED) > 0;
     }
 
     @Transactional
