@@ -139,7 +139,7 @@
   (결합 문자·이모지 조합 등) 중간을 가리키는 위치는 허용하지 않는다.
 - 존재하지 않는 문장은 `400 SENTENCE_NOT_FOUND`, 존재하지만 요청 문단에 속하지 않는 문장,
   필드 조합·타입·범위·문자 경계 오류는 `400 INVALID_REQUEST`다. 오류 시 저장 위치와 시각을 변경하지 않는다.
-  문단과 책의 소속 검증 및 권한 검증은 각 API의 기존 규칙을 따른다.
+  문단과 책의 소속 검증 및 권한 검증은 각 API에 명시된 규칙을 따른다.
 - 기존 진도 저장 v1은 구버전의 `{ "passageId": 1042 }` 요청 계약을 유지한다.
   서버가 요청 문단의 첫 문장 ID와 offset `0`을 채워 저장한다. 첫 문장은 문단 내 `sequence`가
   가장 작은 문장이다. v1의 `passageId`도 필수이며 누락·`null`이면 `400 INVALID_REQUEST`다.
@@ -147,16 +147,28 @@
   한 번에 갱신한다. v1 요청은 기존 정밀 위치가 있어도 요청 문단의 첫 문장·offset `0`으로 덮어쓴다.
 - 기존 저장 기록의 문장·offset도 저장 문단의 첫 문장 ID와 `0`으로 채운다. 기존 정밀 위치가
   있는 기록은 유지하며, 이 데이터 보완으로 `lastReadAt`·진도율·최근 읽기 순서는 변경하지 않는다.
-  저장 기록이 없는 회원에게 새 진도를 만들지는 않는다. 새 응답 계약 적용 전에 데이터 보완을 완료한다.
-- 진도 응답의 `lastReadSentenceId`와 `lastReadCharacterOffset`은 필수이며 `null`을 허용하지 않는다.
-  모임 목록·상세 및 공개방 목록·방문 목록·상세의 `myProgress`, 본문 응답의 `resumePosition`,
-  통합 최근 읽기, 모임·공개방의 진도 저장 v2 성공 응답에 동일하게 적용한다.
-  진도 저장 v1은 정밀 위치 필드를 추가하지 않고 기존 응답 구조를 유지한다.
-- 저장 기록이 없으면 `myProgress`·`resumePosition` 객체 자체가 `null`이다. 객체가 있으면 문장·offset은
-  항상 값이 있으며, 해당 문장·글자가 있는 줄부터 복원한다.
+  저장 기록이 없는 회원에게 새 진도를 만들지는 않는다. 데이터 보완 전 정밀 위치가 없는 기존 기록은
+  조회 응답에서 저장 문단의 첫 문장 ID와 offset `0`으로 보완한다. 기존 기록의 DB 보완은 별도로 진행한다.
+
+**응답별 진도 필드**
+
+목록은 모임 목록·공개방 목록·방문한 공개방 목록이며, 상세와 저장 API는 모임·공개방 모두에 적용한다.
+`✓`는 필수이며 `null`을 허용하지 않는 필드, `—`는 포함하지 않는 필드다.
+
+| 필드·조건 | 목록 `myProgress` | 상세 `myProgress` | 통합 최근 읽기 | 저장 v1 성공 | 저장 v2 성공 |
+|---|---|---|---|---|---|
+| `lastReadPassageSequence` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `lastReadSentenceId` | — | ✓ | — | — | ✓ |
+| `lastReadCharacterOffset` | — | ✓ | — | — | ✓ |
+| `progressRate` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `lastReadAt` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 조회할 읽기 기록이 없을 때 | `myProgress: null` | `myProgress: null` | `204 No Content` | 해당 없음 | 해당 없음 |
+
+- 상세의 `myProgress`가 있으면 해당 문장·글자가 있는 줄부터 복원한다.
   글꼴·화면 너비가 달라져도 같은 본문 위치를 기준으로 다시 배치한다.
-- 진도율은 기존 문단 기준 계산을 유지한다. 같은 문단 안에서 문장·offset만 바뀌어도 새 위치와
+- 진도율은 문단 순서를 기준으로 계산한다. 같은 문단 안에서 문장·offset만 바뀌어도 새 위치와
   `lastReadAt`을 저장하며, 클라이언트는 문단 ID만 같다는 이유로 저장을 생략하지 않는다.
+  문단·문장·offset이 모두 같은 위치를 다시 저장해도 `lastReadAt`은 이번 저장 시각으로 갱신한다.
 - 이어 읽기 시 상세 조회의 `myProgress.lastReadPassageSequence`로 본문 범위를 정하고,
   본문과 텍스트 레이아웃을 준비한 뒤 정밀 위치로 한 번 이동한다. 복원 완료 전 임시 화면 위치를
   저장하지 않는다. 저장 문장을 찾지 못하거나 offset으로 복원할 수 없으면 저장 문단의 처음으로 이동한다.
@@ -362,8 +374,6 @@
     "status": "ACTIVE"
   },
   "lastReadPassageSequence": 42,
-  "lastReadSentenceId": 5012,
-  "lastReadCharacterOffset": 7,
   "progressRate": 13,
   "lastReadAt": "2026-09-23T14:35:00"
 }
@@ -381,8 +391,9 @@
 | `CLUB` | `clubId`, `clubName` | `publicRoomId` |
 
 - `space`, `book`, 진도 필드는 모두 필수이며 `null`이 아니다. `book.coverImageUrl`만 `null`일 수 있다.
-  정밀 위치와 기존 데이터 보완 규칙은 [정밀 이어 읽기 위치](#정밀-이어-읽기-위치-구현-예정)을 따른다.
   Android는 `space.type`을 먼저 판별하여 해당 공간의 API·화면으로 이동한다.
+- 진도 필드는 `lastReadPassageSequence`, `progressRate`, `lastReadAt`이다.
+  독서 화면의 복원 위치는 모임·공개방 상세 API로 조회한다.
 - 탈퇴한 모임의 기록은 제외한다. 가장 최근 기록의 도서가 삭제됐더라도 건너뛰지 않고
   `book.status=DELETED`와 저장된 진도를 반환한다. Android는 이어 읽기를 막는다.
 
@@ -553,8 +564,6 @@
       "book": { "bookId": 1, "title": "운수 좋은 날", "authors": ["현진건"], "coverImageUrl": null, "passageCount": 312, "status": "DELETED" },
       "myProgress": {
         "lastReadPassageSequence": 42,
-        "lastReadSentenceId": 5012,
-        "lastReadCharacterOffset": 7,
         "progressRate": 13,
         "lastReadAt": "2026-08-05T14:30:00"
       }
@@ -562,7 +571,7 @@
   ]
 }
 ```
-- `myProgress`: 아직 읽기 시작 전이면 `null`.
+- `myProgress`: `lastReadPassageSequence`, `progressRate`, `lastReadAt`을 포함한다. 저장된 읽기 기록이 없으면 `null`이다.
 - `progressRate`: 0~100 정수 (반올림). `lastReadPassageSequence ÷ passageCount × 100`.
 - 탈퇴한 모임은 목록에서 제외되며 `memberCount`는 참여 중인 회원만 집계한다.
 - 삭제된 도서의 모임도 목록에서 제거하지 않는다. 도서 식별 정보와 저장된 진도는 그대로
@@ -595,7 +604,8 @@
   ]
 }
 ```
-- `myProgress`: 내 모임 목록과 동일 형태. 아직 읽기 시작 전이면 `null`.
+- `myProgress`: `lastReadPassageSequence`, `lastReadSentenceId`, `lastReadCharacterOffset`, `progressRate`,
+  `lastReadAt`을 포함한다. 저장된 읽기 기록이 없으면 `null`이다.
 - `members`는 참여 중인 회원과 AI를 반환한다. 회원을 먼저 반환한 뒤 AI를 나열한다.
   `type`은 `MEMBER` 또는 `AI`다. AI는 `memberId=null`, `mine=false`, `blocked=false`이며
   `aiParticipantId`와 `profileImageUrl`을 제공한다. 회원은 두 AI 필드가 `null`이다.
@@ -632,20 +642,10 @@
         }
       ]
     }
-  ],
-  "resumePosition": {
-    "lastReadPassageSequence": 42,
-    "lastReadSentenceId": 5012,
-    "lastReadCharacterOffset": 7
-  }
+  ]
 }
 ```
-- `resumePosition`: 요청 회원의 해당 모임 마지막 저장 위치. 기록이 없으면 `null`이다.
-  객체가 있으면 위 세 필드는 모두 필수이며 `null`을 허용하지 않는다.
-  조회 범위 밖의 저장 위치도 그대로 반환한다. `passages: []`여도 저장 기록이 있으면 객체를 반환한다.
-- `resumePosition`은 반환된 본문의 시작 위치가 아니라 저장된 재개 위치다. 추가 본문 로딩·목차 이동·
-  댓글 문장 이동 때는 자동 복원하지 않으며, 최초 이어 읽기에서만 사용한다. 현재 요청 범위 밖이면
-  해당 문단이 포함된 범위를 먼저 불러온다. 본문 조회 자체는 저장 위치·`lastReadAt`을 변경하지 않는다.
+- 본문 조회 자체는 저장 위치·`lastReadAt`을 변경하지 않는다.
 - `Passage`는 문단을 나타내는 컨테이너이며 문단 원문이나 문단 전체 댓글 수를 별도 필드로 제공하지 않는다.
 - `sentences`는 문단에 속한 문장을 `sequence` 오름차순으로 반환한다.
 - 문장의 `sequence`는 해당 문단 안에서 1부터 시작하는 순서다. `commentCount`는 이 모임에서 해당
@@ -1055,15 +1055,18 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 | 도서 요약 | `passageCount` | 정수, 전체 문단 수 |
 | 도서 요약 | `status` | `ACTIVE`일 때만 읽기 허용 |
 | 진도 | `lastReadPassageSequence` | 정수, 최근 열람 문단의 도서 전체 순서 |
-| 진도 | `lastReadSentenceId` | 문장 ID. 기존 기록·v1 저장 요청은 저장 문단의 첫 문장 ID로 보완 |
-| 진도 | `lastReadCharacterOffset` | 0부터 시작하는 UTF-16 코드 단위 offset. 기존 기록·v1 저장 요청은 `0`으로 보완 |
 | 진도 | `progressRate` | 0~100 정수. `lastReadPassageSequence / passageCount * 100` 반올림 |
 | 진도 | `lastReadAt` | 마지막 진도 저장 시각 |
+| 정밀 진도 | `lastReadPassageSequence`, `progressRate`, `lastReadAt` | 위 진도와 동일 |
+| 정밀 진도 | `lastReadSentenceId` | 문장 ID. 기존 기록·v1 저장 요청은 저장 문단의 첫 문장 ID로 보완 |
+| 정밀 진도 | `lastReadCharacterOffset` | 0부터 시작하는 UTF-16 코드 단위 offset. 기존 기록·v1 저장 요청은 `0`으로 보완 |
 | 공개방 요약 | `publicRoomId` | 공개방 ID |
 | 공개방 요약 | `book` | 도서 요약 |
 | 공개방 요약 | `myProgress` | 진도. 저장한 적이 없으면 `null` |
 
-`myProgress=null`이면 첫 문단부터 시작한다. 저장 위치의 복원은 [정밀 이어 읽기 위치](#정밀-이어-읽기-위치-구현-예정)를 따른다.
+공개방 목록·방문한 공개방 목록의 `myProgress`는 위 표의 진도 필드 3개를 포함한다.
+공개방 상세의 `myProgress`는 문장 ID·글자 위치를 포함하는 정밀 진도 구조를 사용한다.
+상세의 `myProgress=null`이면 첫 문단부터 시작한다. 저장 위치의 복원은 [정밀 이어 읽기 위치](#정밀-이어-읽기-위치-구현-예정)를 따른다.
 
 #### 공개방의 삭제 도서와 오류
 
@@ -1144,7 +1147,9 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 
 `GET /api/public-rooms/{publicRoomId}`
 
-응답 `200`은 공개방 요약에 `lastVisitedAt`을 추가한 객체다.
+응답 `200`은 `publicRoomId`, `book`, `myProgress`, `lastVisitedAt`을 포함한다.
+`myProgress`는 [공개방 응답 데이터](#공개방-응답-데이터)의 정밀 진도 필드를 포함하며,
+저장된 읽기 기록이 없으면 `null`이다.
 
 ```json
 {
@@ -1157,13 +1162,19 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
     "passageCount": 312,
     "status": "ACTIVE"
   },
-  "myProgress": null,
-  "lastVisitedAt": null
+  "myProgress": {
+    "lastReadPassageSequence": 42,
+    "lastReadSentenceId": 5012,
+    "lastReadCharacterOffset": 7,
+    "progressRate": 13,
+    "lastReadAt": "2026-09-23T14:35:00"
+  },
+  "lastVisitedAt": "2026-09-23T14:00:00"
 }
 ```
 
 - 방문 기록이 없으면 `lastVisitedAt=null`이다. 방문 여부와 관계없이 조회할 수 있다.
-- 목차는 `book.bookId`로 기존 `GET /api/books/{bookId}`를 호출해 얻는다.
+- 목차는 `book.bookId`로 `GET /api/books/{bookId}`를 호출해 얻는다.
 - 삭제된 책도 이미 알고 있는 공개방 ID로 조회하면 식별 정보·저장 진도와 `book.status=DELETED`를
   반환한다. 이 조회는 읽기 허용을 뜻하지 않는다.
 
@@ -1197,9 +1208,6 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 
 응답 `200`의 구조는 [모임 본문 범위 조회](#모임-본문-범위-조회)와 같다.
 `commentCount`는 **이 공개방에서 요청 회원에게 보이는 댓글 수**다.
-
-`resumePosition`은 요청 회원의 **이 공개방** 마지막 저장 위치다.
-저장 기록이 없으면 `null`이다. 범위 밖 위치 반환과 최초 복원 규칙은 [모임 본문 범위 조회](#모임-본문-범위-조회)을 따른다.
 
 #### 공개방 진도 갱신 v2 (구현 예정)
 
