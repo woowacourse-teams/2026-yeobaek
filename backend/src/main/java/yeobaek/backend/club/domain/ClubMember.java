@@ -99,6 +99,10 @@ public class ClubMember {
         return lastRead == null ? null : lastRead.getLastReadAt();
     }
 
+    public void ensureBookAvailable() {
+        club.ensureBookAvailable();
+    }
+
     public void ensureJoined() {
         if (!isJoined()) {
             throw new ForbiddenException(
