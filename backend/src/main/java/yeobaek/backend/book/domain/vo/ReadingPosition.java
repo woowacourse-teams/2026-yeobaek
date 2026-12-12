@@ -1,45 +1,46 @@
 package yeobaek.backend.book.domain.vo;
 
-import jakarta.persistence.AttributeOverride;
-import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Embedded;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import lombok.AccessLevel;
-import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
 
 @Embeddable
 @Getter
-@EqualsAndHashCode
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ReadingPosition {
 
-    @Column(name = "passage_id", nullable = false)
-    private Long passageId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "passage_id")
+    private Passage passage;
 
-    @Column(name = "sentence_id", nullable = false)
-    private Long sentenceId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "sentence_id")
+    private Sentence sentence;
 
     @Embedded
-    @AttributeOverride(name = "offset", column = @Column(name = "character_offset", nullable = false))
     private CharacterOffset characterOffset;
 
-    private ReadingPosition(Long passageId, Long sentenceId, CharacterOffset characterOffset) {
-        this.passageId = passageId;
-        this.sentenceId = sentenceId;
+    private ReadingPosition(Passage passage, Sentence sentence, CharacterOffset characterOffset) {
+        this.passage = passage;
+        this.sentence = sentence;
         this.characterOffset = characterOffset;
     }
 
-    public static ReadingPosition of(Long passageId, Sentence sentence, int characterOffset) {
-        validateSentenceBelongsToPassage(passageId, sentence);
+    public static ReadingPosition of(Passage passage, Sentence sentence, int characterOffset) {
+        validateSentenceBelongsToPassage(passage, sentence);
         CharacterOffset offset = sentence.createCharacterOffset(characterOffset);
-        return new ReadingPosition(passageId, sentence.getId(), offset);
+        return new ReadingPosition(passage, sentence, offset);
     }
 
-    private static void validateSentenceBelongsToPassage(Long passageId, Sentence sentence) {
-        if (!sentence.belongsToPassage(passageId)) {
+    private static void validateSentenceBelongsToPassage(Passage passage, Sentence sentence) {
+        if (!sentence.belongsToPassage(passage.getId())) {
             throw new IllegalArgumentException("문장이 요청한 문단에 속하지 않습니다.");
         }
     }

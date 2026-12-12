@@ -18,8 +18,8 @@ class ReadingPositionTest {
     private final Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
 
     @Test
-    @DisplayName("읽기 위치에서 문단 ID와 문장 ID 및 글자 위치를 조회할 수 있다")
-    void exposesPassageIdAndSentenceIdAndCharacterOffset() {
+    @DisplayName("읽기 위치에서 문단과 문장 및 글자 위치를 조회할 수 있다")
+    void exposesPassageAndSentenceAndCharacterOffset() {
         SentenceContent firstContent = new SentenceContent("첫 번째 문장");
         SentenceContent secondContent = new SentenceContent("두 번째 문장");
         Passage passage = new Passage(chapter, 3, List.of(firstContent, secondContent));
@@ -28,23 +28,24 @@ class ReadingPositionTest {
         ReflectionTestUtils.setField(passage, "id", 1042L);
         ReflectionTestUtils.setField(sentence, "id", 5012L);
 
-        ReadingPosition position = ReadingPosition.of(passage.getId(), sentence, 3);
+        ReadingPosition position = ReadingPosition.of(passage, sentence, 3);
 
-        assertThat(position.getPassageId()).isEqualTo(passage.getId());
-        assertThat(position.getSentenceId()).isEqualTo(sentence.getId());
+        assertThat(position.getPassage()).isSameAs(passage);
+        assertThat(position.getSentence()).isSameAs(sentence);
         assertThat(position.getCharacterOffset()).isEqualTo(expectedOffset);
     }
 
     @Test
-    @DisplayName("조회한 문장이 요청한 문단 ID에 속하지 않으면 읽기 위치를 생성할 수 없다")
+    @DisplayName("조회한 문장이 요청한 문단에 속하지 않으면 읽기 위치를 생성할 수 없다")
     void rejectsSentenceFromAnotherPassage() {
-        Long requestedPassageId = 1042L;
+        Passage passage = new Passage(chapter, 1, List.of(new SentenceContent("요청 문단의 문장")));
         Passage anotherPassage = new Passage(chapter, 2, List.of(new SentenceContent("다른 문단의 문장")));
         Sentence anotherSentence = anotherPassage.getSentences().getFirst();
+        ReflectionTestUtils.setField(passage, "id", 1042L);
         ReflectionTestUtils.setField(anotherPassage, "id", 1043L);
         ReflectionTestUtils.setField(anotherSentence, "id", 5013L);
 
-        assertThatThrownBy(() -> ReadingPosition.of(requestedPassageId, anotherSentence, 0))
+        assertThatThrownBy(() -> ReadingPosition.of(passage, anotherSentence, 0))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -56,7 +57,7 @@ class ReadingPositionTest {
         ReflectionTestUtils.setField(passage, "id", 1042L);
         ReflectionTestUtils.setField(sentence, "id", 5012L);
 
-        assertThatThrownBy(() -> ReadingPosition.of(passage.getId(), sentence, 3))
+        assertThatThrownBy(() -> ReadingPosition.of(passage, sentence, 3))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

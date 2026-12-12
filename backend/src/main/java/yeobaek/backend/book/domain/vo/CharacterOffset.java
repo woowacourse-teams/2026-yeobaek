@@ -1,6 +1,5 @@
 package yeobaek.backend.book.domain.vo;
 
-import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import java.text.BreakIterator;
 import java.util.Locale;
@@ -13,7 +12,6 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class CharacterOffset {
 
-    @Column(name = "value", nullable = false)
     private int offset;
 
     private CharacterOffset(int value) {
