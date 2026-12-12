@@ -87,6 +87,41 @@ class PassageControllerTest extends ControllerTest {
     }
 
     @Test
+    @DisplayName("v2 본문 범위는 AI 답변이 포함된 문장별 댓글 수를 반환한다")
+    void findPassagesWithAi() throws Exception {
+        long memberId = 1L;
+        long clubId = 7L;
+        long passageId = 1042L;
+        long chapterId = 2L;
+        long sentenceId = 5012L;
+        int passageSequence = 42;
+
+        givenValidMember(memberId);
+        var response = new PassagesResponse(List.of(new PassageResponse(passageId, passageSequence, chapterId,
+                List.of(new SentenceResponse(sentenceId, 1, "첫 번째 문장.", 2)))));
+        given(passageService.findPassagesWithAi(memberId, clubId, passageSequence, passageSequence))
+                .willReturn(response);
+
+        mockMvc.perform(get("/api/v2/clubs/{clubId}/passages", clubId)
+                        .header("X-Member-Id", String.valueOf(memberId))
+                        .param("from", String.valueOf(passageSequence))
+                        .param("to", String.valueOf(passageSequence)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.passages.length()").value(1))
+                .andExpect(jsonPath("$.passages[0].passageId").value(passageId))
+                .andExpect(jsonPath("$.passages[0].sequence").value(passageSequence))
+                .andExpect(jsonPath("$.passages[0].chapterId").value(chapterId))
+                .andExpect(jsonPath("$.passages[0].sentences.length()").value(1))
+                .andExpect(jsonPath("$.passages[0].sentences[0].sentenceId").value(sentenceId))
+                .andExpect(jsonPath("$.passages[0].sentences[0].sequence").value(1))
+                .andExpect(jsonPath("$.passages[0].sentences[0].content").value("첫 번째 문장."))
+                .andExpect(jsonPath("$.passages[0].sentences[0].commentCount").value(2));
+
+        verify(passageService, times(1)).findPassagesWithAi(memberId, clubId, passageSequence, passageSequence);
+    }
+
+    @Test
     @DisplayName("필수 to 파라미터가 없으면 서비스를 호출하지 않는다")
     void rejectMissingToParameter() throws Exception {
         givenValidMember(2L);

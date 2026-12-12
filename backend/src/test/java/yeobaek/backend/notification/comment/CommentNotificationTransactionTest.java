@@ -52,6 +52,10 @@ import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import yeobaek.backend.ai.repository.AiReplyJobRepository;
+import yeobaek.backend.ai.service.AiParticipantService;
+import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
+import yeobaek.backend.ai.service.AiReplyJobs;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.ContentSequence;
@@ -110,6 +114,18 @@ class CommentNotificationTransactionTest {
 
     @MockitoBean
     private CommentRepository commentRepository;
+
+    @MockitoBean
+    private AiParticipantService aiParticipantService;
+
+    @MockitoBean
+    private AiReplyJobs aiReplyJobs;
+
+    @MockitoBean
+    private AiReplyJobRepository aiReplyJobRepository;
+
+    @MockitoBean
+    private AiProfileImageUrlResolver aiProfileImageUrlResolver;
 
     @MockitoBean
     private CommentLikeRepository commentLikeRepository;

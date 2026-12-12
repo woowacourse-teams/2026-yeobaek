@@ -1,0 +1,251 @@
+package yeobaek.backend.ai.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.CANCELLED;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.FAILED;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.PENDING;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.PROCESSING;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.SUCCEEDED;
+
+import jakarta.persistence.EntityManager;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.domain.AiReplyJob;
+import yeobaek.backend.ai.repository.AiReplyJobRepository;
+import yeobaek.backend.book.domain.Book;
+import yeobaek.backend.book.domain.Chapter;
+import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.vo.BookTitle;
+import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.SentenceContent;
+import yeobaek.backend.club.domain.Club;
+import yeobaek.backend.club.domain.ClubMember;
+import yeobaek.backend.club.domain.vo.ClubName;
+import yeobaek.backend.club.domain.vo.JoinCode;
+import yeobaek.backend.comment.domain.Comment;
+import yeobaek.backend.comment.domain.vo.CommentContent;
+import yeobaek.backend.member.domain.Member;
+import yeobaek.backend.member.domain.vo.Nickname;
+import yeobaek.backend.support.IntegrationTest;
+
+class AiReplyJobsTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private AiReplyJobs jobs;
+    @Autowired
+    private AiReplyJobRepository repository;
+
+    private Club club;
+    private Member writer;
+    private AiParticipant participant;
+    private Comment question;
+
+    @BeforeEach
+    void setUp() {
+        var book = new Book(new BookTitle("AI 작업 테스트 도서"), null, null, 1, null, null, null, null, null);
+        entityManager.persist(book);
+        var chapter = new Chapter(book, new ChapterTitle("첫 장"), 1);
+        entityManager.persist(chapter);
+        var passage = new Passage(chapter, 1, List.of(new SentenceContent("질문할 문장")));
+        entityManager.persist(passage);
+        club = new Club(new ClubName("독서 모임"), book, new JoinCode("AIJOB1"));
+        entityManager.persist(club);
+        writer = new Member(new Nickname("질문한 회원"));
+        entityManager.persist(writer);
+        var membership = new ClubMember(writer, club);
+        entityManager.persist(membership);
+        var persona = new AiPersona("독서 친구", "book-covers/ai-personas/image", "함께 생각한다");
+        entityManager.persist(persona);
+        participant = new AiParticipant(club, persona);
+        entityManager.persist(participant);
+        question = Comment.question(membership, passage.getSentences().getFirst(), new CommentContent("어떤 의미인가요?"),
+                participant);
+        entityManager.persist(question);
+    }
+
+    @Nested
+    @DisplayName("답변 작업 등록")
+    class Registration {
+
+        @Test
+        @DisplayName("질문과 대상 AI를 대기 작업으로 저장한다")
+        void savesPendingWorkForTheQuestion() {
+            Long jobId = enqueueQuestion();
+
+            assertThat(storedJob(jobId))
+                    .extracting(AiReplyJob::getQuestionCommentId, AiReplyJob::getAiParticipantId, AiReplyJob::getStatus)
+                    .containsExactly(question.getId(), participant.getId(), PENDING);
+        }
+
+        /**
+         * 목적: 같은 질문에 답변 작업이 중복 등록되는 것을 방지한다.
+         * 방법: 동일한 질문으로 두 작업을 등록하면 실제 MySQL 유일 제약이 거절하는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 댓글 답변 작업 처리.
+         */
+        @Test
+        @DisplayName("같은 질문에는 답변 작업을 한 건만 등록할 수 있다")
+        void rejectsDuplicateWorkForTheQuestion() {
+            enqueueQuestion();
+
+            assertThatThrownBy(() -> {
+                jobs.enqueue(club.getId(), question.getId(), writer.getId(), participant.getId());
+                entityManager.flush();
+            }).isInstanceOf(DataIntegrityViolationException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("대기 작업 선점")
+    class Claiming {
+
+        @Test
+        @DisplayName("선점한 작업의 질문과 대상 AI를 반환하고 처리 중으로 저장한다")
+        void claimsPendingWork() {
+            Long jobId = enqueueQuestion();
+
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+
+            assertThat(work).isEqualTo(new AiReplyJobs.Work(jobId, question.getId(), participant.getId()));
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(PROCESSING);
+        }
+
+        @Test
+        @DisplayName("대기 작업이 없으면 선점 결과가 비어 있다")
+        void returnsEmptyWhenNoWorkIsPending() {
+            assertThat(jobs.claimPendingJob()).isEmpty();
+        }
+
+        /**
+         * 목적: 이미 시작한 답변 작업이 다시 실행되는 것을 방지한다.
+         * 방법: 처리 중으로 저장된 작업을 다음 선점에서 가져오지 않는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 댓글 답변 작업 처리.
+         */
+        @Test
+        @DisplayName("처리 중인 작업은 다시 선점하지 않는다")
+        void excludesProcessingWork() {
+            enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+
+            assertThat(jobs.claimPendingJob()).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("게시 가능한 작업 확인")
+    class PublicationEligibility {
+
+        @Test
+        @DisplayName("잠근 작업이 처리 중이면 게시할 수 있다")
+        void allowsProcessingWork() {
+            enqueueQuestion();
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+
+            assertThat(jobs.lockProcessing(work.id())).isTrue();
+        }
+
+        @Test
+        @DisplayName("잠근 작업이 취소됐으면 게시할 수 없다")
+        void rejectsCancelledWork() {
+            enqueueQuestion();
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+            jobs.cancel(work.id());
+
+            assertThat(jobs.lockProcessing(work.id())).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("질문 삭제와 작업 취소")
+    class Cancellation {
+
+        @Test
+        @DisplayName("질문 ID로 대기 작업을 취소한다")
+        void cancelsPendingWork() {
+            Long jobId = enqueueQuestion();
+
+            jobs.cancelForQuestion(question.getId());
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
+        }
+
+        @Test
+        @DisplayName("질문 ID로 처리 중인 작업도 취소한다")
+        void cancelsProcessingWork() {
+            Long jobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+
+            jobs.cancelForQuestion(question.getId());
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
+        }
+
+        @Test
+        @DisplayName("이미 게시를 마친 답변 작업은 질문 ID로 취소해도 완료 상태를 유지한다")
+        void retainsSucceededWork() {
+            Long jobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+            Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
+            entityManager.persist(reply);
+            jobs.succeed(jobId, reply.getId());
+
+            jobs.cancelForQuestion(question.getId());
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(SUCCEEDED);
+        }
+
+    }
+
+    @Nested
+    @DisplayName("생성 실패 기록")
+    class Failure {
+
+        @Test
+        @DisplayName("처리 중인 작업의 생성 실패를 저장한다")
+        void failsProcessingWork() {
+            Long jobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+
+            jobs.fail(jobId);
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(FAILED);
+        }
+
+        /**
+         * 목적: 질문 삭제나 AI 추방으로 취소된 작업 상태를 늦은 실패 처리로 덮어쓰지 않는다.
+         * 방법: 취소된 작업에 실패 처리를 실행한 뒤 DB의 취소 상태를 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 댓글 답변 게시 중 취소.
+         */
+        @Test
+        @DisplayName("취소 뒤 도착한 생성 실패는 취소 상태를 유지한다")
+        void retainsCancellationAfterLateFailure() {
+            Long jobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+            jobs.cancel(jobId);
+
+            jobs.fail(jobId);
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
+        }
+    }
+
+    private Long enqueueQuestion() {
+        jobs.enqueue(club.getId(), question.getId(), writer.getId(), participant.getId());
+        return repository.findAllByQuestionCommentIdIn(List.of(question.getId())).getFirst().getId();
+    }
+
+    private AiReplyJob storedJob(Long jobId) {
+        entityManager.flush();
+        entityManager.clear();
+        return repository.findById(jobId).orElseThrow();
+    }
+}

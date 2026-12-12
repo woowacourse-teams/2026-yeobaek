@@ -31,8 +31,10 @@ import yeobaek.backend.club.domain.vo.JoinCode;
 import yeobaek.backend.club.dto.ClubBookResponse;
 import yeobaek.backend.club.dto.ClubCreateResponse;
 import yeobaek.backend.club.dto.ClubDetailResponse;
+import yeobaek.backend.club.dto.ClubDetailV2Response;
 import yeobaek.backend.club.dto.ClubJoinResponse;
 import yeobaek.backend.club.dto.ClubMemberResponse;
+import yeobaek.backend.club.dto.ClubParticipantResponse;
 import yeobaek.backend.club.dto.MyClubResponse;
 import yeobaek.backend.club.dto.MyClubsResponse;
 import yeobaek.backend.club.dto.MyProgressResponse;
@@ -234,6 +236,9 @@ class ClubControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.members[0].nickname").value("민서"))
                 .andExpect(jsonPath("$.members[0].mine").value(true))
                 .andExpect(jsonPath("$.members[0].blocked").value(false))
+                .andExpect(jsonPath("$.members[0].type").doesNotExist())
+                .andExpect(jsonPath("$.members[0].aiParticipantId").doesNotExist())
+                .andExpect(jsonPath("$.members[0].profileImageUrl").doesNotExist())
                 .andExpect(jsonPath("$.members[1].memberId").value(8))
                 .andExpect(jsonPath("$.members[1].nickname").value("지수"))
                 .andExpect(jsonPath("$.members[1].mine").value(false))
@@ -242,6 +247,60 @@ class ClubControllerTest extends ControllerTest {
         verify(clubService, times(1)).findDetail(4L, 10L);
         verify(analyticsTracker).track(4L,
                 AnalyticsEvent.clubView(10L, 5L, 2, 13, "ACTIVE"));
+    }
+
+    @Test
+    @DisplayName("모임 상세 v2는 AI 참여자를 포함하는 응답 계약을 반환한다")
+    void findClubDetailV2() throws Exception {
+        long memberId = 4L;
+        long clubId = 10L;
+        long bookId = 5L;
+        long aiParticipantId = 12L;
+        int passageCount = 312;
+
+        givenValidMember(memberId);
+        var response = new ClubDetailV2Response(clubId, "독서 모임", "A3F9KQ",
+                new ClubBookResponse(bookId, "운수 좋은 날", List.of("현진건"), null, passageCount,
+                        BookStatus.ACTIVE, List.of(), List.of()),
+                null,
+                List.of(new ClubParticipantResponse(memberId, "민서", true, false, "MEMBER", null, null),
+                        new ClubParticipantResponse(null, "독서 친구", false, false, "AI", aiParticipantId,
+                                "https://images.test/ai-profile")));
+        given(clubService.findDetailV2(memberId, clubId)).willReturn(response);
+
+        mockMvc.perform(get("/api/v2/clubs/{clubId}", clubId).header("X-Member-Id", String.valueOf(memberId)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.clubId").value(clubId))
+                .andExpect(jsonPath("$.name").value("독서 모임"))
+                .andExpect(jsonPath("$.joinCode").value("A3F9KQ"))
+                .andExpect(jsonPath("$.book.bookId").value(bookId))
+                .andExpect(jsonPath("$.book.title").value("운수 좋은 날"))
+                .andExpect(jsonPath("$.book.authors[0]").value("현진건"))
+                .andExpect(jsonPath("$.book.coverImageUrl").value((Object) null))
+                .andExpect(jsonPath("$.book.passageCount").value(passageCount))
+                .andExpect(jsonPath("$.book.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.book.genres").isEmpty())
+                .andExpect(jsonPath("$.book.hashtags").isEmpty())
+                .andExpect(jsonPath("$.myProgress").value((Object) null))
+                .andExpect(jsonPath("$.members.length()").value(2))
+                .andExpect(jsonPath("$.members[0].memberId").value(memberId))
+                .andExpect(jsonPath("$.members[0].nickname").value("민서"))
+                .andExpect(jsonPath("$.members[0].mine").value(true))
+                .andExpect(jsonPath("$.members[0].blocked").value(false))
+                .andExpect(jsonPath("$.members[0].type").value("MEMBER"))
+                .andExpect(jsonPath("$.members[0].aiParticipantId").value((Object) null))
+                .andExpect(jsonPath("$.members[0].profileImageUrl").value((Object) null))
+                .andExpect(jsonPath("$.members[1].memberId").value((Object) null))
+                .andExpect(jsonPath("$.members[1].nickname").value("독서 친구"))
+                .andExpect(jsonPath("$.members[1].mine").value(false))
+                .andExpect(jsonPath("$.members[1].blocked").value(false))
+                .andExpect(jsonPath("$.members[1].type").value("AI"))
+                .andExpect(jsonPath("$.members[1].aiParticipantId").value(aiParticipantId))
+                .andExpect(jsonPath("$.members[1].profileImageUrl").value("https://images.test/ai-profile"));
+
+        verify(clubService).findDetailV2(memberId, clubId);
+        verify(analyticsTracker).track(memberId, AnalyticsEvent.clubView(clubId, bookId, 2, null, "ACTIVE"));
     }
 
     @Test

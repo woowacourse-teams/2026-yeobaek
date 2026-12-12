@@ -1,0 +1,235 @@
+package yeobaek.backend.ai.service;
+
+import static yeobaek.backend.support.LogField.OPERATION;
+import static yeobaek.backend.support.LogField.RESULT;
+import static yeobaek.backend.support.LogField.SUCCESS;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.slf4j.spi.LoggingEventBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClientResponseException;
+import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiReplyJob.Status;
+import yeobaek.backend.ai.repository.AiParticipantRepository;
+import yeobaek.backend.ai.service.AiReplyJobs.Work;
+import yeobaek.backend.book.domain.Book;
+import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
+import yeobaek.backend.book.repository.AuthorBookRepository;
+import yeobaek.backend.book.repository.PassageRepository;
+import yeobaek.backend.comment.domain.Comment;
+import yeobaek.backend.comment.domain.vo.CommentContent;
+import yeobaek.backend.comment.repository.CommentRepository;
+import yeobaek.backend.comment.service.CommentService;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AiReplyJobProcessor {
+
+    private static final String PROCESS_OPERATION = "aiReply.process";
+    private static final String AI_REPLY_JOB_ID = "aiReplyJobId";
+    private static final String QUESTION_COMMENT_ID = "questionCommentId";
+    private static final String AI_PARTICIPANT_ID = "aiParticipantId";
+    private static final String QUESTION_DELETED = "question_deleted";
+    private static final String AI_EXPELLED = "ai_expelled";
+    private static final String ALREADY_CANCELLED = "already_cancelled";
+
+    private final AiReplyJobs jobs;
+    private final AiParticipantRepository participants;
+    private final CommentRepository comments;
+    private final PassageRepository passages;
+    private final AuthorBookRepository authors;
+    private final CommentService commentService;
+    private final OpenAiReplyClient client;
+    private final PlatformTransactionManager transactionManager;
+
+    public void process(AiReplyJobs.Work work) {
+        var progress = new Progress(System.nanoTime());
+        log.atInfo().addKeyValue(OPERATION, PROCESS_OPERATION).addKeyValue(AI_REPLY_JOB_ID, work.id())
+                .addKeyValue(QUESTION_COMMENT_ID, work.questionCommentId())
+                .addKeyValue(AI_PARTICIPANT_ID, work.aiParticipantId())
+                .log("AI 답변 작업 처리를 시작합니다.");
+        try {
+            Preparation preparation = preparePrompt(work);
+            if (preparation.cancelReason() != null) {
+                jobs.cancel(work.id());
+                logCancelled(work, progress, preparation.cancelReason());
+                return;
+            }
+            progress.questionCreatedAt = preparation.questionCreatedAt();
+
+            long generationStartedAt = System.nanoTime();
+            CommentContent answer = client.generate(preparation.prompt());
+            progress.generationDurationMs = elapsedMs(generationStartedAt);
+
+            Publication publication = new TransactionTemplate(transactionManager)
+                    .execute(status -> publish(work, answer));
+            if (publication.replyCommentId() == null) {
+                logCancelled(work, progress, publication.cancelReason());
+                return;
+            }
+            logSucceeded(work, progress, publication.replyCommentId());
+        } catch (RuntimeException exception) {
+            // 잡지 않은 예외는 작업을 PROCESSING에 남겨 답변 대기가 끝나지 않으므로 모두 실패로 기록한다.
+            fail(work, progress, exception);
+        }
+    }
+
+    private Preparation preparePrompt(Work work) {
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.setReadOnly(true);
+
+        return transaction.execute(status -> {
+            Optional<AiParticipant> participant = participants.findParticipantById(work.aiParticipantId());
+            Optional<Comment> question = comments.findById(work.questionCommentId());
+            if (question.isEmpty()) {
+                return Preparation.cancelled(QUESTION_DELETED);
+            }
+            if (participant.isEmpty()) {
+                return Preparation.cancelled(AI_EXPELLED);
+            }
+            Comment comment = question.orElseThrow();
+            return new Preparation(buildPrompt(participant.orElseThrow(), comment), comment.getCreatedAt(), null);
+        });
+    }
+
+    private AiReplyPrompt buildPrompt(AiParticipant participant, Comment question) {
+        Sentence sentence = question.getSentence();
+        Passage passage = sentence.getPassage();
+        Book book = passage.getChapter().getBook();
+        int sequence = passage.getSequence().value();
+
+        List<String> authorNames = authors.findAllWithAuthorByBookIdIn(List.of(book.getId())).stream()
+                .map(link -> link.getAuthor().getName().value())
+                .sorted()
+                .toList();
+        List<String> paragraphs = passages.findRangeByBookId(book.getId(), sequence - 1, sequence + 1).stream()
+                .map(this::passageText)
+                .toList();
+
+        return new AiReplyPrompt(
+                participant.getPersona().getInstructions(),
+                book.getTitle().value(),
+                authorNames,
+                sentence.getContent(),
+                paragraphs,
+                question.getContent()
+        );
+    }
+
+    private Publication publish(AiReplyJobs.Work work, CommentContent content) {
+        // 교착 상태를 피하기 위해 참여자 행 → 작업 행 순서로 잠금
+        Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
+
+        // 작업 도중 상태가 바뀌었을 수 있으니 확인 (AI 추방, 질문 삭제 등)
+        if (!jobs.lockProcessing(work.id())) {
+            return Publication.cancelled(ALREADY_CANCELLED);
+        }
+
+        if (participant.isEmpty()) {
+            jobs.cancel(work.id());
+            return Publication.cancelled(AI_EXPELLED);
+        }
+
+        Optional<Comment> question = comments.findByIdForUpdate(work.questionCommentId());
+        if (question.isEmpty()) {
+            jobs.cancel(work.id());
+            return Publication.cancelled(QUESTION_DELETED);
+        }
+
+        Comment reply = commentService.publishAiReply(question.orElseThrow(), participant.orElseThrow(), content);
+        jobs.succeed(work.id(), reply.getId());
+        return new Publication(reply.getId(), null);
+    }
+
+    private void logCancelled(Work work, Progress progress, String reason) {
+        completionLog(log.atInfo(), work, progress, SUCCESS, Status.CANCELLED)
+                .addKeyValue("cancelReason", reason)
+                .log("AI 답변 작업이 취소되어 답변을 게시하지 않았습니다.");
+    }
+
+    private void logSucceeded(Work work, Progress progress, Long replyCommentId) {
+        LoggingEventBuilder event = completionLog(log.atInfo(), work, progress, SUCCESS, Status.SUCCEEDED)
+                .addKeyValue("replyCommentId", replyCommentId);
+        if (progress.questionCreatedAt != null) {
+            event = event.addKeyValue("replyLatencyMs",
+                    Duration.between(progress.questionCreatedAt, LocalDateTime.now()).toMillis());
+        }
+        event.log("AI 답변을 게시했습니다.");
+    }
+
+    private void fail(Work work, Progress progress, RuntimeException exception) {
+        if (!jobs.fail(work.id())) {
+            completionLog(log.atInfo(), work, progress, SUCCESS, Status.CANCELLED)
+                    .addKeyValue("cancelReason", ALREADY_CANCELLED)
+                    .addKeyValue("errorType", exception.getClass().getSimpleName())
+                    .log("취소된 AI 답변 작업의 생성 실패는 기록하지 않습니다.");
+            return;
+        }
+        LoggingEventBuilder event = completionLog(log.atError(), work, progress, "failure", Status.FAILED)
+                .addKeyValue("errorType", exception.getClass().getSimpleName());
+        if (exception instanceof RestClientResponseException response) {
+            event = event.addKeyValue("providerStatus", response.getStatusCode().value());
+        }
+        event.log("AI 답변 생성 작업에 실패했습니다.");
+    }
+
+    private LoggingEventBuilder completionLog(LoggingEventBuilder level, Work work, Progress progress,
+                                              String result, Status jobStatus) {
+        LoggingEventBuilder event = level.addKeyValue(OPERATION, PROCESS_OPERATION).addKeyValue(RESULT, result)
+                .addKeyValue(AI_REPLY_JOB_ID, work.id())
+                .addKeyValue(QUESTION_COMMENT_ID, work.questionCommentId())
+                .addKeyValue(AI_PARTICIPANT_ID, work.aiParticipantId())
+                .addKeyValue("jobStatus", jobStatus.name())
+                .addKeyValue("durationMs", elapsedMs(progress.startedAt));
+        if (progress.generationDurationMs != null) {
+            event = event.addKeyValue("generationDurationMs", progress.generationDurationMs);
+        }
+        return event;
+    }
+
+    private long elapsedMs(long startedAt) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+    }
+
+    private String passageText(Passage passage) {
+        return passage.getSentences().stream()
+                .map(Sentence::getContent)
+                .collect(Collectors.joining());
+    }
+
+    private static final class Progress {
+
+        private final long startedAt;
+        private LocalDateTime questionCreatedAt;
+        private Long generationDurationMs;
+
+        private Progress(long startedAt) {
+            this.startedAt = startedAt;
+        }
+    }
+
+    private record Preparation(AiReplyPrompt prompt, LocalDateTime questionCreatedAt, String cancelReason) {
+
+        private static Preparation cancelled(String reason) {
+            return new Preparation(null, null, reason);
+        }
+    }
+
+    private record Publication(Long replyCommentId, String cancelReason) {
+
+        private static Publication cancelled(String reason) {
+            return new Publication(null, reason);
+        }
+    }
+}

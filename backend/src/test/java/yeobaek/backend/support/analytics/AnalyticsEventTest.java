@@ -20,6 +20,9 @@ class AnalyticsEventTest {
     }
 
     private static Stream<Arguments> events() {
+        long clubId = 10L;
+        long currentPassageId = 1042L;
+
         return Stream.of(
                 arguments(AnalyticsEvent.memberCreate(), "backend_member_create", Map.of()),
                 arguments(AnalyticsEvent.memberDelete(), "backend_member_delete", Map.of()),
@@ -63,11 +66,20 @@ class AnalyticsEventTest {
                         Map.of("club_id", 10L, "current_passage_id", 1042L,
                                 "commented_sentence_count", 2, "reading_space", "group",
                                 "api_version", 2, "filter", "new")),
+                arguments(AnalyticsEvent.clubCommentedSentencesViewV3(clubId, currentPassageId, 2, "NEW"),
+                        "backend_commented_sentences_view",
+                        Map.of("club_id", clubId, "current_passage_id", currentPassageId,
+                                "commented_sentence_count", 2, "reading_space", "group",
+                                "api_version", 3, "filter", "new")),
                 arguments(AnalyticsEvent.publicRoomCommentedSentencesViewV2(2L, 1042L, 0, "NEW"),
                         "backend_commented_sentences_view",
                         Map.of("public_room_id", 2L, "current_passage_id", 1042L,
                                 "commented_sentence_count", 0, "reading_space", "public_room",
                                 "api_version", 2, "filter", "new")),
+                arguments(AnalyticsEvent.commentsViewFromDeprecatedGet(10L, 5012L, 2),
+                        "backend_comments_view",
+                        Map.of("club_id", 10L, "sentence_id", 5012L, "comment_count", 2,
+                                "api_variant", "deprecated_get")),
                 arguments(AnalyticsEvent.commentsViewFromExplicitPost(10L, 5012L, 2),
                         "backend_comments_view",
                         Map.of("club_id", 10L, "sentence_id", 5012L, "comment_count", 2,
@@ -79,7 +91,17 @@ class AnalyticsEventTest {
                 arguments(AnalyticsEvent.commentDelete(7L), "backend_comment_delete",
                         Map.of("comment_id", 7L)),
                 arguments(AnalyticsEvent.commentReport(7L), "backend_comment_report",
-                        Map.of("comment_id", 7L))
+                        Map.of("comment_id", 7L)),
+                arguments(AnalyticsEvent.aiPersonasView(10L, 2), "backend_ai_personas_view",
+                        Map.of("club_id", 10L, "result_count", 2)),
+                arguments(AnalyticsEvent.aiParticipantsView(10L, 1), "backend_ai_participants_view",
+                        Map.of("club_id", 10L, "result_count", 1)),
+                arguments(AnalyticsEvent.aiParticipantInvite(10L, 3L, 12L), "backend_ai_participant_invite",
+                        Map.of("club_id", 10L, "persona_id", 3L, "ai_participant_id", 12L)),
+                arguments(AnalyticsEvent.aiParticipantExpel(10L, 12L, true), "backend_ai_participant_expel",
+                        Map.of("club_id", 10L, "ai_participant_id", 12L, "delete_comments", true)),
+                arguments(AnalyticsEvent.aiReplyView(10L, 20L, 30L), "backend_ai_reply_view",
+                        Map.of("club_id", 10L, "question_comment_id", 20L, "reply_comment_id", 30L))
         );
     }
 }

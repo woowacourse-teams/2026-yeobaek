@@ -55,6 +55,21 @@ class ApiDocsServingTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("OpenAPI에서 AI 답변 조회의 성공, 대기 만료, 오류 응답을 구분한다")
+    void describeAiReplyResponses() throws Exception {
+        String responses = "$['paths']['/api/clubs/{clubId}/comments/{questionCommentId}/ai-reply']['get']['responses']";
+
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(responses + "['200']['content']['application/json']['schema']['$ref']")
+                        .value("#/components/schemas/CommentResponseV2"))
+                .andExpect(jsonPath(responses + "['204']").exists())
+                .andExpect(jsonPath(responses + "['204']['content']").doesNotExist())
+                .andExpect(jsonPath(responses + "['400']['content']['application/json']['schema']['$ref']")
+                        .value("#/components/schemas/ErrorResponse"));
+    }
+
+    @Test
     @DisplayName("/docs 진입 시 Swagger UI로 리다이렉트된다")
     void redirectDocsToSwaggerUi() throws Exception {
         mockMvc.perform(get("/docs"))

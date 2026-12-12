@@ -1,0 +1,196 @@
+package yeobaek.backend.ai.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.Test;
+import org.mockito.InjectMocks;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.Mock;
+import org.springframework.data.domain.Sort;
+import org.springframework.test.util.ReflectionTestUtils;
+import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.dto.AiParticipantResponse;
+import yeobaek.backend.ai.dto.AiPersonaResponse;
+import yeobaek.backend.ai.repository.AiParticipantRepository;
+import yeobaek.backend.ai.repository.AiPersonaRepository;
+import yeobaek.backend.club.domain.Club;
+import yeobaek.backend.club.repository.ClubMemberRepository;
+import yeobaek.backend.club.repository.ClubRepository;
+import yeobaek.backend.comment.repository.CommentRepository;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
+import yeobaek.backend.support.LogCapture;
+import yeobaek.backend.support.NotFoundException;
+
+@ExtendWith(MockitoExtension.class)
+class AiParticipantServiceTest {
+
+    private static final long MEMBER_ID = 1L;
+    private static final long CLUB_ID = 2L;
+    private static final long PERSONA_ID = 3L;
+    private static final long INVITABLE_PERSONA_ID = 4L;
+    private static final long AI_PARTICIPANT_ID = 8L;
+    private static final long OTHER_CLUB_ID = 99L;
+
+    @Mock
+    private AiPersonaRepository personaRepository;
+    @Mock
+    private AiParticipantRepository participantRepository;
+    @Mock
+    private ClubRepository clubRepository;
+    @Mock
+    private ClubMemberRepository clubMemberRepository;
+    @Mock
+    private AiProfileImageUrlResolver imageUrlResolver;
+    @Mock
+    private AiReplyJobs replyJobs;
+    @Mock
+    private CommentRepository commentRepository;
+    @Mock
+    private Club club;
+    @InjectMocks
+    private AiParticipantService service;
+
+    private AiParticipant participant;
+
+    @BeforeEach
+    void setUp() {
+        var persona = new AiPersona("소크라테스", "dev/book-covers/ai-personas/image", "질문으로 대화를 이끈다.");
+        ReflectionTestUtils.setField(persona, "id", PERSONA_ID);
+        participant = new AiParticipant(club, persona);
+        ReflectionTestUtils.setField(participant, "id", AI_PARTICIPANT_ID);
+    }
+
+    @Test
+    @DisplayName("모임에 참여 중인 페르소나를 제외한 페르소나를 초대할 수 있다")
+    void findPersonasNotAlreadyParticipating() {
+        allowMember();
+        given(club.getId()).willReturn(CLUB_ID);
+        var available = new AiPersona("독서 친구", "dev/book-covers/ai-personas/available", "친절하게 답한다.");
+        ReflectionTestUtils.setField(available, "id", INVITABLE_PERSONA_ID);
+        given(participantRepository.findParticipantsByClubId(CLUB_ID)).willReturn(List.of(participant));
+        given(personaRepository.findAll(Sort.by("id"))).willReturn(List.of(participant.getPersona(), available));
+        given(imageUrlResolver.resolve(available.getProfileImageKey())).willReturn("https://images.test/available");
+
+        List<AiPersonaResponse> response = service.findInvitable(MEMBER_ID, CLUB_ID);
+
+        assertThat(response).containsExactly(new AiPersonaResponse(INVITABLE_PERSONA_ID, "독서 친구", "https://images.test/available"));
+    }
+
+    @Test
+    @DisplayName("선택한 페르소나를 모임에 초대하고 참여 정보를 반환한다")
+    void inviteUsesSelectedPersona() {
+        allowMember();
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
+        given(participantRepository.save(any(AiParticipant.class))).willAnswer(invocation -> {
+            AiParticipant invited = invocation.getArgument(0);
+            ReflectionTestUtils.setField(invited, "id", AI_PARTICIPANT_ID);
+            return invited;
+        });
+        given(imageUrlResolver.resolve("dev/book-covers/ai-personas/image")).willReturn("https://images.test/image");
+
+        AiParticipantResponse response = service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID);
+
+        assertThat(response.aiParticipantId()).isEqualTo(AI_PARTICIPANT_ID);
+        assertThat(response.personaId()).isEqualTo(PERSONA_ID);
+        assertThat(response.name()).isEqualTo("소크라테스");
+        assertThat(response.profileImageUrl()).isEqualTo("https://images.test/image");
+    }
+
+    @Test
+    @DisplayName("이미 모임에 참여 중인 페르소나는 중복 초대할 수 없다")
+    void rejectDuplicateActivePersona() {
+        allowMember();
+        given(club.getId()).willReturn(CLUB_ID);
+        given(participantRepository.findParticipantsByClubId(CLUB_ID)).willReturn(List.of(participant));
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
+
+        assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_ALREADY_PARTICIPATING));
+        verify(participantRepository, never()).save(any(AiParticipant.class));
+    }
+
+    @Test
+    @DisplayName("존재하지 않는 페르소나를 초대할 수 없다")
+    void rejectsInvitationForUnknownPersona() {
+        allowMember();
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
+                .isInstanceOfSatisfying(NotFoundException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PERSONA_NOT_FOUND));
+        verify(participantRepository, never()).save(any(AiParticipant.class));
+    }
+
+    @Test
+    @DisplayName("모임 구성원이 아니면 AI를 초대할 수 없다")
+    void nonMemberCannotInvite() {
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+
+        assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
+        verifyNoInteractions(personaRepository, participantRepository);
+    }
+
+    @Test
+    @DisplayName("다른 모임의 AI 참여자는 질문 대상으로 찾을 수 없다")
+    void rejectParticipantInOtherClub() {
+        given(club.getId()).willReturn(OTHER_CLUB_ID);
+        given(participantRepository.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+
+        assertThatThrownBy(() -> service.getClubParticipantForUpdate(CLUB_ID, AI_PARTICIPANT_ID))
+                .isInstanceOfSatisfying(NotFoundException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PARTICIPANT_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("추방 완료 로그는 취소한 답변 작업 수와 삭제한 AI 댓글 수를 기록한다")
+    void logExpulsionResultCounts() {
+        allowMember();
+        given(club.getId()).willReturn(CLUB_ID);
+        given(participantRepository.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+        given(replyJobs.cancelForParticipant(AI_PARTICIPANT_ID)).willReturn(2);
+        given(commentRepository.deleteAllByAiParticipantId(AI_PARTICIPANT_ID)).willReturn(5);
+
+        try (var logs = new LogCapture(AiParticipantService.class.getName())) {
+            service.expel(MEMBER_ID, CLUB_ID, AI_PARTICIPANT_ID, true);
+
+            var event = logs.event("aiParticipant.expel", "success");
+            assertThat(List.of(logs.field(event, "aiParticipantId"), logs.field(event, "deleteComments"),
+                    logs.field(event, "cancelledJobCount"), logs.field(event, "deletedCommentCount")))
+                    .containsExactly(AI_PARTICIPANT_ID, true, 2, 5);
+        }
+    }
+
+    @Test
+    @DisplayName("이미 추방한 AI는 다시 추방할 수 없고 답변 작업과 댓글을 변경하지 않는다")
+    void rejectExpellingParticipantAlreadyExpelled() {
+        allowMember();
+        participant.expel();
+        given(participantRepository.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+
+        assertThatThrownBy(() -> service.expel(MEMBER_ID, CLUB_ID, AI_PARTICIPANT_ID, true))
+                .isInstanceOfSatisfying(NotFoundException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PARTICIPANT_NOT_FOUND));
+        verifyNoInteractions(replyJobs, commentRepository);
+    }
+
+    private void allowMember() {
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.existsJoinedByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(true);
+    }
+}

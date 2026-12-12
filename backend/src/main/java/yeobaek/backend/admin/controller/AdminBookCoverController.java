@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import yeobaek.backend.admin.dto.BookCoverUploadUrlRequest;
 import yeobaek.backend.admin.dto.BookCoverUploadUrlResponse;
-import yeobaek.backend.admin.service.BookCoverUploadService;
+import yeobaek.backend.admin.service.AdminImageUploadService;
 
 @Tag(name = "관리자")
 @SecurityRequirement(name = "adminToken")
@@ -24,7 +24,7 @@ import yeobaek.backend.admin.service.BookCoverUploadService;
 @Slf4j
 public class AdminBookCoverController {
 
-    private final BookCoverUploadService bookCoverUploadService;
+    private final AdminImageUploadService imageUploadService;
 
     @Operation(summary = "도서 표지 업로드 URL 발급",
             description = "원본·압축본·구버전용 객체를 각 URL과 requiredHeaders로 모두 업로드한 뒤 coverImageKey(UUID)를 도서 API에 전달한다.")
@@ -32,7 +32,7 @@ public class AdminBookCoverController {
     public BookCoverUploadUrlResponse issueUploadUrl(@Valid @RequestBody BookCoverUploadUrlRequest request) {
         log.atInfo().addKeyValue(OPERATION, "admin.bookCover.issueUploadUrl")
                 .log("표지 업로드 URL 발급 API 처리를 시작합니다.");
-        BookCoverUploadUrlResponse response = bookCoverUploadService.issueUploadUrl(request);
+        BookCoverUploadUrlResponse response = imageUploadService.issueBookCoverUploadUrl(request);
         log.atInfo().addKeyValue(OPERATION, "admin.bookCover.issueUploadUrl").addKeyValue(RESULT, SUCCESS)
                 .log("표지 업로드 URL 발급 API 처리를 완료했습니다.");
         return response;
