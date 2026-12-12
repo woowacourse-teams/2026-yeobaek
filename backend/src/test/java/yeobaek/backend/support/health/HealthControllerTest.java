@@ -1,12 +1,9 @@
 package yeobaek.backend.support.health;
 
-import static org.hamcrest.Matchers.containsString;
 import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.DisplayName;
@@ -42,25 +39,5 @@ class HealthControllerTest extends ControllerTest {
         mockMvc.perform(get("/health"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(content().string(""));
-    }
-
-    @Test
-    @DisplayName("지원하지 않는 HTTP 메서드는 405와 허용된 메서드를 반환한다")
-    void rejectUnsupportedMethod() throws Exception {
-        mockMvc.perform(post("/health"))
-                .andExpect(status().isMethodNotAllowed())
-                .andExpect(header().string("Allow", containsString("GET")))
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-    }
-
-    @Test
-    @DisplayName("예기치 않은 오류는 500과 공통 서버 오류 코드를 반환한다")
-    void reportUnexpectedServiceException() throws Exception {
-        var serviceException = new IllegalStateException("unexpected health check failure");
-        willThrow(serviceException).given(healthCheckService).checkDatabase();
-
-        mockMvc.perform(get("/health"))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
     }
 }

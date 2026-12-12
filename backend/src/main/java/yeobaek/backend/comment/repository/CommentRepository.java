@@ -38,7 +38,11 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             left join fetch c.publicRoomComment prc
             left join fetch prc.publicRoom publicRoom
             left join fetch publicRoom.book
-            join fetch c.writer writer
+            left join fetch c.writer writer
+            left join fetch c.aiParticipant ai
+            left join fetch ai.persona
+            left join fetch c.questionTargetAiParticipant target
+            left join fetch target.persona
             where c.id = :commentId
               and not exists (
                   select mb.id from MemberBlock mb
@@ -56,42 +60,61 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             """)
     void deleteAllByMemberId(@Param(MEMBER_ID) Long memberId);
 
+    @Modifying
+    @Query("delete from Comment c where c.aiParticipant.id = :participantId")
+    int deleteAllByAiParticipantId(@Param("participantId") Long participantId);
+
     @Query("""
-            select new yeobaek.backend.comment.dto.CommentResponse(
-                c.id, writer.id, writer.nickname.value, c.content.value, c.createdAt, c.updatedAt,
-                writer.id = :memberId,
-                count(cl),
-                sum(case when cl.member.id = :memberId then 1 else 0 end) > 0
-            )
-            from Comment c
-            join c.writer writer
-            join c.clubComment cc
-            left join CommentLike cl on cl.comment.id = c.id
+            select c from Comment c
+            join fetch c.clubComment cc
+            left join fetch c.publicRoomComment
+            left join fetch c.writer writer
+            left join fetch c.aiParticipant ai
+            left join fetch ai.persona
+            left join fetch c.questionTargetAiParticipant target
+            left join fetch target.persona
             where cc.club.id = :clubId and c.sentence.id = :sentenceId
+              and (c.writer is not null or :includeAi = true)
               and not exists (
                   select mb.id from MemberBlock mb
                   where mb.blocker.id = :memberId and mb.blocked.id = writer.id
               )
-            group by c.id, writer.id, writer.nickname.value, c.content.value, c.createdAt, c.updatedAt
             order by c.createdAt asc, c.id asc
             """)
-    List<CommentResponse> findVisibleResponsesByClubIdAndSentenceId(@Param(MEMBER_ID) Long memberId,
-                                                @Param(CLUB_ID) Long clubId,
-                                                @Param("sentenceId") Long sentenceId);
+    List<Comment> findVisibleCommentsByClubIdAndSentenceIdIncludingAi(@Param(MEMBER_ID) Long memberId,
+                                                          @Param(CLUB_ID) Long clubId,
+                                                          @Param("sentenceId") Long sentenceId, @Param("includeAi") boolean includeAi);
+
+    default List<Comment> findVisibleCommentsByClubIdAndSentenceId(Long memberId, Long clubId, Long sentenceId) {
+        return findVisibleCommentsByClubIdAndSentenceIdIncludingAi(memberId, clubId, sentenceId, false);
+    }
+
+    default List<Comment> findVisibleCommentsByClubIdAndSentenceIdWithAi(Long memberId, Long clubId, Long sentenceId) {
+        return findVisibleCommentsByClubIdAndSentenceIdIncludingAi(memberId, clubId, sentenceId, true);
+    }
 
     @Query("""
             select c.sentence.id as sentenceId, count(c) as commentCount
             from Comment c
             where c.clubComment.club.id = :clubId and c.sentence.id in :sentenceIds
+              and (c.writer is not null or :includeAi = true)
               and not exists (
                   select mb.id from MemberBlock mb
                   where mb.blocker.id = :memberId and mb.blocked.id = c.writer.id
               )
             group by c.sentence.id
             """)
-    List<SentenceCommentCount> countVisibleByMemberIdAndClubIdAndSentenceIdIn(@Param(MEMBER_ID) Long memberId,
+    List<SentenceCommentCount> countVisibleByMemberIdAndClubIdAndSentenceIdInIncludingAi(@Param(MEMBER_ID) Long memberId,
                                                                               @Param(CLUB_ID) Long clubId,
-                                                                              @Param("sentenceIds") List<Long> sentenceIds);
+                                                                              @Param("sentenceIds") List<Long> sentenceIds, @Param("includeAi") boolean includeAi);
+
+    default List<SentenceCommentCount> countVisibleByMemberIdAndClubIdAndSentenceIdIn(Long memberId, Long clubId, List<Long> sentenceIds) {
+        return countVisibleByMemberIdAndClubIdAndSentenceIdInIncludingAi(memberId, clubId, sentenceIds, false);
+    }
+
+    default List<SentenceCommentCount> countVisibleCommentsByMemberIdAndClubIdAndSentenceIdInWithAi(Long memberId, Long clubId, List<Long> sentenceIds) {
+        return countVisibleByMemberIdAndClubIdAndSentenceIdInIncludingAi(memberId, clubId, sentenceIds, true);
+    }
 
     @Query("""
             select new yeobaek.backend.comment.repository.CommentSentenceRow(
@@ -108,20 +131,30 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
             join c.sentence sentence
             join sentence.passage passage
             where clubComment.club.id = :clubId
+              and (c.writer is not null or :includeAi = true)
               and not exists (
                   select memberBlock.id from MemberBlock memberBlock
                   where memberBlock.blocker.id = :memberId
                     and memberBlock.blocked.id = c.writer.id
               )
             """)
-    List<CommentSentenceRow> findAllVisibleSentenceRowsByMemberIdAndClubId(
+    List<CommentSentenceRow> findAllVisibleSentenceRowsByMemberIdAndClubIdIncludingAi(
             @Param(MEMBER_ID) Long memberId,
-            @Param(CLUB_ID) Long clubId);
+            @Param(CLUB_ID) Long clubId, @Param("includeAi") boolean includeAi);
+
+    default List<CommentSentenceRow> findAllVisibleSentenceRowsByMemberIdAndClubId(Long memberId, Long clubId) {
+        return findAllVisibleSentenceRowsByMemberIdAndClubIdIncludingAi(memberId, clubId, false);
+    }
+
+    default List<CommentSentenceRow> findAllVisibleSentenceRowsByMemberIdAndClubIdWithAi(Long memberId, Long clubId) {
+        return findAllVisibleSentenceRowsByMemberIdAndClubIdIncludingAi(memberId, clubId, true);
+    }
 
     @Query("""
             select count(c) from Comment c
             where c.clubComment.club.id = :clubId
               and c.sentence.passage.sequence.value <= :currentPassageSequence
+              and (c.writer is not null or :includeAi = true)
               and not exists (
                   select cv.id from CommentView cv
                   where cv.member.id = :memberId and cv.comment.id = c.id
@@ -131,9 +164,17 @@ public interface CommentRepository extends JpaRepository<Comment, Long> {
                   where mb.blocker.id = :memberId and mb.blocked.id = c.writer.id
               )
             """)
-    long countNewVisibleCommentsWithinProgress(@Param(MEMBER_ID) Long memberId,
+    long countNewVisibleCommentsWithinProgressIncludingAi(@Param(MEMBER_ID) Long memberId,
                                                @Param(CLUB_ID) Long clubId,
-                                               @Param("currentPassageSequence") int currentPassageSequence);
+                                               @Param("currentPassageSequence") int currentPassageSequence, @Param("includeAi") boolean includeAi);
+
+    default long countNewVisibleCommentsWithinProgress(Long memberId, Long clubId, int currentPassageSequence) {
+        return countNewVisibleCommentsWithinProgressIncludingAi(memberId, clubId, currentPassageSequence, false);
+    }
+
+    default long countNewVisibleCommentsWithinProgressWithAi(Long memberId, Long clubId, int currentPassageSequence) {
+        return countNewVisibleCommentsWithinProgressIncludingAi(memberId, clubId, currentPassageSequence, true);
+    }
 
     @Query("""
             select new yeobaek.backend.comment.dto.CommentResponse(

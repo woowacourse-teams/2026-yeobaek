@@ -244,11 +244,16 @@ unset POSTHOG_ENABLED POSTHOG_API_KEY POSTHOG_HOST
 | `backend_club_leave` | `DELETE /api/clubs/{clubId}/members/me` | `club_id` |
 | `backend_clubs_view` | `GET /api/clubs` | `club_count` |
 | `backend_club_view` | `GET /api/clubs/{clubId}` | `club_id`, `book_id`, `member_count`, `has_progress`, `progress_rate`(진도가 있을 때), `book_status` |
+| `backend_ai_personas_view` | `GET /api/clubs/{clubId}/ai-personas/invitable` | `club_id`, `result_count` |
+| `backend_ai_participants_view` | `GET /api/clubs/{clubId}/ai-participants` | `club_id`, `result_count` |
+| `backend_ai_participant_invite` | `POST /api/clubs/{clubId}/ai-participants` | `club_id`, `persona_id`, `ai_participant_id` |
+| `backend_ai_participant_expel` | `DELETE /api/clubs/{clubId}/ai-participants/{aiParticipantId}` | `club_id`, `ai_participant_id`, `delete_comments` |
+| `backend_ai_reply_view` | `GET /api/clubs/{clubId}/comments/{questionCommentId}/ai-reply`의 답변 반환 | `club_id`, `question_comment_id`, `reply_comment_id` |
 | `backend_passages_view` | `GET /api/clubs/{clubId}/passages` | `club_id`, `from`, `to`, `passage_count` |
 | `backend_progress_update` | `PUT /api/clubs/{clubId}/progress` | `club_id`, `passage_id`, `last_read_passage_sequence`, `progress_rate` |
 | `backend_new_comment_count_view` | `GET /api/clubs/{clubId}/comments/new-count` | `club_id`, `current_passage_id`, `new_comment_count` |
 | `backend_commented_sentences_view` | `GET /api/clubs/{clubId}/commented-sentences`, `GET /api/v2/clubs/{clubId}/commented-sentences` | `club_id`, `current_passage_id`, `commented_sentence_count` |
-| `backend_comments_view` | 댓글 상세 조회 POST | `club_id`, `sentence_id`, `comment_count`, `api_variant` (`explicit_post`) |
+| `backend_comments_view` | 댓글 상세 조회 POST와 deprecated GET | `club_id`, `sentence_id`, `comment_count`, `api_variant` (`explicit_post` 또는 `deprecated_get`) |
 | `backend_comment_create` | `POST /api/clubs/{clubId}/sentences/{sentenceId}/comments` | `club_id`, `sentence_id`, `comment_id` |
 | `backend_comment_update` | `PUT /api/comments/{commentId}` | `comment_id` |
 | `backend_comment_delete` | `DELETE /api/comments/{commentId}` | `comment_id` |

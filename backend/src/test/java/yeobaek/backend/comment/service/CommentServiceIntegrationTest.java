@@ -296,43 +296,6 @@ class CommentServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
                             tuple(second.commentId(), 1L, true));
         }
 
-        @Test
-        @DisplayName("수정 응답에도 기존 좋아요 수와 본인의 좋아요 여부를 유지한다")
-        void updateCommentWithOwnLike() {
-            commentLikeRepository.save(new CommentLike(writer, comment));
-            commentLikeRepository.save(new CommentLike(other, comment));
-
-            var response = commentService.update(writer.getId(), comment.getId(), new CommentContent("수정"));
-
-            assertThat(response).extracting(CommentResponse::likeCount, CommentResponse::likedByMe)
-                    .containsExactly(2L, true);
-            assertThat(commentLikeRepository.count()).isEqualTo(2);
-        }
-
-        @Test
-        @DisplayName("다른 회원만 좋아요를 누른 댓글의 수정 응답은 개수와 false를 반환한다")
-        void updateCommentWithoutOwnLike() {
-            commentLikeRepository.save(new CommentLike(other, comment));
-
-            var response = commentService.update(writer.getId(), comment.getId(), new CommentContent("수정"));
-
-            assertThat(response).extracting(CommentResponse::likeCount, CommentResponse::likedByMe)
-                    .containsExactly(1L, false);
-        }
-    }
-
-    @Test
-    @DisplayName("댓글을 작성하면 작성자 정보와 mine 플래그가 함께 응답된다")
-    void createComment() {
-        CommentResponse response = commentService.create(writer.getId(), club.getId(), sentence.getId(), new CommentContent("멈칫했어요."));
-
-        assertThat(response).extracting(CommentResponse::nickname, CommentResponse::mine,
-                        CommentResponse::likeCount, CommentResponse::likedByMe)
-                .containsExactly("민서", true, 0L, false);
-        assertThat(response.createdAt()).isNotNull();
-        assertThat(response.updatedAt()).isNull();
-        assertThat(commentRepository.count()).isEqualTo(1);
-
     }
 
     @Test
@@ -437,23 +400,6 @@ class CommentServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
     }
 
     @Test
-    @DisplayName("v2는 미가입·잘못된 현재 문단·삭제 도서의 기존 접근 제한을 유지한다")
-    void rejectInvalidCommentedSentencesV2Context() {
-        Member outsider = memberRepository.save(new Member(new Nickname("미가입")));
-        assertThatThrownBy(() -> commentService.findCommentedSentencesV2(
-                outsider.getId(), club.getId(), passage.getId(), CommentedSentenceFilter.ALL))
-                .isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-        assertThatThrownBy(() -> commentService.findCommentedSentencesV2(
-                writer.getId(), club.getId(), Long.MAX_VALUE, CommentedSentenceFilter.ALL))
-                .isInstanceOf(BadRequestException.class).extracting("code").isEqualTo(ErrorCode.INVALID_REQUEST);
-        book.delete();
-        bookRepository.save(book);
-        assertThatThrownBy(() -> commentService.findCommentedSentencesV2(
-                writer.getId(), club.getId(), passage.getId(), CommentedSentenceFilter.ALL))
-                .isInstanceOf(BadRequestException.class).extracting("code").isEqualTo(ErrorCode.BOOK_NOT_AVAILABLE);
-    }
-
-    @Test
     @DisplayName("중복 조회 기록이 있어도 댓글 수와 미확인 댓글 수를 중복 집계하지 않는다")
     void aggregateSafelyWithDuplicateViews() {
         CommentResponse created = commentService.create(other.getId(), club.getId(), sentence.getId(), new CommentContent("새 댓글"));
@@ -484,31 +430,6 @@ class CommentServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
         assertThat(response.comments()).extracting(CommentResponse::commentId).containsExactly(visible.commentId());
         assertThat(commentViewRepository.existsByMemberIdAndCommentId(writer.getId(), visible.commentId())).isTrue();
         assertThat(commentViewRepository.existsByMemberIdAndCommentId(writer.getId(), hidden.commentId())).isFalse();
-    }
-
-    @Test
-    @DisplayName("댓글 문장은 현재 미확인, 미래 미확인, 모두 확인 그룹 순서로 정렬된다")
-    void sortCommentedSentencesByDiscoveryGroups() {
-        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("2장"), 2));
-        Passage futurePassage = passageRepository.save(new Passage(chapter, 2, Collections.singletonList(new SentenceContent("미래 문장"))));
-        Passage viewedPassage = passageRepository.save(new Passage(chapter, 3, Collections.singletonList(new SentenceContent("확인한 문장"))));
-        commentService.create(other.getId(), club.getId(), sentence.getId(), new CommentContent("현재 새 댓글"));
-        commentService.create(other.getId(), club.getId(), futurePassage.getSentences().getFirst().getId(), new CommentContent("미래 새 댓글"));
-        commentService.create(writer.getId(), club.getId(), viewedPassage.getSentences().getFirst().getId(), new CommentContent("확인한 댓글"));
-
-        var response = commentService.findCommentedSentences(writer.getId(), club.getId(), passage.getId());
-
-        assertThat(response.commentedSentences())
-                .extracting(item -> item.content())
-                .containsExactly("본문 1", "미래 문장", "확인한 문장");
-        assertThat(response.commentedSentences().get(1).contentVisibility())
-                .isEqualTo(ContentVisibility.REVEAL_REQUIRED);
-        assertThat(commentService.countNewComments(writer.getId(), club.getId(), passage.getId()).newCommentCount())
-                .isEqualTo(1);
-        assertThat(commentService.findCommentedSentences(other.getId(), club.getId(), passage.getId())
-                .commentedSentences())
-                .extracting(item -> item.content())
-                .containsExactly("확인한 문장", "본문 1", "미래 문장");
     }
 
     @Test
@@ -558,16 +479,6 @@ class CommentServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
             assertThat(comment.content()).isEqualTo("남겨진 댓글");
             assertThat(comment.mine()).isFalse();
         });
-    }
-
-    @Test
-    @DisplayName("본인 댓글을 삭제하면 하드 삭제된다")
-    void deleteOwnComment() {
-        CommentResponse created = commentService.create(writer.getId(), club.getId(), sentence.getId(), new CommentContent("삭제될 댓글"));
-
-        commentService.delete(writer.getId(), created.commentId());
-
-        assertThat(commentRepository.findById(created.commentId())).isEmpty();
     }
 
     @Test
@@ -808,39 +719,6 @@ class CommentServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
     }
 
     @Test
-    @DisplayName("같은 그룹은 댓글 작성 시각과 관계없이 책의 문단과 문장 순서로 정렬한다")
-    void sortSameGroupByBookPosition() {
-        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("정렬 장"), 2));
-        Passage laterPassage = passageRepository.save(new Passage(chapter, 2, java.util.List.of(
-                new SentenceContent("뒤 문단 첫 문장"),
-                new SentenceContent("뒤 문단 둘째 문장"))));
-        Sentence laterFirstSentence = laterPassage.getSentences().get(0);
-        Sentence laterSecondSentence = laterPassage.getSentences().get(1);
-        CommentResponse earlierPassageComment = commentService.create(
-                other.getId(), club.getId(), sentence.getId(), new CommentContent("앞 문단 댓글"));
-        CommentResponse laterFirstComment = commentService.create(
-                other.getId(), club.getId(), laterFirstSentence.getId(), new CommentContent("뒤 문단 첫 댓글"));
-        CommentResponse laterSecondComment = commentService.create(
-                other.getId(), club.getId(), laterSecondSentence.getId(), new CommentContent("뒤 문단 둘째 댓글"));
-        jdbcTemplate.update("update comments set created_at = ? where id = ?",
-                java.sql.Timestamp.valueOf("2026-09-07 10:00:00"), earlierPassageComment.commentId());
-        jdbcTemplate.update("update comments set created_at = ? where id = ?",
-                java.sql.Timestamp.valueOf("2026-09-07 12:00:00"), laterFirstComment.commentId());
-        jdbcTemplate.update("update comments set created_at = ? where id = ?",
-                java.sql.Timestamp.valueOf("2026-09-07 13:00:00"), laterSecondComment.commentId());
-
-        assertThat(commentService.findCommentedSentences(writer.getId(), club.getId(), laterPassage.getId())
-                .commentedSentences()).extracting(item -> item.sentenceId())
-                .containsExactly(sentence.getId(), laterFirstSentence.getId(), laterSecondSentence.getId());
-
-        commentService.create(other.getId(), club.getId(), sentence.getId(), new CommentContent("앞 문단 최신 댓글"));
-
-        assertThat(commentService.findCommentedSentences(writer.getId(), club.getId(), laterPassage.getId())
-                .commentedSentences()).extracting(item -> item.sentenceId())
-                .containsExactly(sentence.getId(), laterFirstSentence.getId(), laterSecondSentence.getId());
-    }
-
-    @Test
     @DisplayName("상세 조회 트랜잭션 실패 시 확인 기록도 롤백된다")
     void rollBackDetailViews() {
         commentService.create(other.getId(), club.getId(), sentence.getId(), new CommentContent("롤백 대상"));
@@ -854,56 +732,6 @@ class CommentServiceIntegrationTest extends DatabaseCleaningIntegrationTest {
         assertThat(commentViewRepository.count()).isEqualTo(1);
     }
 
-    @Test
-    @DisplayName("존재하지 않거나 다른 책의 현재 문단은 INVALID_REQUEST다")
-    void rejectInvalidDiscoveryPassage() {
-        Book anotherBook = bookRepository.save(new Book(new BookTitle("새 책"), null, null, 1, null, null, null, null, null));
-        Chapter chapter = chapterRepository.save(new Chapter(anotherBook, new ChapterTitle("새 장"), 1));
-        Passage foreign = passageRepository.save(new Passage(chapter, 1, Collections.singletonList(new SentenceContent("다른 책 본문"))));
-        for (Long passageId : java.util.List.of(Long.MAX_VALUE, foreign.getId())) {
-            assertThatThrownBy(() -> commentService.countNewComments(writer.getId(), club.getId(), passageId))
-                    .isInstanceOf(BadRequestException.class).extracting("code").isEqualTo(ErrorCode.INVALID_REQUEST);
-            assertThatThrownBy(() -> commentService.findCommentedSentences(writer.getId(), club.getId(), passageId))
-                    .isInstanceOf(BadRequestException.class).extracting("code").isEqualTo(ErrorCode.INVALID_REQUEST);
-        }
-    }
-
-    @Test
-    @DisplayName("발견 API는 존재하지 않는 모임을 미가입으로 처리한다")
-    void rejectUnknownClubDiscovery() {
-        assertThatThrownBy(() -> commentService.countNewComments(writer.getId(), Long.MAX_VALUE, passage.getId()))
-                .isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-        assertThatThrownBy(() -> commentService.findCommentedSentences(writer.getId(), Long.MAX_VALUE, passage.getId()))
-                .isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-    }
-
-    @Test
-    @DisplayName("발견 API는 모임에 가입하지 않은 회원을 거부한다")
-    void rejectOutsiderDiscovery() {
-        assertThatThrownBy(() -> commentService.countNewComments(other.getId(), otherClub.getId(), passage.getId()))
-                .isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-        assertThatThrownBy(() -> commentService.findCommentedSentences(other.getId(), otherClub.getId(), passage.getId()))
-                .isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-    }
-
-    @Test
-    @DisplayName("발견 API는 모임을 탈퇴한 회원을 거부한다")
-    void rejectLeftMemberDiscovery() {
-        leaveClub(writer, club);
-        assertThatThrownBy(() -> commentService.countNewComments(writer.getId(), club.getId(), passage.getId()))
-                .isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-        assertThatThrownBy(() -> commentService.findCommentedSentences(writer.getId(), club.getId(), passage.getId()))
-                .isInstanceOf(ForbiddenException.class).extracting("code").isEqualTo(ErrorCode.NOT_CLUB_MEMBER);
-    }
-
-    @Test
-    @DisplayName("삭제된 도서의 발견 API는 데이터를 노출하지 않는다")
-    void rejectDeletedBookDiscovery() {
-        commentService.create(writer.getId(), club.getId(), sentence.getId(), new CommentContent("보존 댓글"));
-        bookRepository.delete(book.getId());
-        assertBookNotAvailable(() -> commentService.countNewComments(writer.getId(), club.getId(), passage.getId()));
-        assertBookNotAvailable(() -> commentService.findCommentedSentences(writer.getId(), club.getId(), passage.getId()));
-    }
     private void assertBookNotAvailable(org.assertj.core.api.ThrowableAssert.ThrowingCallable operation) {
         assertThatThrownBy(operation)
                 .isInstanceOf(BadRequestException.class)

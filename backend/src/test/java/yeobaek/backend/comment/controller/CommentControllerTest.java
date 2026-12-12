@@ -274,6 +274,25 @@ class CommentControllerTest extends ControllerTest {
     }
 
     @Test
+    @DisplayName("댓글이 없는 목록 조회도 개수 0과 deprecated 경로를 기록한다")
+    void trackEmptyComments() throws Exception {
+        givenValidMember(8L);
+        given(commentService.findComments(8L, 10L, 1042L))
+                .willReturn(new CommentsResponse(List.of()));
+
+        mockMvc.perform(get("/api/clubs/{clubId}/sentences/{sentenceId}/comments", 10L, 1042L)
+                        .header("X-Member-Id", "8"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.comments").isArray())
+                .andExpect(jsonPath("$.comments").isEmpty());
+
+        verify(commentService, times(1)).findComments(8L, 10L, 1042L);
+        verify(analyticsTracker).track(8L,
+                AnalyticsEvent.commentsViewFromDeprecatedGet(10L, 1042L, 0));
+    }
+
+    @Test
     @DisplayName("댓글 수정 요청을 서비스에 전달하고 전체 응답 계약을 반환한다")
     void updateComment() throws Exception {
         givenValidMember(3L);

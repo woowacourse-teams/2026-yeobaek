@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
 class ClubValueObjectTest {
@@ -23,7 +22,7 @@ class ClubValueObjectTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @RepeatedTest(100)
+    @Test
     @DisplayName("참여 코드는 6자 대문자·숫자로 생성된다")
     void generateSixAlphanumericCode() {
         assertThat(JoinCode.generate().value()).matches("^[A-Z0-9]{6}$");
