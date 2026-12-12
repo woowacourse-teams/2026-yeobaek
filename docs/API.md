@@ -152,7 +152,8 @@
 
 **응답별 진도 필드**
 
-목록은 모임 목록·공개방 목록·방문한 공개방 목록이며, 상세와 저장 API는 모임·공개방 모두에 적용한다.
+목록은 모임 목록·공개방 목록·방문한 공개방 목록이다.
+상세는 모임 상세 v1·v2와 공개방 상세이며, 저장 API는 모임·공개방 모두에 적용한다.
 `✓`는 필수이며 `null`을 허용하지 않는 필드, `—`는 포함하지 않는 필드다.
 
 | 필드·조건 | 목록 `myProgress` | 상세 `myProgress` | 통합 최근 읽기 | 저장 v1 성공 | 저장 v2 성공 |
@@ -579,10 +580,12 @@
 
 #### 모임 상세
 
-- `GET /api/v2/clubs/{clubId}`는 모임 상세에 회원과 AI 참여자를 반환한다.
-- `GET /api/clubs/{clubId}`는 구버전 호환 API다(deprecated). `members`에 회원만 반환하며, 원소는 `memberId`, `nickname`, `mine`, `blocked`로 구성된다.
+| 경로 | `members` | `myProgress` |
+|---|---|---|
+| `GET /api/v2/clubs/{clubId}` | 회원과 AI 참여자 | 문장 ID·글자 위치를 포함하는 정밀 진도 |
+| `GET /api/clubs/{clubId}` (deprecated) | 회원만. 원소는 `memberId`, `nickname`, `mine`, `blocked` | 문장 ID·글자 위치를 포함하는 정밀 진도 |
 
-응답 `200`:
+모임 상세 v2 응답 `200`:
 ```json
 {
   "clubId": 1,
@@ -604,9 +607,10 @@
   ]
 }
 ```
-- `myProgress`: `lastReadPassageSequence`, `lastReadSentenceId`, `lastReadCharacterOffset`, `progressRate`,
-  `lastReadAt`을 포함한다. 저장된 읽기 기록이 없으면 `null`이다.
-- `members`는 참여 중인 회원과 AI를 반환한다. 회원을 먼저 반환한 뒤 AI를 나열한다.
+- 두 상세 API의 `myProgress`는 `lastReadPassageSequence`, `lastReadSentenceId`, `lastReadCharacterOffset`,
+  `progressRate`, `lastReadAt`을 포함한다. 저장된 읽기 기록이 없으면 `null`이며,
+  객체가 있으면 모든 필드는 필수이고 `null`을 허용하지 않는다.
+- v2의 `members`는 참여 중인 회원과 AI를 반환한다. 회원을 먼저 반환한 뒤 AI를 나열한다.
   `type`은 `MEMBER` 또는 `AI`다. AI는 `memberId=null`, `mine=false`, `blocked=false`이며
   `aiParticipantId`와 `profileImageUrl`을 제공한다. 회원은 두 AI 필드가 `null`이다.
 - `blocked`: 요청자가 해당 회원을 차단했는지 여부. 단방향 차단 관계만 반영하며 요청자 본인은
