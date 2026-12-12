@@ -14,7 +14,6 @@ import com.posthog.server.PostHogCaptureOptions;
 import com.posthog.server.PostHogConfig;
 import com.posthog.server.PostHogInterface;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -28,47 +27,26 @@ class AnalyticsConfigurationTest {
 
     private final AnalyticsConfiguration configuration = new AnalyticsConfiguration();
 
-    @Nested
-    @DisplayName("PostHog가 비활성화되면")
-    class DisabledPostHog {
-
-        private final ApplicationContextRunner disabledContext = new ApplicationContextRunner()
+    @Test
+    @DisplayName("PostHog 비활성 상태는 전송을 생략하고 원인을 로그에 남긴다")
+    void skipSendingAndLogDisabledState() {
+        PostHogInterface postHog = mock();
+        var disabledContext = new ApplicationContextRunner()
                 .withUserConfiguration(AnalyticsConfiguration.class, PostHogConfiguration.class)
-                .withPropertyValues("posthog.enabled=false");
+                .withPropertyValues("posthog.enabled=false", "posthog.api-key=phc_test",
+                        "posthog.host=https://posthog.example.test");
 
-        @Test
-        @DisplayName("분석 이벤트를 전송하지 않는다")
-        void doesNotSendEvents() {
-            PostHogInterface postHog = mock();
+        try (var postHogFactory = mockStatic(PostHog.class);
+             var logs = new LogCapture(NoOpAnalyticsTracker.class.getName())) {
+            postHogFactory.when(() -> PostHog.with(any(PostHogConfig.class))).thenReturn(postHog);
+            disabledContext.run(context -> {
+                context.getBean(AnalyticsTracker.class).track(MEMBER_ID, AnalyticsEvent.memberCreate());
 
-            try (var postHogFactory = mockStatic(PostHog.class)) {
-                postHogFactory.when(() -> PostHog.with(any(PostHogConfig.class))).thenReturn(postHog);
-
-                disabledContext
-                        .withPropertyValues(
-                                "posthog.api-key=phc_test",
-                                "posthog.host=https://posthog.example.test"
-                        )
-                        .run(context -> {
-                            context.getBean(AnalyticsTracker.class).track(MEMBER_ID, AnalyticsEvent.memberCreate());
-
-                            verifyNoInteractions(postHog);
-                        });
-            }
-        }
-
-        @Test
-        @DisplayName("분석 이벤트 처리 완료 로그에 enabled=false를 남긴다")
-        void logsDisabledStateOnEventCompletion() {
-            try (var logs = new LogCapture(NoOpAnalyticsTracker.class.getName())) {
-                disabledContext.run(context -> {
-                    context.getBean(AnalyticsTracker.class).track(MEMBER_ID, AnalyticsEvent.memberCreate());
-
-                    var completed = logs.event("analytics.track", "success");
-                    assertThat(logs.field(completed, "enabled")).isEqualTo(false);
-                    assertThat(logs.field(completed, "eventName")).isEqualTo("backend_member_create");
-                });
-            }
+                verifyNoInteractions(postHog);
+                var completed = logs.event("analytics.track", "success");
+                assertThat(logs.field(completed, "enabled")).isEqualTo(false);
+                assertThat(logs.field(completed, "eventName")).isEqualTo("backend_member_create");
+            });
         }
     }
 
@@ -82,7 +60,6 @@ class AnalyticsConfigurationTest {
         environment.setActiveProfiles("prod");
 
         AnalyticsTracker tracker = configuration.analyticsTracker(provider, environment);
-
         tracker.track(MEMBER_ID, AnalyticsEvent.memberCreate());
 
         var options = ArgumentCaptor.forClass(PostHogCaptureOptions.class);

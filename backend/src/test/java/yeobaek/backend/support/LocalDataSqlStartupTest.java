@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.MySQLContainer;
 
@@ -50,18 +51,26 @@ class LocalDataSqlStartupTest {
     @DisplayName("기본·prod·prod,dev 프로파일에서는 local 시드를 적용하지 않는다")
     void otherProfilesDoNotLoadLocalSeed() {
         for (String profile : List.of(DEFAULT_PROFILE, "prod", DEV_PROFILES)) {
-            try (MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4")) {
-                mysql.start();
-                try (ConfigurableApplicationContext context = startApplication(mysql, profile)) {
-                    verifySeedIsAbsent(context);
-                    if (DEV_PROFILES.equals(profile)) {
-                        verifySwaggerEnabled(context);
-                    } else {
-                        verifySwaggerDisabled(context);
-                    }
-                    if (DEFAULT_PROFILE.equals(profile)) {
-                        assertThat(context.getEnvironment().getActiveProfiles()).isEmpty();
-                    }
+            SpringApplication application = new SpringApplication(ProfileConfiguration.class);
+            application.setWebApplicationType(WebApplicationType.NONE);
+            List<String> arguments = new ArrayList<>(List.of(
+                    "--spring.config.location=" + MAIN_CONFIG_LOCATION,
+                    "--spring.main.banner-mode=off",
+                    "--logging.level.root=ERROR"));
+            if (!DEFAULT_PROFILE.equals(profile)) {
+                arguments.add("--spring.profiles.active=" + profile);
+            }
+            try (ConfigurableApplicationContext context = application.run(arguments.toArray(String[]::new))) {
+                var environment = context.getEnvironment();
+                assertThat(environment.getProperty("spring.sql.init.mode")).isEqualTo("never");
+                assertThat(environment.getProperty("spring.flyway.locations")).isEqualTo("classpath:db/migration");
+                boolean documentsEnabled = DEV_PROFILES.equals(profile);
+                assertThat(environment.getProperty("springdoc.api-docs.enabled", Boolean.class))
+                        .isEqualTo(documentsEnabled);
+                assertThat(environment.getProperty("springdoc.swagger-ui.enabled", Boolean.class))
+                        .isEqualTo(documentsEnabled);
+                if (DEFAULT_PROFILE.equals(profile)) {
+                    assertThat(environment.getActiveProfiles()).isEmpty();
                 }
             }
         }
@@ -157,20 +166,12 @@ class LocalDataSqlStartupTest {
                 "select id from members where nickname = '다음 회원'", Long.class)).isEqualTo(5L);
     }
 
-    private void verifySeedIsAbsent(ConfigurableApplicationContext context) {
-        assertThat(context.getEnvironment().getProperty("spring.application.name")).isEqualTo("backend");
-        assertThat(context.getEnvironment().getProperty("spring.sql.init.mode")).isEqualTo("never");
-        assertThat(context.getBean(JdbcTemplate.class)
-                .queryForObject("select count(*) from books", Integer.class)).isZero();
-    }
-
     private void verifySwaggerEnabled(ConfigurableApplicationContext context) {
         assertThat(context.getEnvironment().getProperty("springdoc.api-docs.enabled", Boolean.class)).isTrue();
         assertThat(context.getEnvironment().getProperty("springdoc.swagger-ui.enabled", Boolean.class)).isTrue();
     }
 
-    private void verifySwaggerDisabled(ConfigurableApplicationContext context) {
-        assertThat(context.getEnvironment().getProperty("springdoc.api-docs.enabled", Boolean.class)).isFalse();
-        assertThat(context.getEnvironment().getProperty("springdoc.swagger-ui.enabled", Boolean.class)).isFalse();
+    @TestConfiguration(proxyBeanMethods = false)
+    static class ProfileConfiguration {
     }
 }

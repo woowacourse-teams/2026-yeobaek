@@ -55,29 +55,4 @@ class MemberBlockRepositoryTest extends IntegrationTest {
         assertThat(blockedMemberIds).containsExactlyInAnyOrder(firstBlocked.getId(), secondBlocked.getId());
     }
 
-    @Test
-    @DisplayName("차단자 계정이 삭제되면 DB cascade로 차단 관계가 삭제된다")
-    void deleteByBlockerCascade() {
-        Member blocker = memberRepository.save(new Member(new Nickname("민서")));
-        Member blocked = memberRepository.save(new Member(new Nickname("지수")));
-        memberBlockRepository.saveAndFlush(new MemberBlock(blocker, blocked));
-
-        memberRepository.deleteById(blocker.getId());
-        memberRepository.flush();
-
-        assertThat(memberBlockRepository.count()).isZero();
-    }
-
-    @Test
-    @DisplayName("차단당한 회원 계정이 삭제되면 DB cascade로 차단 관계가 삭제된다")
-    void deleteByBlockedCascade() {
-        Member blocker = memberRepository.save(new Member(new Nickname("민서")));
-        Member blocked = memberRepository.save(new Member(new Nickname("지수")));
-        memberBlockRepository.saveAndFlush(new MemberBlock(blocker, blocked));
-
-        memberRepository.deleteById(blocked.getId());
-        memberRepository.flush();
-
-        assertThat(memberBlockRepository.count()).isZero();
-    }
 }

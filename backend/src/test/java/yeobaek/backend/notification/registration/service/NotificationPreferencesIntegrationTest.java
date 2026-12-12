@@ -110,22 +110,19 @@ class NotificationPreferencesIntegrationTest extends DatabaseCleaningIntegration
         assertThat(registrationRepository.count()).isEqualTo(1);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
+    @Test
     @DisplayName("다른 회원의 FID로 설정을 조회하거나 변경할 수 없다")
-    void rejectOtherMembersRegistration(boolean update) {
+    void rejectOtherMembersRegistration() {
         Member owner = member();
         register(owner, PHONE);
         Member other = members.save(new Member(new Nickname("다른회원")));
 
-        assertThatThrownBy(() -> {
-            if (update) {
-                preferences.update(other.getId(), PHONE,
-                        new NotificationPreferencesUpdateRequest(false, null, null, null));
-            } else {
-                preferences.find(other.getId(), PHONE);
-            }
-        }).isInstanceOf(NotFoundException.class)
+        assertThatThrownBy(() -> preferences.find(other.getId(), PHONE))
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code").isEqualTo(ErrorCode.NOTIFICATION_REGISTRATION_NOT_FOUND);
+        assertThatThrownBy(() -> preferences.update(other.getId(), PHONE,
+                new NotificationPreferencesUpdateRequest(false, null, null, null)))
+                .isInstanceOf(NotFoundException.class)
                 .extracting("code").isEqualTo(ErrorCode.NOTIFICATION_REGISTRATION_NOT_FOUND);
         assertThat(preferences.find(owner.getId(), PHONE).enabled()).isTrue();
     }

@@ -45,48 +45,24 @@ class PostHogAnalyticsTrackerTest {
     }
 
     @Test
-    @DisplayName("복구 가능한 PostHog 전송 예외는 호출자에게 전파되지 않는다")
-    void doesNotPropagateSdkFailure() {
-        PostHogInterface postHog = mock(PostHogInterface.class);
-        var tracker = new PostHogAnalyticsTracker(postHog, "prod");
-        doThrow(new IllegalStateException()).when(postHog).capture(anyString(), anyString(), any());
-
-        assertThatCode(() -> tracker.track(MEMBER_ID, AnalyticsEvent.memberCreate())).doesNotThrowAnyException();
-
-        verify(postHog).capture(anyString(), anyString(), any());
-    }
-
-    @Test
-    @DisplayName("PostHog 전송 요청이 실패하면 회원과 이벤트를 식별할 수 있는 경고를 남긴다")
+    @DisplayName("PostHog 전송 실패를 격리하고 민감한 SDK 상세 없이 진단 경고를 남긴다")
     void logsCaptureFailureWithDiagnosticFields() {
         PostHogInterface postHog = mock(PostHogInterface.class);
         var tracker = new PostHogAnalyticsTracker(postHog, "prod");
-        doThrow(new IllegalStateException()).when(postHog).capture(anyString(), anyString(), any());
+        String sdkErrorMessage = "capture failed with secret credential";
+        doThrow(new IllegalStateException(sdkErrorMessage)).when(postHog)
+                .capture(anyString(), anyString(), any());
 
         try (var logs = new LogCapture(PostHogAnalyticsTracker.class.getName())) {
-            tracker.track(MEMBER_ID, AnalyticsEvent.memberCreate());
+            assertThatCode(() -> tracker.track(MEMBER_ID, AnalyticsEvent.memberCreate()))
+                    .doesNotThrowAnyException();
 
             var event = logs.event("analytics.track", "recovered");
-            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event).extracting(logged -> logged.getLevel(), logged -> logged.getThrowableProxy())
+                    .containsExactly(Level.WARN, null);
             assertThat(List.of(logs.field(event, "analyticsMemberId"), logs.field(event, "eventName")))
                     .containsExactly(MEMBER_ID, "backend_member_create");
             assertThat(logs.hasField(event, "memberId")).isFalse();
-        }
-    }
-
-    @Test
-    @DisplayName("PostHog 전송 실패 경고에서 SDK 오류 원문과 스택 트레이스를 제외한다")
-    void omitsSdkExceptionDetailsFromCaptureFailureWarning() {
-        PostHogInterface postHog = mock(PostHogInterface.class);
-        var tracker = new PostHogAnalyticsTracker(postHog, "prod");
-        String sdkErrorMessage = "capture failed";
-        doThrow(new IllegalStateException(sdkErrorMessage)).when(postHog).capture(anyString(), anyString(), any());
-
-        try (var logs = new LogCapture(PostHogAnalyticsTracker.class.getName())) {
-            tracker.track(MEMBER_ID, AnalyticsEvent.memberCreate());
-
-            var event = logs.event("analytics.track", "recovered");
-            assertThat(event.getThrowableProxy()).isNull();
             assertThat(logs.structuredText()).doesNotContain(sdkErrorMessage);
         }
     }

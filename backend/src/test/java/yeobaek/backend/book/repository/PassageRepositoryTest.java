@@ -3,6 +3,7 @@ package yeobaek.backend.book.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,9 @@ import yeobaek.backend.support.IntegrationTest;
 
 // 목차 범위 집계와 본문 범위의 도서 격리·정렬은 저장소의 사용자 정의 쿼리를 검증한다.
 class PassageRepositoryTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private BookManagementRepository bookRepository;
@@ -51,12 +55,20 @@ class PassageRepositoryTest extends IntegrationTest {
         Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("첫 장"), 1));
         passage(chapter, 3);
         passage(chapter, 1);
-        passage(chapter, 2);
+        passageRepository.save(new Passage(chapter, 2,
+                List.of(new SentenceContent("첫 문장. "), new SentenceContent("\n둘째 문장."))));
         Chapter unrelated = chapterRepository.save(new Chapter(book("다른 책"), new ChapterTitle("첫 장"), 1));
         passage(unrelated, 2);
 
-        assertThat(passageRepository.findRangeByBookId(book.getId(), 2, 3))
-                .extracting(passage -> passage.getSequence().value()).containsExactly(2, 3);
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Passage> passages = passageRepository.findRangeByBookId(book.getId(), 2, 3);
+
+        assertThat(passages).extracting(passage -> passage.getSequence().value()).containsExactly(2, 3);
+        assertThat(passages.getFirst().getSentences())
+                .extracting(sentence -> tuple(sentence.getSequence().value(), sentence.getContent()))
+                .containsExactly(tuple(1, "첫 문장. "), tuple(2, "\n둘째 문장."));
     }
 
     private Book book(String title) {

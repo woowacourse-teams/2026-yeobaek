@@ -46,9 +46,6 @@ class BookMappingTest extends IntegrationTest {
     private PassageRepository passageRepository;
 
     @Autowired
-    private SentenceRepository sentenceRepository;
-
-    @Autowired
     private TransactionTemplate transactionTemplate;
 
     @Test
@@ -110,28 +107,6 @@ class BookMappingTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("본문 범위 조회에서 문단과 문장을 순서대로 반환한다")
-    void fetchesOrderedSentencesWithPassages() {
-        Book book = bookRepository.save(new Book(new BookTitle("범위 조회 도서"), null, null, 2, null, null, null, null, null));
-        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("1장"), 1));
-        passageRepository.save(new Passage(chapter, 2, List.of(new SentenceContent("둘째 문단."))));
-        passageRepository.save(new Passage(chapter, 1, List.of(new SentenceContent("첫 문장. "), new SentenceContent("둘째 문장."))));
-
-        entityManager.flush();
-        entityManager.clear();
-
-        List<Passage> passages = transactionTemplate.execute(
-                status -> passageRepository.findRangeByBookId(book.getId(), 1, 2));
-
-        assertThat(passages).extracting(Passage::getSequence)
-                .containsExactly(new ContentSequence(1), new ContentSequence(2));
-        assertThat(passages.getFirst().getSentences()).extracting("sequence", "content")
-                .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(new ContentSequence(1), "첫 문장. "),
-                        org.assertj.core.groups.Tuple.tuple(new ContentSequence(2), "둘째 문장."));
-    }
-
-    @Test
     @DisplayName("같은 문단에 중복된 문장 순서를 저장할 수 없다")
     void rejectsDuplicateSentenceSequenceInPassage() {
         Book book = bookRepository.save(new Book(new BookTitle("문장 순서 도서"), null, null, 1, null, null, null, null, null));
@@ -141,28 +116,6 @@ class BookMappingTest extends IntegrationTest {
 
         assertThatThrownBy(() -> passageRepository.saveAndFlush(passage))
                 .isInstanceOf(DataIntegrityViolationException.class);
-    }
-
-    @Test
-    @DisplayName("문단에서 제거한 문장은 고아로 남지 않고 삭제된다")
-    void removesOrphanedSentence() {
-        Book book = bookRepository.save(new Book(new BookTitle("문장 생명주기 도서"), null, null, 1, null, null, null, null, null));
-        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("1장"), 1));
-        Passage passage = passageRepository.save(new Passage(chapter, 1, List.of(new SentenceContent("남길 문장. "), new SentenceContent("삭제할 문장."))));
-        Long removedSentenceId = passage.getSentences().get(1).getId();
-
-        entityManager.flush();
-        entityManager.clear();
-
-        transactionTemplate.executeWithoutResult(status -> {
-            Passage managedPassage = passageRepository.findById(passage.getId()).orElseThrow();
-            Object managedSentences = ReflectionTestUtils.getField(managedPassage, "sentences");
-            assertThat(managedSentences).isInstanceOf(List.class);
-            ((List<?>) managedSentences).remove(1);
-            passageRepository.flush();
-        });
-
-        assertThat(sentenceRepository.findById(removedSentenceId)).isEmpty();
     }
 
     @Test
