@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
+import yeobaek.backend.book.domain.vo.ReadingPositionFixture;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
@@ -69,6 +72,28 @@ class ClubMemberTest {
         ClubMember clubMember = new ClubMember(member, new Club(new ClubName("1기"), new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null), new JoinCode("CODE01")));
 
         assertThat(clubMember.isOwnedBy(2L)).isFalse();
+    }
+
+    @Test
+    @DisplayName("읽기 기록이 없는 회원은 마지막 읽기 위치와 시각이 없다")
+    void hasNoLastReadBeforeReading() {
+        ClubMember clubMember = clubMember(book(1L));
+
+        assertThat(clubMember.getLastReadPosition()).isNull();
+        assertThat(clubMember.getLastReadAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("첫 진도 저장 시 회원의 읽기 기록을 생성한다")
+    void createsReadingRecordOnFirstProgressSave() {
+        ClubMember clubMember = clubMember(book(1L));
+        ReadingPosition position = ReadingPositionFixture.at(1, 1, 3);
+        LocalDateTime readAt = LocalDateTime.of(2026, 12, 12, 10, 0);
+
+        clubMember.updateProgress(position, readAt);
+
+        assertThat(clubMember.getLastReadPosition()).isSameAs(position);
+        assertThat(clubMember.getLastReadAt()).isEqualTo(readAt);
     }
 
     @Test

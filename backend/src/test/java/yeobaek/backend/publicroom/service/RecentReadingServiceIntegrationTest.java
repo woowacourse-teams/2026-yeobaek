@@ -13,6 +13,7 @@ import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.BookManagementRepository;
 import yeobaek.backend.book.repository.ChapterRepository;
@@ -66,10 +67,12 @@ class RecentReadingServiceIntegrationTest extends IntegrationTest {
         LocalDateTime firstReadAt = LocalDateTime.of(2026, 1, 1, 12, 0);
         LocalDateTime latestClubReadAt = firstReadAt.plusHours(3);
         ClubMember olderClub = new ClubMember(reader, older.club());
-        olderClub.updateProgress(older.passage(), firstReadAt);
+        olderClub.updateProgress(ReadingPosition.of(
+                older.passage(), older.passage().getSentences().getFirst(), 0), firstReadAt);
         clubMemberRepository.save(olderClub);
         ClubMember newerClub = new ClubMember(reader, newer.club());
-        newerClub.updateProgress(newer.passage(), latestClubReadAt);
+        newerClub.updateProgress(ReadingPosition.of(
+                newer.passage(), newer.passage().getSentences().getFirst(), 0), latestClubReadAt);
         clubMemberRepository.save(newerClub);
         PublicRoomMember olderRoom = new PublicRoomMember(reader, older.publicRoom());
         olderRoom.updateProgress(older.passage(), firstReadAt.plusHours(1));

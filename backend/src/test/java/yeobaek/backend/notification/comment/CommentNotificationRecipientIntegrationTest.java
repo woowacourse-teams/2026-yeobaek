@@ -24,6 +24,7 @@ import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.BookManagementRepository;
 import yeobaek.backend.book.repository.ChapterRepository;
@@ -178,7 +179,8 @@ class CommentNotificationRecipientIntegrationTest extends IntegrationTest {
         var otherClub = clubRepository.save(new Club(new ClubName("다른 모임"), club.getBook(), new JoinCode("PUSH02")));
         var outsider = memberRepository.save(new Member(new Nickname("다른 모임 독자")));
         var outsiderMembership = new ClubMember(outsider, otherClub);
-        outsiderMembership.updateProgress(nextPassage, LocalDateTime.now());
+        outsiderMembership.updateProgress(ReadingPosition.of(
+                nextPassage, nextPassage.getSentences().getFirst(), 0), LocalDateTime.now());
         clubMemberRepository.save(outsiderMembership);
         saveRegistration(outsider, 'f');
 
@@ -225,14 +227,16 @@ class CommentNotificationRecipientIntegrationTest extends IntegrationTest {
 
     private void changeReadingProgress(Member member, Passage passage) {
         var membership = clubMemberRepository.findJoinedByMemberIdAndClubId(member.getId(), club.getId()).orElseThrow();
-        membership.updateProgress(passage, LocalDateTime.now());
+        membership.updateProgress(ReadingPosition.of(
+                passage, passage.getSentences().getFirst(), 0), LocalDateTime.now());
         clubMemberRepository.save(membership);
     }
 
     private Member saveReader(String nickname, char fidPrefix) {
         var member = memberRepository.save(new Member(new Nickname(nickname)));
         var membership = new ClubMember(member, club);
-        membership.updateProgress(nextPassage, LocalDateTime.of(2026, 10, 19, 10, 0));
+        membership.updateProgress(ReadingPosition.of(
+                nextPassage, nextPassage.getSentences().getFirst(), 0), LocalDateTime.of(2026, 10, 19, 10, 0));
         clubMemberRepository.save(membership);
         saveRegistration(member, fidPrefix);
         return member;

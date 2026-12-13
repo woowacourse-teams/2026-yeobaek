@@ -18,8 +18,8 @@ class ReadingPositionTest {
     private final Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
 
     @Test
-    @DisplayName("읽기 위치에서 문단과 문장 및 글자 위치를 조회할 수 있다")
-    void exposesPassageAndSentenceAndCharacterOffset() {
+    @DisplayName("읽기 위치에서 문단·문장·글자 위치와 문단 순서를 조회할 수 있다")
+    void exposesReadingPositionAndPassageSequence() {
         SentenceContent firstContent = new SentenceContent("첫 번째 문장");
         SentenceContent secondContent = new SentenceContent("두 번째 문장");
         Passage passage = new Passage(chapter, 3, List.of(firstContent, secondContent));
@@ -33,6 +33,7 @@ class ReadingPositionTest {
         assertThat(position.getPassage()).isSameAs(passage);
         assertThat(position.getSentence()).isSameAs(sentence);
         assertThat(position.getCharacterOffset()).isEqualTo(expectedOffset);
+        assertThat(position.passageSequence()).isEqualTo(new ContentSequence(3));
     }
 
     @Test

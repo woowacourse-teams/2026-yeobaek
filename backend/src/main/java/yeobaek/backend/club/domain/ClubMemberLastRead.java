@@ -1,13 +1,16 @@
 package yeobaek.backend.club.domain;
 
+import jakarta.persistence.AttributeOverride;
+import jakarta.persistence.AssociationOverride;
+import jakarta.persistence.AssociationOverrides;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
@@ -17,7 +20,9 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
-import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.vo.PassageCount;
+import yeobaek.backend.book.domain.vo.ProgressRate;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 
 @Entity
 @Table(name = "club_member_last_reads", uniqueConstraints = {
@@ -36,21 +41,32 @@ public class ClubMemberLastRead {
     @OnDelete(action = OnDeleteAction.CASCADE)
     private ClubMember clubMember;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "last_read_passage_id")
-    private Passage lastReadPassage;
+    @Embedded
+    @AssociationOverrides({
+            @AssociationOverride(name = "passage",
+                    joinColumns = @JoinColumn(name = "last_read_passage_id", nullable = true)),
+            @AssociationOverride(name = "sentence",
+                    joinColumns = @JoinColumn(name = "last_read_sentence_id", nullable = true))
+    })
+    @AttributeOverride(name = "characterOffset.offset",
+            column = @Column(name = "last_read_character_offset", nullable = true))
+    private ReadingPosition lastReadPosition;
 
     @Column
     private LocalDateTime lastReadAt;
 
-    ClubMemberLastRead(ClubMember clubMember, Passage lastReadPassage, LocalDateTime lastReadAt) {
+    ClubMemberLastRead(ClubMember clubMember, ReadingPosition lastReadPosition, LocalDateTime lastReadAt) {
         this.clubMember = clubMember;
-        this.lastReadPassage = lastReadPassage;
+        this.lastReadPosition = lastReadPosition;
         this.lastReadAt = lastReadAt;
     }
 
-    void update(Passage passage, LocalDateTime readAt) {
-        this.lastReadPassage = passage;
+    void update(ReadingPosition position, LocalDateTime readAt) {
+        this.lastReadPosition = position;
         this.lastReadAt = readAt;
+    }
+
+    ProgressRate progressRate(PassageCount totalCount) {
+        return ProgressRate.calculate(lastReadPosition, totalCount);
     }
 }

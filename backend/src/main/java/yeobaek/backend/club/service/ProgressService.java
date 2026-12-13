@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.repository.PassageRepository;
 import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
@@ -27,6 +28,8 @@ import yeobaek.backend.support.NotFoundException;
 @Slf4j
 public class ProgressService {
 
+    private static final int SENTENCE_START_CHARACTER_OFFSET = 0;
+
     private final ClubRepository clubRepository;
     private final ClubMemberRepository clubMemberRepository;
     private final PassageRepository passageRepository;
@@ -41,7 +44,9 @@ public class ProgressService {
         clubMember.ensureJoined();
         Passage passage = findPassage(clubId, passageId);
         club.ensureReadablePassage(passage);
-        clubMember.updateProgress(passage, LocalDateTime.now());
+        ReadingPosition position = ReadingPosition.of(
+                passage, passage.getSentences().getFirst(), SENTENCE_START_CHARACTER_OFFSET);
+        clubMember.updateProgress(position, LocalDateTime.now());
         var response = new ProgressResponse(
                 passage.getSequence().value(), clubMember.progressRate(), clubMember.getLastReadAt());
         log.atInfo().addKeyValue(OPERATION, "progress.updateProgress").addKeyValue(RESULT, SUCCESS)

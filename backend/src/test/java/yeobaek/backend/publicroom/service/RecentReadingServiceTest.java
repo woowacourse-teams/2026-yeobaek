@@ -21,6 +21,7 @@ import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPositionFixture;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.service.BookCoverUrlResolver;
@@ -108,7 +109,7 @@ class RecentReadingServiceTest {
 
     private ClubMember clubReading(LocalDateTime at) {
         ClubMember reading = new ClubMember(reader, club);
-        reading.updateProgress(passage, at);
+        reading.updateProgress(ReadingPositionFixture.at(2, 1, 0), at);
         return reading;
     }
 

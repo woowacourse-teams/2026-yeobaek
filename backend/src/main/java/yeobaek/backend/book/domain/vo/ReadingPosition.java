@@ -39,6 +39,10 @@ public class ReadingPosition {
         return new ReadingPosition(passage, sentence, offset);
     }
 
+    public ContentSequence passageSequence() {
+        return passage.getSequence();
+    }
+
     private static void validateSentenceBelongsToPassage(Passage passage, Sentence sentence) {
         if (!sentence.belongsToPassage(passage.getId())) {
             throw new IllegalArgumentException("문장이 요청한 문단에 속하지 않습니다.");

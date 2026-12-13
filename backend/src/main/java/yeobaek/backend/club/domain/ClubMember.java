@@ -21,7 +21,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import yeobaek.backend.book.domain.Passage;
-import yeobaek.backend.book.domain.vo.ProgressRate;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.ForbiddenException;
@@ -60,12 +60,12 @@ public class ClubMember {
         this.club = club;
     }
 
-    public void updateProgress(Passage passage, LocalDateTime readAt) {
+    public void updateProgress(ReadingPosition position, LocalDateTime readAt) {
         if (lastRead == null) {
-            lastRead = new ClubMemberLastRead(this, passage, readAt);
+            lastRead = new ClubMemberLastRead(this, position, readAt);
             return;
         }
-        lastRead.update(passage, readAt);
+        lastRead.update(position, readAt);
     }
 
     public void rejoin() {
@@ -84,15 +84,17 @@ public class ClubMember {
         return member.getId().equals(memberId);
     }
 
-    /**
-     * 진도율(0~100, 반올림) = 최근 열람 본문의 순서 ÷ 도서의 본문 개수 (PRD 3.4).
-     */
     public int progressRate() {
-        return ProgressRate.calculate(getLastReadPassage().getSequence(), club.totalPassageCount()).roundedPercentage();
+        return lastRead.progressRate(club.totalPassageCount()).roundedPercentage();
+    }
+
+    public ReadingPosition getLastReadPosition() {
+        return lastRead == null ? null : lastRead.getLastReadPosition();
     }
 
     public Passage getLastReadPassage() {
-        return lastRead == null ? null : lastRead.getLastReadPassage();
+        ReadingPosition position = getLastReadPosition();
+        return position == null ? null : position.getPassage();
     }
 
     public LocalDateTime getLastReadAt() {

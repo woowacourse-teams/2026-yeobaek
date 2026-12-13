@@ -18,8 +18,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.PassageRepository;
 import yeobaek.backend.club.domain.Club;
@@ -66,14 +68,13 @@ class ProgressServiceTest {
         ReflectionTestUtils.setField(club, "id", CLUB_ID);
         membership = new ClubMember(new Member(new Nickname("독자")), club);
         second = new Passage(new Chapter(book, new ChapterTitle("1장"), 1), 2,
-                List.of(new SentenceContent("두 번째 본문")));
+                List.of(new SentenceContent("두 번째 본문의 첫 문장"), new SentenceContent("두 번째 본문의 다음 문장")));
+        ReflectionTestUtils.setField(second, "id", REQUESTED_PASSAGE_ID);
     }
 
     @Test
-    @DisplayName("다시 앞부분을 읽으면 저장 위치와 진도율도 뒤로 이동한다")
-    void rereadingEarlierPassage() {
-        Passage fourth = new Passage(second.getChapter(), 4, List.of(new SentenceContent("마지막 본문")));
-        membership.updateProgress(fourth, LocalDateTime.of(2026, 1, 1, 12, 0));
+    @DisplayName("v1 요청은 문단의 첫 문장과 글자 위치 0으로 저장하고 문단 기준 진도율을 반환한다")
+    void savesPassageStartForV1Request() {
         stubProgressUpdateLookups(second);
         LocalDateTime before = LocalDateTime.now();
 
@@ -82,7 +83,21 @@ class ProgressServiceTest {
         assertThat(response.lastReadPassageSequence()).isEqualTo(2);
         assertThat(response.progressRate()).isEqualTo(50);
         assertThat(response.lastReadAt()).isBetween(before, LocalDateTime.now());
-        assertThat(membership.getLastReadPassage()).isSameAs(second);
+        assertSavedPassageStart(second);
+        assertThat(membership.getLastReadAt()).isEqualTo(response.lastReadAt());
+    }
+
+    @Test
+    @DisplayName("v1 요청은 같은 문단에 저장된 정밀 위치를 문단 시작으로 덮어쓴다")
+    void v1RequestOverwritesPrecisePositionWithPassageStart() {
+        ReadingPosition precisePosition = ReadingPosition.of(second, second.getSentences().get(1), 3);
+        LocalDateTime previousReadAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+        membership.updateProgress(precisePosition, previousReadAt);
+        stubProgressUpdateLookups(second);
+
+        progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID);
+
+        assertSavedPassageStart(second);
     }
 
     @Test
@@ -93,7 +108,6 @@ class ProgressServiceTest {
         assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(ForbiddenException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.NOT_CLUB_MEMBER));
-        assertThat(membership.getLastReadPassage()).isNull();
     }
 
     @Test
@@ -108,7 +122,7 @@ class ProgressServiceTest {
         assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.INVALID_REQUEST));
-        assertThat(membership.getLastReadPassage()).isNull();
+        assertThat(membership.getLastReadPosition()).isNull();
     }
 
     @Test
@@ -120,7 +134,7 @@ class ProgressServiceTest {
         assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.BOOK_NOT_AVAILABLE));
-        assertThat(membership.getLastReadPassage()).isNull();
+        assertThat(membership.getLastReadPosition()).isNull();
     }
 
     @Test
@@ -140,6 +154,15 @@ class ProgressServiceTest {
         assertThatThrownBy(() -> progressService.updateProgress(MEMBER_ID, CLUB_ID, REQUESTED_PASSAGE_ID))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PASSAGE_NOT_FOUND));
+    }
+
+    private void assertSavedPassageStart(Passage passage) {
+        ReadingPosition savedPosition = membership.getLastReadPosition();
+        Sentence firstSentence = passage.getSentences().getFirst();
+
+        assertThat(savedPosition.getPassage()).isSameAs(passage);
+        assertThat(savedPosition.getSentence()).isSameAs(firstSentence);
+        assertThat(savedPosition.getCharacterOffset()).isEqualTo(firstSentence.createCharacterOffset(0));
     }
 
     private void stubProgressUpdateLookups(Passage passage) {

@@ -37,7 +37,7 @@ public interface ClubMemberRepository extends JpaRepository<ClubMember, Long> {
             join fetch c.clubBook cb
             join fetch cb.book
             join fetch cm.lastRead lr
-            join fetch lr.lastReadPassage
+            join fetch lr.lastReadPosition.passage
             where cm.member.id = :memberId
               and cm.status = yeobaek.backend.club.domain.ClubMemberStatus.JOINED
               and lr.lastReadAt is not null
@@ -51,7 +51,7 @@ public interface ClubMemberRepository extends JpaRepository<ClubMember, Long> {
             join fetch c.clubBook cb
             join fetch cb.book
             left join fetch cm.lastRead lr
-            left join fetch lr.lastReadPassage
+            left join fetch lr.lastReadPosition.passage
             where cm.member.id = :memberId
               and cm.status = yeobaek.backend.club.domain.ClubMemberStatus.JOINED
             """)
@@ -79,7 +79,7 @@ public interface ClubMemberRepository extends JpaRepository<ClubMember, Long> {
             select cm from ClubMember cm
             join fetch cm.member
             left join fetch cm.lastRead lr
-            left join fetch lr.lastReadPassage
+            left join fetch lr.lastReadPosition.passage
             where cm.club.id = :clubId
               and cm.status = yeobaek.backend.club.domain.ClubMemberStatus.JOINED
             order by cm.id asc

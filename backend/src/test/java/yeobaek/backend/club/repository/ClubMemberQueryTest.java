@@ -13,6 +13,7 @@ import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.BookManagementRepository;
 import yeobaek.backend.book.repository.ChapterRepository;
@@ -53,7 +54,7 @@ class ClubMemberQueryTest extends IntegrationTest {
         LocalDateTime baseline = LocalDateTime.of(2026, 1, 1, 12, 0);
         update(older, baseline);
         update(latest, baseline.plusHours(1));
-        left.membership().updateProgress(left.passage(), baseline.plusHours(2));
+        left.membership().updateProgress(left.position(), baseline.plusHours(2));
         left.membership().leave();
         clubMemberRepository.saveAndFlush(left.membership());
         bookRepository.delete(latest.book().getId());
@@ -92,15 +93,16 @@ class ClubMemberQueryTest extends IntegrationTest {
         Passage passage = passageRepository.save(new Passage(chapter, 2, List.of(new SentenceContent("본문"))));
         Club club = clubRepository.save(new Club(new ClubName("독서 모임"), book, new JoinCode(code)));
         ClubMember membership = clubMemberRepository.save(new ClubMember(reader, club));
-        return new Reading(book, club, membership, passage);
+        ReadingPosition position = ReadingPosition.of(passage, passage.getSentences().getFirst(), 0);
+        return new Reading(book, club, membership, position);
     }
 
     private void update(Reading reading, LocalDateTime readAt) {
-        reading.membership().updateProgress(reading.passage(), readAt);
+        reading.membership().updateProgress(reading.position(), readAt);
         clubMemberRepository.saveAndFlush(reading.membership());
     }
 
-    private record Reading(Book book, Club club, ClubMember membership, Passage passage) {
+    private record Reading(Book book, Club club, ClubMember membership, ReadingPosition position) {
     }
 
     @Test

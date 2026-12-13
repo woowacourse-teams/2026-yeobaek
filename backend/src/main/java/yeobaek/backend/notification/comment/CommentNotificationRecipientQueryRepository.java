@@ -11,7 +11,7 @@ public interface CommentNotificationRecipientQueryRepository extends Repository<
     @Query("""
             select cm.member.id from ClubMember cm
             join cm.lastRead lr
-            join lr.lastReadPassage passage
+            join lr.lastReadPosition.passage passage
             where cm.club.id = :clubId
               and cm.status = yeobaek.backend.club.domain.ClubMemberStatus.JOINED
               and cm.member.id <> :writerId

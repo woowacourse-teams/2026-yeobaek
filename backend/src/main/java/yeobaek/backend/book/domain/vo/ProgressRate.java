@@ -5,6 +5,10 @@ public record ProgressRate(double value) {
     private static final double MINIMUM_RATE = 0.0;
     private static final double MAXIMUM_RATE = 100.0;
 
+    public static ProgressRate calculate(ReadingPosition position, PassageCount count) {
+        return calculate(position.passageSequence(), count);
+    }
+
     public static ProgressRate calculate(ContentSequence sequence, PassageCount count) {
         if (sequence.value() > count.value()) {
             throw new IllegalArgumentException("최근 읽은 본문 순서는 전체 본문 개수를 초과할 수 없습니다.");

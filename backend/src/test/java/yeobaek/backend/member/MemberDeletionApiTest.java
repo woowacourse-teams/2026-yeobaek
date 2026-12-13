@@ -19,6 +19,7 @@ import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.BookManagementRepository;
 import yeobaek.backend.book.repository.ChapterRepository;
@@ -101,13 +102,14 @@ class MemberDeletionApiTest extends IntegrationTest {
         Club leftClub = clubRepository.save(new Club(new ClubName("탈퇴한 모임"), book, new JoinCode("LEFT01")));
 
         ClubMember progressedMembership = new ClubMember(targetMember, sharedClub);
-        progressedMembership.updateProgress(passage, LocalDateTime.of(2026, 9, 3, 10, 0));
+        ReadingPosition position = ReadingPosition.of(passage, passage.getSentences().getFirst(), 0);
+        progressedMembership.updateProgress(position, LocalDateTime.of(2026, 9, 3, 10, 0));
         progressedMembership = clubMemberRepository.save(progressedMembership);
         ClubMember leftMembership = new ClubMember(targetMember, leftClub);
         leftMembership.leave();
         leftMembership = clubMemberRepository.save(leftMembership);
         ClubMember remainingMembership = new ClubMember(remainingMember, sharedClub);
-        remainingMembership.updateProgress(passage, LocalDateTime.of(2026, 9, 3, 11, 0));
+        remainingMembership.updateProgress(position, LocalDateTime.of(2026, 9, 3, 11, 0));
         remainingMembership = clubMemberRepository.save(remainingMembership);
         memberBlockRepository.saveAll(List.of(
                 new MemberBlock(targetMember, remainingMember),

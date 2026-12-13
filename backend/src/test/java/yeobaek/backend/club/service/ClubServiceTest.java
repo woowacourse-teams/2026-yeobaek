@@ -29,11 +29,9 @@ import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.BookStatus;
-import yeobaek.backend.book.domain.Chapter;
-import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
-import yeobaek.backend.book.domain.vo.ChapterTitle;
-import yeobaek.backend.book.domain.vo.SentenceContent;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
+import yeobaek.backend.book.domain.vo.ReadingPositionFixture;
 import yeobaek.backend.book.repository.ActiveBookRepository;
 import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.service.BookCoverUrlResolver;
@@ -159,19 +157,18 @@ class ClubServiceTest {
     }
 
     @Test
-    @DisplayName("탈퇴 후 재참여하면 기존 진도를 보존하고 참여 알림 대상을 만든다")
+    @DisplayName("탈퇴 후 재참여하면 저장된 읽기 위치와 시각을 보존하고 참여 알림 대상을 만든다")
     void rejoinPreservesReading() {
-        Passage passage = new Passage(new Chapter(book, new ChapterTitle("첫 장"), 1), 2,
-                List.of(new SentenceContent("저장한 본문")));
+        ReadingPosition position = ReadingPositionFixture.at(2, 1, 0);
         LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
-        membership.updateProgress(passage, readAt);
+        membership.updateProgress(position, readAt);
         membership.leave();
         givenMembership();
 
         clubService.join(READER_ID, new JoinCode(CLUB_JOIN_CODE));
 
         assertThat(membership.isJoined()).isTrue();
-        assertThat(membership.getLastReadPassage()).isSameAs(passage);
+        assertThat(membership.getLastReadPosition()).isSameAs(position);
         assertThat(membership.getLastReadAt()).isEqualTo(readAt);
         ArgumentCaptor<ClubMemberJoinedEvent> event = ArgumentCaptor.forClass(ClubMemberJoinedEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
@@ -283,9 +280,8 @@ class ClubServiceTest {
     @Test
     @DisplayName("내 모임은 집계된 인원과 저장 진도 및 삭제 도서 상태를 반환한다")
     void myClubsWithProgress() {
-        Passage passage = new Passage(new Chapter(book, new ChapterTitle("첫 장"), 1), 2,
-                List.of(new SentenceContent("읽은 본문")));
-        membership.updateProgress(passage, LocalDateTime.of(2026, 1, 1, 12, 0));
+        ReadingPosition position = ReadingPositionFixture.at(2, 1, 0);
+        membership.updateProgress(position, LocalDateTime.of(2026, 1, 1, 12, 0));
         book.delete();
         given(clubMemberRepository.findAllJoinedWithClubAndBookByMemberId(READER_ID)).willReturn(List.of(membership));
         given(clubMemberRepository.countJoinedMembersByClubIds(List.of(CLUB_ID))).willReturn(List.of(memberCount));
