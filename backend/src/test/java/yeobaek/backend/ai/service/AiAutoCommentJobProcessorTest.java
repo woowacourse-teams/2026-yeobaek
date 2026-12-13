@@ -1,0 +1,223 @@
+package yeobaek.backend.ai.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import ch.qos.logback.classic.Level;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.repository.AiParticipantRepository;
+import yeobaek.backend.book.domain.Author;
+import yeobaek.backend.book.domain.AuthorBook;
+import yeobaek.backend.book.domain.Book;
+import yeobaek.backend.book.domain.Chapter;
+import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
+import yeobaek.backend.book.domain.vo.AuthorName;
+import yeobaek.backend.book.domain.vo.BookTitle;
+import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.PassageRange;
+import yeobaek.backend.book.domain.vo.SentenceContent;
+import yeobaek.backend.book.repository.AuthorBookRepository;
+import yeobaek.backend.book.repository.PassageRepository;
+import yeobaek.backend.book.repository.SentenceRepository;
+import yeobaek.backend.club.domain.Club;
+import yeobaek.backend.comment.domain.Comment;
+import yeobaek.backend.comment.domain.vo.CommentContent;
+import yeobaek.backend.comment.service.CommentService;
+import yeobaek.backend.support.LogCapture;
+
+@ExtendWith(MockitoExtension.class)
+class AiAutoCommentJobProcessorTest {
+
+    private static final long JOB_ID = 3L;
+    private static final long AI_PARTICIPANT_ID = 4L;
+    private static final long COMMENT_ID = 6L;
+    private static final long BOOK_ID = 20L;
+    private static final long THIRD_SENTENCE_ID = 103L;
+    private static final AiAutoCommentJobs.Work WORK =
+            new AiAutoCommentJobs.Work(JOB_ID, AI_PARTICIPANT_ID, new PassageRange(2, 3));
+    private static final String CONTENT = "이 장면에서 여러분은 누구 편에 서고 싶나요?";
+
+    @Mock
+    private AiParticipantRepository participants;
+    @Mock
+    private PassageRepository passages;
+    @Mock
+    private SentenceRepository sentences;
+    @Mock
+    private AuthorBookRepository authors;
+    @Mock
+    private AiAutoCommentJobs jobs;
+    @Mock
+    private OpenAiReplyClient client;
+    @Mock
+    private CommentService commentService;
+    @Mock
+    private PlatformTransactionManager transactionManager;
+    @InjectMocks
+    private AiAutoCommentJobProcessor processor;
+
+    @BeforeEach
+    void setUpTransaction() {
+        given(transactionManager.getTransaction(any())).willAnswer(invocation -> new SimpleTransactionStatus());
+    }
+
+    @Test
+    @DisplayName("AI가 추방됐으면 외부 AI 호출 없이 작업을 취소한다")
+    void cancelsWhenParticipantWasExpelled() {
+        given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
+
+        processor.process(WORK);
+
+        verify(jobs).cancel(JOB_ID);
+        verifyNoInteractions(client, commentService);
+    }
+
+    @Nested
+    @DisplayName("댓글 생성")
+    class Generation {
+
+        private AiParticipant participant;
+        private Sentence thirdSentence;
+
+        @BeforeEach
+        void setUpRange(@Mock Club club) {
+            var book = new Book(new BookTitle("자동 댓글 도서"), null, null, 3, null, null, null, null, null);
+            ReflectionTestUtils.setField(book, "id", BOOK_ID);
+            given(club.getBook()).willReturn(book);
+            var chapter = new Chapter(book, new ChapterTitle("첫 장"), 1);
+            Passage previous = passage(chapter, 1, 101L, "앞 문단이다.");
+            Passage second = passage(chapter, 2, 102L, "첫 문장이다.");
+            Passage third = passage(chapter, 3, THIRD_SENTENCE_ID, "둘째 문장이다.");
+            thirdSentence = third.getSentences().getFirst();
+            participant = new AiParticipant(club, new AiPersona("독서 친구", "profile-key", "따뜻한 말투로 말한다"));
+
+            given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(passages.findRangeByBookId(BOOK_ID, 1, 3)).willReturn(List.of(previous, second, third));
+            given(authors.findAllWithAuthorByBookIdIn(List.of(BOOK_ID)))
+                    .willReturn(List.of(new AuthorBook(new Author(new AuthorName("테스트 작가")), book)));
+        }
+
+        @Test
+        @DisplayName("앞 문단은 대상에서 빼고 범위의 문장에 번호를 붙여 전달한다")
+        void providesNumberedRangeAndPreviousParagraph(@Mock Comment comment) {
+            givenPublishable(comment);
+
+            processor.process(WORK);
+
+            ArgumentCaptor<AiAutoCommentPrompt> prompt = ArgumentCaptor.forClass(AiAutoCommentPrompt.class);
+            verify(client).generateAutoComment(prompt.capture());
+            assertThat(prompt.getValue())
+                    .extracting(AiAutoCommentPrompt::previousParagraph, AiAutoCommentPrompt::paragraphs,
+                            AiAutoCommentPrompt::authors, AiAutoCommentPrompt::personaInstructions)
+                    .containsExactly("앞 문단이다.", List.of(List.of("첫 문장이다."), List.of("둘째 문장이다.")),
+                            List.of("테스트 작가"), "따뜻한 말투로 말한다");
+        }
+
+        @Test
+        @DisplayName("AI가 고른 번호의 문장에 댓글을 게시하고 완료를 기록한다")
+        void publishesCommentOnChosenSentence(@Mock Comment comment) {
+            givenPublishable(comment);
+
+            processor.process(WORK);
+
+            verify(commentService).publishAiAutoComment(thirdSentence, participant, new CommentContent(CONTENT));
+            verify(jobs).succeed(JOB_ID, COMMENT_ID);
+        }
+
+        @Test
+        @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고 실패를 기록한다")
+        void failsWhenSentenceNumberIsOutOfRange() {
+            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(3, CONTENT));
+
+            processor.process(WORK);
+
+            verify(jobs).fail(JOB_ID);
+            verifyNoInteractions(commentService);
+        }
+
+        @Test
+        @DisplayName("댓글이 허용 길이를 넘으면 게시하지 않고 실패를 기록한다")
+        void failsWhenContentIsTooLong() {
+            String tooLong = "가".repeat(AiAutoCommentPrompt.MAX_CONTENT_LENGTH + 1);
+            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(1, tooLong));
+
+            processor.process(WORK);
+
+            verify(jobs).fail(JOB_ID);
+            verifyNoInteractions(commentService);
+        }
+
+        @Test
+        @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남기고 댓글 원문은 남기지 않는다")
+        void logsFailureAsError() {
+            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(0, CONTENT));
+            given(jobs.fail(JOB_ID)).willReturn(true);
+
+            try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                processor.process(WORK);
+
+                var event = logs.event("aiAutoComment.process", "failure");
+                assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                assertThat(List.of(logs.field(event, "aiAutoCommentJobId"), logs.field(event, "jobStatus"),
+                        logs.field(event, "errorType")))
+                        .containsExactly(JOB_ID, "FAILED", "IllegalStateException");
+                assertThat(logs.structuredText()).doesNotContain(CONTENT);
+            }
+        }
+
+        /**
+         * 목적: 외부 AI 호출 중 AI가 추방돼 취소된 작업의 댓글이 게시되는 것을 방지한다.
+         * 방법: 생성 응답 뒤 작업이 처리 중이 아니면 댓글 저장과 완료 기록이 생기지 않는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 자동 댓글 게시 중 취소.
+         */
+        @Test
+        @DisplayName("생성 도중 작업이 취소됐으면 댓글을 게시하지 않는다")
+        void skipsPublicationOfCancelledJob() {
+            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
+            given(jobs.lockProcessing(JOB_ID)).willReturn(false);
+
+            processor.process(WORK);
+
+            verifyNoInteractions(commentService);
+            verify(jobs, never()).succeed(any(), any());
+            verify(jobs, never()).fail(JOB_ID);
+        }
+
+        private void givenPublishable(Comment comment) {
+            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockProcessing(JOB_ID)).willReturn(true);
+            given(sentences.findById(THIRD_SENTENCE_ID)).willReturn(Optional.of(thirdSentence));
+            given(commentService.publishAiAutoComment(thirdSentence, participant, new CommentContent(CONTENT)))
+                    .willReturn(comment);
+            given(comment.getId()).willReturn(COMMENT_ID);
+        }
+    }
+
+    private Passage passage(Chapter chapter, int sequence, long sentenceId, String content) {
+        var passage = new Passage(chapter, sequence, List.of(new SentenceContent(content)));
+        ReflectionTestUtils.setField(passage.getSentences().getFirst(), "id", sentenceId);
+        return passage;
+    }
+}

@@ -220,6 +220,11 @@ public class CommentService {
     }
 
     @Transactional
+    public Comment publishAiAutoComment(Sentence sentence, AiParticipant participant, CommentContent content) {
+        return commentRepository.save(Comment.aiAutoComment(sentence, participant, content));
+    }
+
+    @Transactional
     public Optional<CommentResponseV2> findAiReply(Long memberId, Long clubId, Long questionCommentId) {
         ClubMember clubMember = clubMemberRepository.findJoinedByMemberIdAndClubId(memberId, clubId)
                 .orElseThrow(() -> new BadRequestException(
