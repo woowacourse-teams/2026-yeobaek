@@ -72,4 +72,26 @@ class ProgressServiceIntegrationTest extends IntegrationTest {
                 select last_read_passage_id from club_member_last_reads where club_member_id = ?
                 """, Long.class, membership.getId())).containsExactly(first.getId());
     }
+
+    @Test
+    @DisplayName("진도 변경 기록은 회원당 한 건이며, 소비된 뒤 다시 갱신하면 마지막 진도로 미처리 상태가 된다")
+    void recordsLatestProgressChangePerMember() {
+        Book book = bookRepository.save(new Book(new BookTitle("기록되는 책"), null, null, 2,
+                null, null, null, null, null));
+        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("첫 장"), 1));
+        Passage first = passageRepository.save(new Passage(chapter, 1, List.of(new SentenceContent("앞부분"))));
+        Passage second = passageRepository.save(new Passage(chapter, 2, List.of(new SentenceContent("뒷부분"))));
+        Club club = clubRepository.save(new Club(new ClubName("기록 모임"), book, new JoinCode("WRITE2")));
+        Member reader = memberRepository.save(new Member(new Nickname("기록 독자")));
+        ClubMember membership = clubMemberRepository.save(new ClubMember(reader, club));
+
+        progressService.updateProgress(reader.getId(), club.getId(), first.getId());
+        jdbcTemplate.update("update club_progress_changes set pending = false where club_member_id = ?",
+                membership.getId());
+        progressService.updateProgress(reader.getId(), club.getId(), second.getId());
+
+        assertThat(jdbcTemplate.queryForList("""
+                select concat(passage_sequence, ':', pending + 0) from club_progress_changes where club_member_id = ?
+                """, String.class, membership.getId())).containsExactly("2:1");
+    }
 }

@@ -17,6 +17,7 @@ import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
 import yeobaek.backend.club.dto.ProgressResponse;
 import yeobaek.backend.club.repository.ClubMemberRepository;
+import yeobaek.backend.club.repository.ClubProgressChangeRepository;
 import yeobaek.backend.club.repository.ClubRepository;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.ForbiddenException;
@@ -31,6 +32,7 @@ public class ProgressService {
     private final ClubRepository clubRepository;
     private final ClubMemberRepository clubMemberRepository;
     private final PassageRepository passageRepository;
+    private final ClubProgressChangeRepository progressChangeRepository;
 
     @Transactional
     public ProgressResponse updateProgress(Long memberId, Long clubId, Long passageId) {
@@ -61,7 +63,9 @@ public class ProgressService {
                             "passageId", passageId.toString()));
         }
         club.ensureBookAvailable();
-        clubMember.updateProgress(passage, LocalDateTime.now());
+        LocalDateTime readAt = LocalDateTime.now();
+        clubMember.updateProgress(passage, readAt);
+        progressChangeRepository.record(clubMember.getId(), passage.getSequence().value(), readAt);
         var response = new ProgressResponse(
                 passage.getSequence().value(), clubMember.progressRate(), clubMember.getLastReadAt());
         log.atInfo().addKeyValue(OPERATION, "progress.updateProgress").addKeyValue(RESULT, SUCCESS)

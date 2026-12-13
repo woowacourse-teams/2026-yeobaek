@@ -2,7 +2,9 @@ package yeobaek.backend.club.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -27,6 +29,7 @@ import yeobaek.backend.club.domain.ClubMember;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
 import yeobaek.backend.club.repository.ClubMemberRepository;
+import yeobaek.backend.club.repository.ClubProgressChangeRepository;
 import yeobaek.backend.club.repository.ClubRepository;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
@@ -51,6 +54,8 @@ class ProgressServiceTest {
     private ClubMemberRepository clubMemberRepository;
     @Mock
     private PassageRepository passageRepository;
+    @Mock
+    private ClubProgressChangeRepository progressChangeRepository;
     @InjectMocks
     private ProgressService progressService;
 
@@ -84,6 +89,7 @@ class ProgressServiceTest {
         assertThat(response.progressRate()).isEqualTo(50);
         assertThat(response.lastReadAt()).isBetween(before, LocalDateTime.now());
         assertThat(membership.getLastReadPassage()).isSameAs(second);
+        verify(progressChangeRepository).record(eq(membership.getId()), eq(2), eq(response.lastReadAt()));
     }
 
     @Test
