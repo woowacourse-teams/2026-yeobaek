@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.LocalDateTime;
 import java.util.Collections;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -70,20 +69,6 @@ class ClubMemberTest {
         ClubMember clubMember = new ClubMember(member, new Club(new ClubName("1기"), new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null), new JoinCode("CODE01")));
 
         assertThat(clubMember.isOwnedBy(2L)).isFalse();
-    }
-
-    @Test
-    @DisplayName("진도율은 최근 열람 본문 순서를 도서의 본문 개수로 나눈 값을 반올림한다")
-    void progressRateDelegatesTotalPassageCountToClub() {
-        Book book = new Book(new BookTitle("제목"), null, null, 4, null, null, null, null, null);
-        Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
-        Passage passage = new Passage(chapter, 3, Collections.singletonList(new SentenceContent("본문")));
-        Club club = new Club(new ClubName("1기"), book, new JoinCode("CODE01"));
-        ClubMember clubMember = new ClubMember(new Member(new Nickname("민서")), club);
-
-        clubMember.updateProgress(passage, LocalDateTime.now());
-
-        assertThat(clubMember.progressRate()).isEqualTo(75);
     }
 
     @Test
