@@ -44,12 +44,17 @@ public class Passage {
     @OrderBy("sequence.value ASC")
     private List<Sentence> sentences = new ArrayList<>();
 
+    @Column(name = "character_count", nullable = false)
+    private int characterCount;
+
     public Passage(Chapter chapter, int sequence, List<SentenceContent> sentenceContents) {
         validate(sentenceContents);
         this.chapter = chapter;
         this.sequence = new ContentSequence(sequence);
         for (int index = 0; index < sentenceContents.size(); index++) {
-            sentences.add(new Sentence(this, index + 1, sentenceContents.get(index)));
+            SentenceContent content = sentenceContents.get(index);
+            sentences.add(new Sentence(this, index + 1, content));
+            characterCount = Math.addExact(characterCount, content.characterCount());
         }
     }
 
