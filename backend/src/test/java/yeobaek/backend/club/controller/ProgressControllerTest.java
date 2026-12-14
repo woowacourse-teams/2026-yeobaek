@@ -1,5 +1,6 @@
 package yeobaek.backend.club.controller;
 
+import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.BDDMockito.given;
@@ -13,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -21,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import yeobaek.backend.club.dto.PreciseProgressResponse;
 import yeobaek.backend.club.dto.ProgressResponse;
 import yeobaek.backend.club.service.ProgressService;
 import yeobaek.backend.support.ControllerTest;
@@ -113,5 +116,58 @@ class ProgressControllerTest extends ControllerTest {
         assertSame(serviceException, result.getResolvedException(),
                 "컨트롤러는 서비스 예외 인스턴스를 변경하지 않아야 한다");
         verify(progressService, times(1)).updateProgress(5L, 7L, 999L);
+    }
+
+    @Nested
+    @DisplayName("모임 진도 저장 v2")
+    class PreciseProgressUpdate {
+
+        @Test
+        @DisplayName("정밀 위치를 전달하면 서비스에 전달하고 저장한 위치 세 필드만 반환한다")
+        void updatePreciseProgress() throws Exception {
+            givenValidMember(1L);
+            int characterOffset = 7;
+            var response = new PreciseProgressResponse(1042L, 5012L, characterOffset);
+            given(progressService.updateProgress(1L, 7L, 1042L, 5012L, characterOffset)).willReturn(response);
+
+            mockMvc.perform(put("/api/v2/clubs/{clubId}/progress", 7L)
+                            .header("X-Member-Id", "1")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"passageId":1042,"sentenceId":5012,"characterOffset":7}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.*", hasSize(3)))
+                    .andExpect(jsonPath("$.lastReadPassageId").value(1042))
+                    .andExpect(jsonPath("$.lastReadSentenceId").value(5012))
+                    .andExpect(jsonPath("$.lastReadCharacterOffset").value(characterOffset));
+
+            verify(progressService, times(1)).updateProgress(1L, 7L, 1042L, 5012L, characterOffset);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "{\"sentenceId\":5012,\"characterOffset\":7}",
+                "{\"passageId\":1042,\"characterOffset\":7}",
+                "{\"passageId\":1042,\"sentenceId\":5012}",
+                "{\"passageId\":null,\"sentenceId\":5012,\"characterOffset\":7}",
+                "{\"passageId\":1042,\"sentenceId\":null,\"characterOffset\":7}",
+                "{\"passageId\":1042,\"sentenceId\":5012,\"characterOffset\":null}"
+        })
+        @DisplayName("필수 위치 값이 누락되거나 null이면 진도 저장을 거절한다")
+        void rejectMissingOrNullPositionFields(String requestBody) throws Exception {
+            givenValidMember(4L);
+
+            mockMvc.perform(put("/api/v2/clubs/{clubId}/progress", 7L)
+                            .header("X-Member-Id", "4")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(requestBody))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(result -> assertInstanceOf(
+                            MethodArgumentNotValidException.class, result.getResolvedException()));
+
+            verifyNoInteractions(progressService);
+        }
     }
 }

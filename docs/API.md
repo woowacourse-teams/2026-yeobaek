@@ -134,11 +134,12 @@
 - 최신 클라이언트는 진도 저장 v2를 사용한다. v2는 `passageId`·`sentenceId`·`characterOffset`이
   모두 필수이며, 하나라도 누락되거나 `null`이면 서버가 `400 INVALID_REQUEST`로 거절한다.
   v2에는 첫 문장·offset `0`으로 보정하는 호환 로직을 적용하지 않는다.
-  정밀 위치가 전송되면 문장 ID는 양의 정수, offset은 `0 <= characterOffset < content.length`인 정수다.
+  요청에는 문장 ID를 양의 정수로, offset을 `0 <= characterOffset < content.length`인 정수로 전달한다.
   `content.length`는 UTF-16 코드 단위 개수이며, 서로게이트 쌍이나 하나의 표시 문자
   (결합 문자·이모지 조합 등) 중간을 가리키는 위치는 허용하지 않는다.
-- 존재하지 않는 문장은 `400 SENTENCE_NOT_FOUND`, 존재하지만 요청 문단에 속하지 않는 문장,
-  필드 조합·타입·범위·문자 경계 오류는 `400 INVALID_REQUEST`다. 오류 시 저장 위치와 시각을 변경하지 않는다.
+- 존재하지 않는 문장은 `400 SENTENCE_NOT_FOUND`다. 요청 값을 읽을 수 없거나,
+  문장이 요청 문단에 속하지 않거나, 읽은 값이 허용 범위·문자 경계를 벗어나면 `400 INVALID_REQUEST`다.
+  오류 시 저장 위치와 시각을 변경하지 않는다.
   문단과 책의 소속 검증 및 권한 검증은 각 API에 명시된 규칙을 따른다.
 - 기존 진도 저장 v1은 구버전의 `{ "passageId": 1042 }` 요청 계약을 유지한다.
   서버가 요청 문단의 첫 문장 ID와 offset `0`을 채워 저장한다. 첫 문장은 문단 내 `sequence`가
@@ -687,6 +688,8 @@
 
 `PUT /api/clubs/{clubId}/progress`
 
+구버전 호환 API다(deprecated). 신규 클라이언트는 `PUT /api/v2/clubs/{clubId}/progress`를 사용한다.
+
 요청:
 
 ```json
@@ -1092,7 +1095,7 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 | 삭제 도서에서 위 표의 읽기·변경 동작 시도 | 400 | `BOOK_NOT_AVAILABLE` |
 | 진도 요청의 문단이 없거나 다른 책 소속 | 400 | `PASSAGE_NOT_FOUND` |
 | 진도 요청에 값이 있는 문장 ID가 존재하지 않음 | 400 | `SENTENCE_NOT_FOUND` |
-| 진도 v2 필드 누락·`null`, 문장이 요청 문단 소속이 아님, 필드 타입·범위·문자 경계 오류 | 400 | `INVALID_REQUEST` |
+| 진도 v2 필드 누락·`null`, 요청 값을 읽을 수 없음, 문장이 요청 문단 소속이 아님, 읽은 값의 범위·문자 경계 오류 | 400 | `INVALID_REQUEST` |
 | 댓글 발견 요청의 현재 문단이 없거나 다른 책 소속 | 400 | `INVALID_REQUEST` |
 | 댓글 상세·작성 요청의 문장이 없거나 다른 책 소속 | 400 | `SENTENCE_NOT_FOUND` |
 | 없는 댓글 또는 신고·좋아요 요청자에게 보이지 않는 댓글 | 400 | `COMMENT_NOT_FOUND` |
@@ -1876,7 +1879,7 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 | GET | `/api/clubs/{clubId}/passages` | [모임 본문 범위 (회원 댓글 집계, deprecated)](#모임-본문-범위-조회) |
 | GET | `/api/v2/clubs/{clubId}/passages` | [모임 본문 범위 (AI 답변 집계 포함)](#모임-본문-범위-조회) |
 | PUT | `/api/v2/clubs/{clubId}/progress` | [정밀 진도 갱신 v2 (구현 예정)](#모임-진도-갱신-v2-구현-예정) |
-| PUT | `/api/clubs/{clubId}/progress` | [진도 갱신 v1 (구버전 호환·첫 문장 보정)](#모임-진도-갱신-v1-구버전-호환) |
+| PUT | `/api/clubs/{clubId}/progress` | [진도 갱신 v1 (deprecated·구버전 호환·첫 문장 보정)](#모임-진도-갱신-v1-구버전-호환) |
 
 #### 모임 댓글 API 목록
 

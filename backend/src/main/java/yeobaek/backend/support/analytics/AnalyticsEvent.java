@@ -169,6 +169,15 @@ public record AnalyticsEvent(
         ));
     }
 
+    public static AnalyticsEvent progressUpdate(Long clubId, Long passageId, Long sentenceId, int characterOffset) {
+        return event(PROGRESS_UPDATE, Map.of(
+                CLUB_ID, clubId,
+                PASSAGE_ID, passageId,
+                SENTENCE_ID, sentenceId,
+                "character_offset", characterOffset
+        ));
+    }
+
     public static AnalyticsEvent newCommentCountView(Long clubId, Long currentPassageId,
                                                      long newCommentCount) {
         return event(NEW_COMMENT_COUNT_VIEW, Map.of(
