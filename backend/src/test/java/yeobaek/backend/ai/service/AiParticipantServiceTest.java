@@ -20,12 +20,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.Mock;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
-import yeobaek.backend.ai.domain.AiAutoCommentPlanRequest;
+import yeobaek.backend.ai.domain.AiParticipantInvitation;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.dto.AiParticipantResponse;
 import yeobaek.backend.ai.dto.AiPersonaResponse;
-import yeobaek.backend.ai.repository.AiAutoCommentPlanRequestRepository;
+import yeobaek.backend.ai.repository.AiParticipantInvitationRepository;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.repository.AiPersonaRepository;
 import yeobaek.backend.club.domain.Club;
@@ -64,7 +64,7 @@ class AiParticipantServiceTest {
     @Mock
     private AiAutoCommentJobs autoCommentJobs;
     @Mock
-    private AiAutoCommentPlanRequestRepository planRequestRepository;
+    private AiParticipantInvitationRepository invitationRepository;
     @Mock
     private Club club;
     @InjectMocks
@@ -114,9 +114,9 @@ class AiParticipantServiceTest {
                 .extracting(AiParticipantResponse::aiParticipantId, AiParticipantResponse::personaId,
                         AiParticipantResponse::name, AiParticipantResponse::profileImageUrl)
                 .containsExactly(AI_PARTICIPANT_ID, PERSONA_ID, "소크라테스", "https://images.test/image");
-        ArgumentCaptor<AiAutoCommentPlanRequest> request = ArgumentCaptor.forClass(AiAutoCommentPlanRequest.class);
-        verify(planRequestRepository).save(request.capture());
-        assertThat(request.getValue().getParticipant().getId()).isEqualTo(AI_PARTICIPANT_ID);
+        ArgumentCaptor<AiParticipantInvitation> invitation = ArgumentCaptor.forClass(AiParticipantInvitation.class);
+        verify(invitationRepository).save(invitation.capture());
+        assertThat(invitation.getValue().getParticipant().getId()).isEqualTo(AI_PARTICIPANT_ID);
     }
 
     @Test

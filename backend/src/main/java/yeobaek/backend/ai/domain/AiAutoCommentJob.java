@@ -15,10 +15,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import yeobaek.backend.book.domain.vo.PassageRange;
 
-/**
- * AI 참여자가 본문 범위 하나에 자동 댓글을 남기는 작업.
- * 범위를 문단 sequence로 저장해 구간 정책이 바뀌어도 기존 작업과의 겹침을 판단할 수 있다.
- */
 @Entity
 @Table(name = "ai_auto_comment_jobs")
 @Getter

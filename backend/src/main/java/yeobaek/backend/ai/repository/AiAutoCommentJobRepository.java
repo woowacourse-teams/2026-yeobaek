@@ -1,11 +1,13 @@
 package yeobaek.backend.ai.repository;
 
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
+import yeobaek.backend.book.domain.vo.PassageRange;
 
 public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJob, Long> {
 
@@ -18,16 +20,12 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Query(value = "SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
     Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
 
-    // 상태와 관계없이 한 번 계획한 범위는 다시 만들지 않는다. 실패한 범위의 재시도는 별도 정책으로 다룬다.
     @Query("""
-            select count(job) > 0 from AiAutoCommentJob job
+            select new yeobaek.backend.book.domain.vo.PassageRange(job.fromPassageSequence, job.toPassageSequence)
+            from AiAutoCommentJob job
             where job.aiParticipantId = :participantId
-              and job.fromPassageSequence <= :toSequence
-              and job.toPassageSequence >= :fromSequence
             """)
-    boolean existsOverlapping(@Param("participantId") Long participantId,
-                              @Param("fromSequence") int fromSequence,
-                              @Param("toSequence") int toSequence);
+    List<PassageRange> findRangesInAnyStatusByParticipantId(@Param("participantId") Long participantId);
 
     @Modifying(flushAutomatically = true)
     @Query("""

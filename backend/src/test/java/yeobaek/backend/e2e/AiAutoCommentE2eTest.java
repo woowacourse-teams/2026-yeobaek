@@ -26,6 +26,13 @@ import org.springframework.test.context.DynamicPropertySource;
 class AiAutoCommentE2eTest extends E2eTest {
 
     private static final String AUTO_COMMENT = "이 문단에서 가장 마음에 남는 장면은 무엇인가요?";
+    private static final int FIRST_SENTENCE_NUMBER = 1;
+    private static final String PROVIDER_RESPONSE = """
+            {"status":"completed","output":[{"type":"message","content":[
+              {"type":"output_text","text":"{\\"sentenceNumber\\":{sentenceNumber},\\"content\\":\\"{content}\\"}"}
+            ]}]}
+            """.replace("{sentenceNumber}", String.valueOf(FIRST_SENTENCE_NUMBER)).replace("{content}", AUTO_COMMENT);
+    private static final int ONE_SEGMENT_CHARACTER_COUNT = 1000;
     private static final Duration WAIT_LIMIT = Duration.ofSeconds(15);
     private static HttpServer provider;
 
@@ -35,12 +42,7 @@ class AiAutoCommentE2eTest extends E2eTest {
         provider.createContext("/v1/responses", exchange -> {
             try (exchange) {
                 exchange.getRequestBody().readAllBytes();
-                // 자동 댓글은 언제나 범위의 첫 문장을 고른다.
-                byte[] response = """
-                        {"status":"completed","output":[{"type":"message","content":[
-                          {"type":"output_text","text":"{\\"sentenceNumber\\":1,\\"content\\":\\"{content}\\"}"}
-                        ]}]}
-                        """.replace("{content}", AUTO_COMMENT).getBytes(StandardCharsets.UTF_8);
+                byte[] response = PROVIDER_RESPONSE.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, response.length);
                 exchange.getResponseBody().write(response);
@@ -63,19 +65,17 @@ class AiAutoCommentE2eTest extends E2eTest {
     @DisplayName("초대한 AI는 책 처음 두 구간에, 진도를 갱신하면 그 다음 두 구간에 댓글을 하나씩 남긴다")
     void commentsAheadOfReadersOnInviteAndProgress() throws InterruptedException {
         long memberId = createMember(port, "자동 댓글 독자");
-        // 문단마다 1000자를 넘겨 문단 하나가 구간 하나가 되게 한다.
         long bookId = createBook(port, "자동 댓글 도서", List.of(
-                "첫 문단 " + "가".repeat(1000),
-                "둘째 문단 " + "나".repeat(1000),
-                "셋째 문단 " + "다".repeat(1000),
-                "넷째 문단 " + "라".repeat(1000)));
+                oneSegmentPassage("첫 문단"),
+                oneSegmentPassage("둘째 문단"),
+                oneSegmentPassage("셋째 문단"),
+                oneSegmentPassage("넷째 문단")));
         long clubId = createClub(port, memberId, bookId, "자동 댓글 모임").clubId();
         List<Long> passageIds = passageIds(memberId, clubId);
         List<Long> sentenceIds = sentenceIds(memberId, clubId);
 
         invite(memberId, clubId);
 
-        // 초대 시점에는 책 처음 두 구간에만 남긴다.
         assertThat(List.of(
                 awaitAiComments(memberId, clubId, sentenceIds.get(0)),
                 awaitAiComments(memberId, clubId, sentenceIds.get(1)),
@@ -88,12 +88,15 @@ class AiAutoCommentE2eTest extends E2eTest {
                 .then().log().ifValidationFails().statusCode(200)
                 .body("lastReadPassageSequence", equalTo(2));
 
-        // 진도 갱신 뒤 다음 두 구간에 남기고, 이미 남긴 구간에는 다시 남기지 않는다.
         assertThat(List.of(
                 awaitAiComments(memberId, clubId, sentenceIds.get(2)),
                 awaitAiComments(memberId, clubId, sentenceIds.get(3)),
                 aiComments(memberId, clubId, sentenceIds.get(0))))
                 .containsExactly(List.of(AUTO_COMMENT), List.of(AUTO_COMMENT), List.of(AUTO_COMMENT));
+    }
+
+    private String oneSegmentPassage(String label) {
+        return label + " " + "가".repeat(ONE_SEGMENT_CHARACTER_COUNT);
     }
 
     private List<String> awaitAiComments(long memberId, long clubId, long sentenceId) throws InterruptedException {

@@ -3,9 +3,6 @@ package yeobaek.backend.ai.service;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 자동 댓글 생성 요청. 문장마다 범위 전체에서 이어지는 번호를 붙여, AI가 댓글을 달 문장을 번호로 고르게 한다.
- */
 record AiAutoCommentPrompt(
         String personaInstructions,
         String bookTitle,
@@ -14,7 +11,6 @@ record AiAutoCommentPrompt(
         List<List<String>> paragraphs
 ) {
 
-    // 초안 정책이다. 바뀌면 이 값만 고친다.
     static final int MAX_CONTENT_LENGTH = 300;
 
     private static final String INSTRUCTIONS = """

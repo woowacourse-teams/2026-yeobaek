@@ -1,38 +1,41 @@
 package yeobaek.backend.ai.domain;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OneToOne;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/**
- * 초대된 AI가 모임 회원들의 현재 진도를 기준으로 자동 댓글을 계획해야 한다는 요청.
- */
 @Entity
-@Table(name = "ai_auto_comment_plan_requests")
+@Table(name = "ai_participant_invitations")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class AiAutoCommentPlanRequest {
+public class AiParticipantInvitation {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "ai_participant_id", nullable = false, updatable = false)
     private AiParticipant participant;
 
-    public AiAutoCommentPlanRequest(AiParticipant participant) {
-        if (participant == null) {
-            throw new IllegalArgumentException("자동 댓글을 계획할 AI 참여자가 필요합니다.");
+    @Column(name = "invited_at", nullable = false, updatable = false)
+    private LocalDateTime invitedAt;
+
+    public AiParticipantInvitation(AiParticipant participant, LocalDateTime invitedAt) {
+        if (participant == null || invitedAt == null) {
+            throw new IllegalArgumentException("초대된 AI 참여자와 초대 시각이 필요합니다.");
         }
         this.participant = participant;
+        this.invitedAt = invitedAt;
     }
 }

@@ -13,4 +13,8 @@ public record PassageRange(int from, int to) {
     public int size() {
         return to - from + 1;
     }
+
+    public boolean overlaps(PassageRange other) {
+        return from <= other.to && other.from <= to;
+    }
 }

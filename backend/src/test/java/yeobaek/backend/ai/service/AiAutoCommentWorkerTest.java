@@ -1,10 +1,15 @@
 package yeobaek.backend.ai.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,14 +17,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import yeobaek.backend.book.domain.vo.ContentSequence;
 import yeobaek.backend.book.domain.vo.PassageRange;
+import yeobaek.backend.support.LogCapture;
 
 @ExtendWith(MockitoExtension.class)
 class AiAutoCommentWorkerTest {
 
     @Mock
-    private AiAutoCommentPlanner planner;
+    private AiAutoCommentJobCreator jobCreator;
     @Mock
     private AiAutoCommentJobs jobs;
     @Mock
@@ -28,25 +33,62 @@ class AiAutoCommentWorkerTest {
     private AiAutoCommentWorker worker;
 
     @Test
-    @DisplayName("초대 요청을 계획한 뒤 진도 변경 한 건을 소비해 계획한다")
-    void plansInvitationAndProgressChange() {
-        var signal = new AiAutoCommentPlanner.ProgressSignal(1L, new ContentSequence(3));
-        given(planner.claimProgressChange()).willReturn(Optional.of(signal));
+    @DisplayName("AI 초대와 진도 변경은 각자의 스케줄에서 작업을 생성한다")
+    void createsJobsForInvitationAndProgressChangeSeparately() {
+        worker.createJobsForInvitation();
 
-        worker.planNext();
+        verify(jobCreator).createJobsForPendingInvitation();
+        verify(jobCreator, never()).createJobsForPendingProgressChange();
 
-        verify(planner).planNextInvitation();
-        verify(planner).planForProgress(signal);
+        worker.createJobsForProgressChange();
+
+        verify(jobCreator).createJobsForPendingProgressChange();
+        verify(jobCreator).createJobsForPendingInvitation();
     }
 
     @Test
-    @DisplayName("계획 중 예외가 나도 스케줄러로 전파하지 않는다")
-    void swallowsPlanningFailure() {
-        willThrow(new IllegalStateException("계획 실패")).given(planner).planNextInvitation();
+    @DisplayName("이벤트로 작업 생성에 실패하면 그 이벤트를 실패로 기록하고, 기록한 이벤트를 로그에 남긴다")
+    void marksEventFailedWhenJobCreationFails() {
+        willThrow(new AutoCommentJobCreationException(7L, new IllegalStateException("작업 생성 실패")))
+                .given(jobCreator).createJobsForPendingProgressChange();
 
-        worker.planNext();
+        try (var logs = new LogCapture(AiAutoCommentWorker.class.getName())) {
+            worker.createJobsForProgressChange();
 
-        verify(planner).planNextInvitation();
+            verify(jobCreator).markProgressChangeFailed(7L);
+            assertThat(failureLogFields(logs, "eventType", "eventId", "errorType", "failureRecorded"))
+                    .containsExactly("progressChange", 7L, "IllegalStateException", true);
+        }
+    }
+
+    @Test
+    @DisplayName("이벤트를 꺼내기 전에 실패하면 실패로 기록할 이벤트가 없다")
+    void swallowsFailureBeforeClaimingEvent() {
+        willThrow(new IllegalStateException("연결 실패")).given(jobCreator).createJobsForPendingInvitation();
+
+        try (var logs = new LogCapture(AiAutoCommentWorker.class.getName())) {
+            worker.createJobsForInvitation();
+
+            verify(jobCreator, never()).markInvitationFailed(anyLong());
+            assertThat(failureLogFields(logs, "eventType", "eventId", "errorType", "failureRecorded"))
+                    .containsExactly("invitation", null, "IllegalStateException", false);
+        }
+    }
+
+    @Test
+    @DisplayName("실패 기록마저 실패해도 스케줄러로 전파하지 않고, 기록하지 못한 이벤트임을 로그에 남긴다")
+    void swallowsFailureOfRecordingFailure() {
+        willThrow(new AutoCommentJobCreationException(7L, new IllegalStateException("작업 생성 실패")))
+                .given(jobCreator).createJobsForPendingInvitation();
+        willThrow(new IllegalArgumentException("기록 실패")).given(jobCreator).markInvitationFailed(7L);
+
+        try (var logs = new LogCapture(AiAutoCommentWorker.class.getName())) {
+            worker.createJobsForInvitation();
+
+            verify(jobCreator).markInvitationFailed(7L);
+            assertThat(failureLogFields(logs, "eventId", "errorType", "failureRecorded", "recordErrorType"))
+                    .containsExactly(7L, "IllegalStateException", false, "IllegalArgumentException");
+        }
     }
 
     @Test
@@ -55,7 +97,7 @@ class AiAutoCommentWorkerTest {
         var work = new AiAutoCommentJobs.Work(1L, 2L, new PassageRange(3, 4));
         given(jobs.claimPendingJob()).willReturn(Optional.of(work));
 
-        worker.processNext();
+        worker.generateAutoComment();
 
         verify(processor).process(work);
     }
@@ -65,8 +107,14 @@ class AiAutoCommentWorkerTest {
     void skipsWhenNoJob() {
         given(jobs.claimPendingJob()).willReturn(Optional.empty());
 
-        worker.processNext();
+        worker.generateAutoComment();
 
         verifyNoInteractions(processor);
+    }
+
+    private static List<Object> failureLogFields(LogCapture logs, String... keys) {
+        assertThat(logs.events("aiAutoComment.createJobs")).hasSize(1);
+        var event = logs.event("aiAutoComment.createJobs", "failure");
+        return Arrays.stream(keys).map(key -> logs.field(event, key)).toList();
     }
 }

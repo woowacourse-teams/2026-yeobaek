@@ -57,17 +57,6 @@ class PassageTest {
     }
 
     @Test
-    @DisplayName("문단 글자 수는 모든 문장의 글자를 공백과 개행까지 세고, 이모지는 한 글자로 센다")
-    void countsCharactersOfAllSentences() {
-        Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);
-        Chapter chapter = new Chapter(book, new ChapterTitle("1장"), 1);
-
-        Passage passage = new Passage(chapter, 1, List.of(new SentenceContent("첫 문장. "), new SentenceContent("😀\n")));
-
-        assertThat(passage.getCharacterCount()).isEqualTo(8);
-    }
-
-    @Test
     @DisplayName("본문이 속한 챕터의 도서와 같은 도서를 전달하면 참을 반환한다")
     void belongsToOwnBook() {
         Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);

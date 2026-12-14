@@ -74,8 +74,8 @@ class ProgressServiceIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("진도 변경 기록은 회원당 한 건이며, 소비된 뒤 다시 갱신하면 마지막 진도로 미처리 상태가 된다")
-    void recordsLatestProgressChangePerMember() {
+    @DisplayName("진도를 갱신할 때마다 진도 변경을 새로 기록한다")
+    void recordsEveryProgressChange() {
         Book book = bookRepository.save(new Book(new BookTitle("기록되는 책"), null, null, 2,
                 null, null, null, null, null));
         Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("첫 장"), 1));
@@ -86,12 +86,11 @@ class ProgressServiceIntegrationTest extends IntegrationTest {
         ClubMember membership = clubMemberRepository.save(new ClubMember(reader, club));
 
         progressService.updateProgress(reader.getId(), club.getId(), first.getId());
-        jdbcTemplate.update("update club_progress_changes set pending = false where club_member_id = ?",
-                membership.getId());
         progressService.updateProgress(reader.getId(), club.getId(), second.getId());
+        progressService.updateProgress(reader.getId(), club.getId(), first.getId());
 
         assertThat(jdbcTemplate.queryForList("""
-                select concat(passage_sequence, ':', pending + 0) from club_progress_changes where club_member_id = ?
-                """, String.class, membership.getId())).containsExactly("2:1");
+                select passage_sequence from club_progress_changes where club_member_id = ? order by id
+                """, Integer.class, membership.getId())).containsExactly(1, 2, 1);
     }
 }

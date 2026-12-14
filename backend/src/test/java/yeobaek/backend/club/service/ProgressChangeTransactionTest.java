@@ -52,9 +52,9 @@ class ProgressChangeTransactionTest extends DatabaseCleaningIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     /**
-     * 목적: 진도 변경이 유실되거나 갱신되지 않은 진도로 자동 댓글이 계획되지 않게 한다.
+     * 목적: 진도 변경이 유실되거나 갱신되지 않은 진도로 자동 댓글 작업이 생성되지 않게 한다.
      * 방법: 진도와 진도 변경 기록을 같은 트랜잭션에서 저장해 함께 롤백되는지 확인한다.
-     * 근거: backend/docs/비기능_요구사항.md의 AI 자동 댓글 계획.
+     * 근거: backend/docs/비기능_요구사항.md의 AI 자동 댓글 작업 생성.
      */
     @Test
     @DisplayName("진도 갱신이 롤백되면 진도 변경 기록도 남지 않는다")

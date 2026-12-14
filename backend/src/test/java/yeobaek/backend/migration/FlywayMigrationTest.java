@@ -296,23 +296,6 @@ class FlywayMigrationTest {
                 .hasMessageContaining("ck_comments_single_writer");
     }
 
-    @Test
-    @DisplayName("V11은 기존 문단의 글자 수를 문장 글자 수의 합으로 채운다")
-    void upgradeV10BackfillsPassageCharacterCount() {
-        migrateToVersion("10");
-        JdbcTemplate jdbc = jdbcTemplate();
-        long sentenceId = insertSentence(jdbc);
-        jdbc.update("INSERT INTO sentences (passage_id, sequence, content) "
-                + "SELECT passage_id, 2, '😀 끝' FROM sentences WHERE id = ?", sentenceId);
-
-        migrateToVersion("11");
-
-        assertThat(jdbc.queryForObject(
-                "SELECT p.character_count FROM passages p JOIN sentences s ON s.passage_id = p.id WHERE s.id = ?",
-                Integer.class, sentenceId))
-                .isEqualTo(8); // "기존 문장" 5자 + "😀 끝" 3자
-    }
-
     private void migrateToVersion(String version) {
         Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .target(version).load().migrate();

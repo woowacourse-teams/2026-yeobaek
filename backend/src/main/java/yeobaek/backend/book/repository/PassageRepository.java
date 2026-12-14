@@ -18,12 +18,16 @@ public interface PassageRepository extends JpaRepository<Passage, Long> {
             """)
     List<ChapterPassageRange> findChapterRangesByBookId(@Param("bookId") Long bookId);
 
-    @Query("""
-            select p.characterCount from Passage p
-            where p.chapter.book.id = :bookId
-            order by p.sequence.value asc
-            """)
-    List<Integer> findCharacterCountsByBookId(@Param("bookId") Long bookId);
+    @Query(value = """
+            SELECT CAST(COALESCE(SUM(CHAR_LENGTH(s.content)), 0) AS SIGNED)
+            FROM passages p
+            JOIN chapters c ON c.id = p.chapter_id
+            LEFT JOIN sentences s ON s.passage_id = p.id
+            WHERE c.book_id = :bookId
+            GROUP BY p.id, p.sequence
+            ORDER BY p.sequence
+            """, nativeQuery = true)
+    List<Long> findCharacterCountsByBookId(@Param("bookId") Long bookId);
 
     @Query("""
             select distinct p from Passage p

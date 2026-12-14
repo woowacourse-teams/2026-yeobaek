@@ -7,17 +7,25 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import yeobaek.backend.book.domain.Book;
+import yeobaek.backend.book.domain.Chapter;
+import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.vo.BookTitle;
+import yeobaek.backend.book.domain.vo.ChapterTitle;
 import yeobaek.backend.book.domain.vo.ContentSequence;
 import yeobaek.backend.book.domain.vo.PassageRange;
+import yeobaek.backend.book.domain.vo.SentenceContent;
 
 class AutoCommentSegmentsTest {
+
+    private static final Passage NOT_READ = null;
 
     @Test
     @DisplayName("누적 글자 수가 1000자에 이른 문단에서 구간을 끊는다")
     void splitsAtPassageReachingTargetLength() {
         AutoCommentSegments segments = new AutoCommentSegments(List.of(400, 600, 300, 700, 500));
 
-        assertThat(segments.opening())
+        assertThat(segments.upcomingAfter(NOT_READ))
                 .containsExactly(new PassageRange(1, 2), new PassageRange(3, 4));
     }
 
@@ -26,7 +34,7 @@ class AutoCommentSegmentsTest {
     void keepsLongPassageAndShortTailAsSegments() {
         AutoCommentSegments segments = new AutoCommentSegments(List.of(1500, 200, 100));
 
-        assertThat(segments.opening())
+        assertThat(segments.upcomingAfter(NOT_READ))
                 .containsExactly(new PassageRange(1, 1), new PassageRange(2, 3));
     }
 
@@ -37,6 +45,19 @@ class AutoCommentSegmentsTest {
 
         assertThat(segments.upcomingAfter(new ContentSequence(2)))
                 .containsExactly(new PassageRange(4, 4), new PassageRange(5, 5));
+    }
+
+    @Test
+    @DisplayName("아직 읽은 문단이 없는 독자는 책 처음 두 구간을, 읽은 독자는 읽은 문단 다음 두 구간을 고른다")
+    void selectsUpcomingSegmentsForReader() {
+        AutoCommentSegments segments = new AutoCommentSegments(List.of(1000, 1000, 1000, 1000));
+        Chapter chapter = new Chapter(new Book(new BookTitle("책"), null, null, 4, null, null, null, null, null),
+                new ChapterTitle("1장"), 1);
+        Passage secondPassage = new Passage(chapter, 2, List.of(new SentenceContent("본문")));
+
+        assertThat(segments.upcomingAfter(NOT_READ)).containsExactly(new PassageRange(1, 1), new PassageRange(2, 2));
+        assertThat(segments.upcomingAfter(secondPassage))
+                .containsExactly(new PassageRange(3, 3), new PassageRange(4, 4));
     }
 
     @Test

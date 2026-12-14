@@ -31,10 +31,6 @@ import yeobaek.backend.comment.domain.Comment;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.service.CommentService;
 
-/**
- * 자동 댓글 작업 하나를 처리한다. 답변 작업과 같은 순서(문맥 조회 → 외부 호출 → 게시)를 따르지만,
- * 댓글을 달 문장을 AI가 고르므로 응답을 검증한 뒤 게시한다.
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -133,7 +129,6 @@ public class AiAutoCommentJobProcessor {
         // 교착 상태를 피하기 위해 참여자 행 → 작업 행 순서로 잠금
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
 
-        // 작업 도중 AI가 추방돼 작업이 취소됐을 수 있으니 확인
         if (!jobs.lockProcessing(work.id())) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
