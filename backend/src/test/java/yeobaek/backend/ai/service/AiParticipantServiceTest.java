@@ -8,8 +8,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,6 +20,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.Mock;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 import yeobaek.backend.ai.domain.AiParticipantInvitation;
@@ -101,7 +104,8 @@ class AiParticipantServiceTest {
     void inviteUsesSelectedPersona() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.save(any(AiParticipant.class))).willAnswer(invocation -> {
+        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.saveAndFlush(any(AiParticipant.class))).willAnswer(invocation -> {
             AiParticipant invited = invocation.getArgument(0);
             ReflectionTestUtils.setField(invited, "id", AI_PARTICIPANT_ID);
             return invited;
@@ -114,23 +118,69 @@ class AiParticipantServiceTest {
                 .extracting(AiParticipantResponse::aiParticipantId, AiParticipantResponse::personaId,
                         AiParticipantResponse::name, AiParticipantResponse::profileImageUrl)
                 .containsExactly(AI_PARTICIPANT_ID, PERSONA_ID, "소크라테스", "https://images.test/image");
-        ArgumentCaptor<AiParticipantInvitation> invitation = ArgumentCaptor.forClass(AiParticipantInvitation.class);
-        verify(invitationRepository).save(invitation.capture());
-        assertThat(invitation.getValue().getParticipant().getId()).isEqualTo(AI_PARTICIPANT_ID);
+        assertInvitationRecordedFor(AI_PARTICIPANT_ID);
+    }
+
+    @Test
+    @DisplayName("추방했던 페르소나를 다시 초대하면 새 참여자를 만들지 않고 기존 참여자를 복원한다")
+    void restoresExpelledParticipantOnReinvitation() {
+        allowMember();
+        given(club.getId()).willReturn(CLUB_ID);
+        participant.expel();
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
+        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
+                .willReturn(Optional.of(AI_PARTICIPANT_ID));
+        given(participantRepository.findByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+
+        AiParticipantResponse response = service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID);
+
+        assertThat(response.aiParticipantId()).isEqualTo(AI_PARTICIPANT_ID);
+        assertThat(participant.participatesIn(CLUB_ID)).isTrue();
+        verify(participantRepository, never()).saveAndFlush(any(AiParticipant.class));
+        assertInvitationRecordedFor(AI_PARTICIPANT_ID);
     }
 
     @Test
     @DisplayName("이미 모임에 참여 중인 페르소나는 중복 초대할 수 없다")
     void rejectDuplicateActivePersona() {
         allowMember();
-        given(club.getId()).willReturn(CLUB_ID);
-        given(participantRepository.findParticipantsByClubId(CLUB_ID)).willReturn(List.of(participant));
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
+        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
+                .willReturn(Optional.of(AI_PARTICIPANT_ID));
+        given(participantRepository.findByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
 
         assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_ALREADY_PARTICIPATING));
-        verify(participantRepository, never()).save(any(AiParticipant.class));
+        verify(participantRepository, never()).saveAndFlush(any(AiParticipant.class));
+        verifyNoInteractions(invitationRepository);
+    }
+
+    @Test
+    @DisplayName("같은 페르소나를 동시에 처음 초대해 참여 유일 제약에 걸리면 중복 초대로 거절한다")
+    void rejectsConcurrentFirstInvitation() {
+        allowMember();
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
+        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.saveAndFlush(any(AiParticipant.class)))
+                .willThrow(constraintViolation("ai_participants.uk_ai_participants_active"));
+
+        assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_ALREADY_PARTICIPATING));
+        verifyNoInteractions(invitationRepository);
+    }
+
+    @Test
+    @DisplayName("참여 유일 제약이 아닌 저장 실패는 중복 초대로 바꾸지 않는다")
+    void keepsOtherIntegrityViolation() {
+        allowMember();
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
+        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        DataIntegrityViolationException failure = constraintViolation("fk_ai_participants_persona");
+        given(participantRepository.saveAndFlush(any(AiParticipant.class))).willThrow(failure);
+
+        assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID)).isSameAs(failure);
     }
 
     @Test
@@ -204,5 +254,16 @@ class AiParticipantServiceTest {
     private void allowMember() {
         given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
         given(clubMemberRepository.existsJoinedByMemberIdAndClubId(MEMBER_ID, CLUB_ID)).willReturn(true);
+    }
+
+    private void assertInvitationRecordedFor(Long participantId) {
+        ArgumentCaptor<AiParticipantInvitation> invitation = ArgumentCaptor.forClass(AiParticipantInvitation.class);
+        verify(invitationRepository).save(invitation.capture());
+        assertThat(invitation.getValue().getParticipant().getId()).isEqualTo(participantId);
+    }
+
+    private DataIntegrityViolationException constraintViolation(String constraintName) {
+        var violation = new ConstraintViolationException("제약 위반", new SQLException("제약 위반"), constraintName);
+        return new DataIntegrityViolationException("저장 실패", new RuntimeException("중간 원인", violation));
     }
 }

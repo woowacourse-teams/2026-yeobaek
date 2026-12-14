@@ -2,13 +2,17 @@ package yeobaek.backend.ai.service;
 
 import static yeobaek.backend.support.LogField.CLUB_ID;
 import static yeobaek.backend.support.LogField.OPERATION;
+import static yeobaek.backend.support.LogField.REASON;
 import static yeobaek.backend.support.LogField.RESULT;
 import static yeobaek.backend.support.LogField.SUCCESS;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,14 +71,48 @@ public class AiParticipantService {
     @Transactional
     public AiParticipantResponse invite(Long memberId, Long clubId, Long personaId) {
         Club club = requireClubForAiParticipation(memberId, clubId);
-        var participants = new ClubAiParticipants(
-                club, participantRepository.findParticipantsByClubId(clubId));
         AiPersona persona = personaRepository.findById(personaId)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.AI_PERSONA_NOT_FOUND, "페르소나가 존재하지 않습니다."));
 
-        AiParticipant participant = participantRepository.save(participants.invite(persona));
+        // 추방했던 AI를 다시 초대하면 기존 참여자를 복원해 댓글·질문과 자동 댓글 작업 범위를 이어 간다.
+        AiParticipant participant = participantRepository.findLatestIdByClubIdAndPersonaId(clubId, personaId)
+                .flatMap(participantRepository::findByIdForUpdate)
+                .map(this::rejoin)
+                .orElseGet(() -> join(club, persona));
         invitationRepository.save(new AiParticipantInvitation(participant, LocalDateTime.now()));
         return toResponse(participant);
+    }
+
+    private AiParticipant rejoin(AiParticipant participant) {
+        participant.rejoin();
+        return participant;
+    }
+
+    // 같은 페르소나를 동시에 처음 초대하면 유일 제약에 걸린 요청을 중복 초대로 응답한다.
+    private AiParticipant join(Club club, AiPersona persona) {
+        try {
+            return participantRepository.saveAndFlush(new AiParticipant(club, persona));
+        } catch (DataIntegrityViolationException exception) {
+            throw translateParticipationConflict(exception);
+        }
+    }
+
+    private RuntimeException translateParticipationConflict(DataIntegrityViolationException exception) {
+        Throwable cause = exception.getCause();
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation
+                    && isActiveParticipationConstraint(violation.getConstraintName())) {
+                return new BadRequestException(ErrorCode.AI_ALREADY_PARTICIPATING, "이미 모임에 참여 중인 AI입니다.",
+                        exception, Map.of(REASON, "concurrent_invitation"));
+            }
+            cause = cause.getCause();
+        }
+        return exception;
+    }
+
+    private boolean isActiveParticipationConstraint(String constraintName) {
+        return "uk_ai_participants_active".equals(constraintName)
+                || "ai_participants.uk_ai_participants_active".equals(constraintName);
     }
 
     @Transactional
