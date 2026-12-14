@@ -9,6 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
@@ -27,6 +29,8 @@ import yeobaek.backend.club.domain.ClubMember;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
 import yeobaek.backend.club.repository.ClubProgressChangeRepository;
+import yeobaek.backend.comment.domain.Comment;
+import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.support.IntegrationTest;
@@ -152,6 +156,45 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
         assertThat(rangesOf(participant)).containsExactly(new PassageRange(3, 4), new PassageRange(2, 2));
     }
 
+    @ParameterizedTest(name = "기존 작업 상태 = {0}")
+    @EnumSource(value = AiAutoCommentJob.Status.class, names = {"PENDING", "PROCESSING", "FAILED"})
+    @DisplayName("대기·처리 중이거나 실패한 작업의 범위에는 작업을 다시 만들지 않는다")
+    void skipsRangesOfUnfinishedOrFailedJobs(AiAutoCommentJob.Status status) {
+        persistJob(new PassageRange(2, 2), status, null);
+        recordProgress(join("독자"), 1);
+
+        jobCreator.createJobsForPendingProgressChange();
+
+        assertThat(rangesOf(participant)).containsExactly(new PassageRange(2, 2), new PassageRange(3, 3));
+    }
+
+    @Test
+    @DisplayName("댓글이 남아 있는 완료 작업의 범위에는 작업을 다시 만들지 않는다")
+    void skipsRangeOfSucceededJobWithComment() {
+        Comment comment = Comment.aiAutoComment(passages.get(1).getSentences().getFirst(), participant,
+                new CommentContent("함께 생각해 봐요."));
+        entityManager.persist(comment);
+        persistJob(new PassageRange(2, 2), AiAutoCommentJob.Status.SUCCEEDED, comment.getId());
+        recordProgress(join("독자"), 1);
+
+        jobCreator.createJobsForPendingProgressChange();
+
+        assertThat(rangesOf(participant)).containsExactly(new PassageRange(2, 2), new PassageRange(3, 3));
+    }
+
+    @Test
+    @DisplayName("추방으로 취소됐거나 댓글을 지운 범위에는 재초대 후 작업을 다시 만든다")
+    void recreatesJobsForCancelledOrCommentDeletedRanges() {
+        persistJob(new PassageRange(2, 2), AiAutoCommentJob.Status.CANCELLED, null);
+        persistJob(new PassageRange(3, 3), AiAutoCommentJob.Status.SUCCEEDED, null);
+        recordProgress(join("독자"), 1);
+
+        jobCreator.createJobsForPendingProgressChange();
+
+        assertThat(rangesOf(participant)).containsExactly(new PassageRange(2, 2), new PassageRange(3, 3),
+                new PassageRange(2, 2), new PassageRange(3, 3));
+    }
+
     @Test
     @DisplayName("AI 초대를 소비해 회원마다 현재 진도의 다음 구간에 작업을 만들고, 진도가 없는 회원은 책 처음을 기준으로 한다")
     void createsJobsForEveryMemberProgressOnInvitation() {
@@ -185,6 +228,14 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
 
         assertThat(rangesOf(participant)).isEmpty();
         assertThat(remainingInvitations()).isZero();
+    }
+
+    private void persistJob(PassageRange range, AiAutoCommentJob.Status status, Long commentId) {
+        AiAutoCommentJob job = new AiAutoCommentJob(participant.getId(), range);
+        entityManager.persist(job);
+        entityManager.flush();
+        jdbcTemplate.update("update ai_auto_comment_jobs set status = ?, comment_id = ? where id = ?",
+                status.name(), commentId, job.getId());
     }
 
     private void createJobsForProgressChanges(int count) {

@@ -20,12 +20,19 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Query(value = "SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
     Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
 
+    // 추방으로 취소됐거나 댓글을 지운 범위는 재초대 후 다시 작업을 만들 수 있도록 비워 둔다.
+    // 실패한 범위는 재시도하지 않도록 계속 차지한다.
     @Query("""
             select new yeobaek.backend.book.domain.vo.PassageRange(job.fromPassageSequence, job.toPassageSequence)
             from AiAutoCommentJob job
             where job.aiParticipantId = :participantId
+                and (job.status in (yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
+                                    yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING,
+                                    yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED)
+                    or (job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.SUCCEEDED
+                        and job.commentId is not null))
             """)
-    List<PassageRange> findRangesInAnyStatusByParticipantId(@Param("participantId") Long participantId);
+    List<PassageRange> findOccupiedRangesByParticipantId(@Param("participantId") Long participantId);
 
     @Modifying(flushAutomatically = true)
     @Query("""

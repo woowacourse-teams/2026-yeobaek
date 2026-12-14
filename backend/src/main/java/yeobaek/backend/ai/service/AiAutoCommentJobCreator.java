@@ -129,7 +129,7 @@ public class AiAutoCommentJobCreator {
     }
 
     private int createJobsForNewRanges(Long participantId, List<PassageRange> candidates) {
-        ExistingJobRanges existing = new ExistingJobRanges(jobs.findRangesInAnyStatusByParticipantId(participantId));
+        ExistingJobRanges existing = new ExistingJobRanges(jobs.findOccupiedRangesByParticipantId(participantId));
         List<PassageRange> newRanges = existing.newRangesAmong(candidates);
         newRanges.forEach(range -> jobs.save(new AiAutoCommentJob(participantId, range)));
         return newRanges.size();
