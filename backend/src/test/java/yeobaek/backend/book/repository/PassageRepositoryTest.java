@@ -16,7 +16,7 @@ import yeobaek.backend.book.domain.vo.ChapterTitle;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.support.IntegrationTest;
 
-// 목차 범위 집계와 본문 범위의 도서 격리·정렬은 저장소의 사용자 정의 쿼리를 검증한다.
+// 목차 범위·문단 글자 수 집계와 본문 범위의 도서 격리·정렬은 저장소의 사용자 정의 쿼리를 검증한다.
 class PassageRepositoryTest extends IntegrationTest {
 
     @Autowired
@@ -69,6 +69,21 @@ class PassageRepositoryTest extends IntegrationTest {
         assertThat(passages.getFirst().getSentences())
                 .extracting(sentence -> tuple(sentence.getSequence().value(), sentence.getContent()))
                 .containsExactly(tuple(1, "첫 문장. "), tuple(2, "\n둘째 문장."));
+    }
+
+    @Test
+    @DisplayName("문단 글자 수는 같은 책의 문단 순서대로 문장 글자를 공백과 개행까지 세고, 이모지는 한 글자로 센다")
+    void characterCountsInBookOrder() {
+        Book book = book("대상 책");
+        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("첫 장"), 1));
+        passage(chapter, 2);
+        passageRepository.save(new Passage(chapter, 1,
+                List.of(new SentenceContent("첫 문장. "), new SentenceContent("😀\n"))));
+        passage(chapterRepository.save(new Chapter(book("다른 책"), new ChapterTitle("첫 장"), 1)), 1);
+
+        entityManager.flush();
+
+        assertThat(passageRepository.findCharacterCountsByBookId(book.getId())).containsExactly(8L, 2L);
     }
 
     private Book book(String title) {

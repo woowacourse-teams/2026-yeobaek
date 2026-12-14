@@ -23,6 +23,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.book.domain.Sentence;
+import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.member.domain.Member;
@@ -120,6 +121,21 @@ public class Comment {
         reply.setContentOnCreate(content);
 
         return reply;
+    }
+
+    public static Comment aiAutoComment(Sentence sentence, AiParticipant participant, CommentContent content) {
+        Club club = participant.getClub();
+        if (!participant.participatesIn(club.getId()) || !club.isReading(sentence)) {
+            throw new IllegalArgumentException("자동 댓글은 참여 중인 모임이 읽는 도서의 문장에만 남길 수 있습니다.");
+        }
+
+        Comment comment = new Comment();
+        comment.aiParticipant = participant;
+        comment.clubComment = new ClubComment(comment, club);
+        comment.sentence = sentence;
+        comment.setContentOnCreate(content);
+
+        return comment;
     }
 
     public boolean isAiComment() {

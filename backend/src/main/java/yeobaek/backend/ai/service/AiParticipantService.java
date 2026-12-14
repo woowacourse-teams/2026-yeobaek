@@ -5,17 +5,20 @@ import static yeobaek.backend.support.LogField.OPERATION;
 import static yeobaek.backend.support.LogField.RESULT;
 import static yeobaek.backend.support.LogField.SUCCESS;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import yeobaek.backend.ai.domain.AiParticipantInvitation;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.domain.ClubAiParticipants;
 import yeobaek.backend.ai.dto.AiParticipantResponse;
 import yeobaek.backend.ai.dto.AiPersonaResponse;
+import yeobaek.backend.ai.repository.AiParticipantInvitationRepository;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.repository.AiPersonaRepository;
 import yeobaek.backend.club.domain.Club;
@@ -37,6 +40,8 @@ public class AiParticipantService {
     private final ClubMemberRepository clubMemberRepository;
     private final AiProfileImageUrlResolver imageUrlResolver;
     private final AiReplyJobs replyJobs;
+    private final AiAutoCommentJobs autoCommentJobs;
+    private final AiParticipantInvitationRepository invitationRepository;
     private final CommentRepository commentRepository;
 
     @Transactional(readOnly = true)
@@ -68,6 +73,7 @@ public class AiParticipantService {
                 .orElseThrow(() -> new NotFoundException(ErrorCode.AI_PERSONA_NOT_FOUND, "페르소나가 존재하지 않습니다."));
 
         AiParticipant participant = participantRepository.save(participants.invite(persona));
+        invitationRepository.save(new AiParticipantInvitation(participant, LocalDateTime.now()));
         return toResponse(participant);
     }
 
@@ -78,12 +84,14 @@ public class AiParticipantService {
 
         participant.expel();
         int cancelledJobCount = replyJobs.cancelForParticipant(participantId);
+        int cancelledAutoCommentJobCount = autoCommentJobs.cancelForParticipant(participantId);
         int deletedCommentCount = deleteComments ? commentRepository.deleteAllByAiParticipantId(participantId) : 0;
 
         log.atInfo().addKeyValue(OPERATION, "aiParticipant.expel").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId).addKeyValue("aiParticipantId", participantId)
                 .addKeyValue("deleteComments", deleteComments)
                 .addKeyValue("cancelledJobCount", cancelledJobCount)
+                .addKeyValue("cancelledAutoCommentJobCount", cancelledAutoCommentJobCount)
                 .addKeyValue("deletedCommentCount", deletedCommentCount)
                 .log("AI 참여자를 추방했습니다.");
     }

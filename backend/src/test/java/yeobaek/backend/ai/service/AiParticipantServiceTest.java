@@ -14,15 +14,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.Mock;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
+import yeobaek.backend.ai.domain.AiParticipantInvitation;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.dto.AiParticipantResponse;
 import yeobaek.backend.ai.dto.AiPersonaResponse;
+import yeobaek.backend.ai.repository.AiParticipantInvitationRepository;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.repository.AiPersonaRepository;
 import yeobaek.backend.club.domain.Club;
@@ -58,6 +61,10 @@ class AiParticipantServiceTest {
     private AiReplyJobs replyJobs;
     @Mock
     private CommentRepository commentRepository;
+    @Mock
+    private AiAutoCommentJobs autoCommentJobs;
+    @Mock
+    private AiParticipantInvitationRepository invitationRepository;
     @Mock
     private Club club;
     @InjectMocks
@@ -103,10 +110,13 @@ class AiParticipantServiceTest {
 
         AiParticipantResponse response = service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID);
 
-        assertThat(response.aiParticipantId()).isEqualTo(AI_PARTICIPANT_ID);
-        assertThat(response.personaId()).isEqualTo(PERSONA_ID);
-        assertThat(response.name()).isEqualTo("소크라테스");
-        assertThat(response.profileImageUrl()).isEqualTo("https://images.test/image");
+        assertThat(response)
+                .extracting(AiParticipantResponse::aiParticipantId, AiParticipantResponse::personaId,
+                        AiParticipantResponse::name, AiParticipantResponse::profileImageUrl)
+                .containsExactly(AI_PARTICIPANT_ID, PERSONA_ID, "소크라테스", "https://images.test/image");
+        ArgumentCaptor<AiParticipantInvitation> invitation = ArgumentCaptor.forClass(AiParticipantInvitation.class);
+        verify(invitationRepository).save(invitation.capture());
+        assertThat(invitation.getValue().getParticipant().getId()).isEqualTo(AI_PARTICIPANT_ID);
     }
 
     @Test
@@ -158,12 +168,13 @@ class AiParticipantServiceTest {
     }
 
     @Test
-    @DisplayName("추방 완료 로그는 취소한 답변 작업 수와 삭제한 AI 댓글 수를 기록한다")
+    @DisplayName("추방 완료 로그는 취소한 답변·자동 댓글 작업 수와 삭제한 AI 댓글 수를 기록한다")
     void logExpulsionResultCounts() {
         allowMember();
         given(club.getId()).willReturn(CLUB_ID);
         given(participantRepository.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
         given(replyJobs.cancelForParticipant(AI_PARTICIPANT_ID)).willReturn(2);
+        given(autoCommentJobs.cancelForParticipant(AI_PARTICIPANT_ID)).willReturn(3);
         given(commentRepository.deleteAllByAiParticipantId(AI_PARTICIPANT_ID)).willReturn(5);
 
         try (var logs = new LogCapture(AiParticipantService.class.getName())) {
@@ -171,8 +182,9 @@ class AiParticipantServiceTest {
 
             var event = logs.event("aiParticipant.expel", "success");
             assertThat(List.of(logs.field(event, "aiParticipantId"), logs.field(event, "deleteComments"),
-                    logs.field(event, "cancelledJobCount"), logs.field(event, "deletedCommentCount")))
-                    .containsExactly(AI_PARTICIPANT_ID, true, 2, 5);
+                    logs.field(event, "cancelledJobCount"), logs.field(event, "cancelledAutoCommentJobCount"),
+                    logs.field(event, "deletedCommentCount")))
+                    .containsExactly(AI_PARTICIPANT_ID, true, 2, 3, 5);
         }
     }
 
@@ -186,7 +198,7 @@ class AiParticipantServiceTest {
         assertThatThrownBy(() -> service.expel(MEMBER_ID, CLUB_ID, AI_PARTICIPANT_ID, true))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PARTICIPANT_NOT_FOUND));
-        verifyNoInteractions(replyJobs, commentRepository);
+        verifyNoInteractions(replyJobs, autoCommentJobs, commentRepository);
     }
 
     private void allowMember() {

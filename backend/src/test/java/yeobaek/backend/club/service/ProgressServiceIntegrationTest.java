@@ -72,4 +72,25 @@ class ProgressServiceIntegrationTest extends IntegrationTest {
                 select last_read_passage_id from club_member_last_reads where club_member_id = ?
                 """, Long.class, membership.getId())).containsExactly(first.getId());
     }
+
+    @Test
+    @DisplayName("진도를 갱신할 때마다 진도 변경을 새로 기록한다")
+    void recordsEveryProgressChange() {
+        Book book = bookRepository.save(new Book(new BookTitle("기록되는 책"), null, null, 2,
+                null, null, null, null, null));
+        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("첫 장"), 1));
+        Passage first = passageRepository.save(new Passage(chapter, 1, List.of(new SentenceContent("앞부분"))));
+        Passage second = passageRepository.save(new Passage(chapter, 2, List.of(new SentenceContent("뒷부분"))));
+        Club club = clubRepository.save(new Club(new ClubName("기록 모임"), book, new JoinCode("WRITE2")));
+        Member reader = memberRepository.save(new Member(new Nickname("기록 독자")));
+        ClubMember membership = clubMemberRepository.save(new ClubMember(reader, club));
+
+        progressService.updateProgress(reader.getId(), club.getId(), first.getId());
+        progressService.updateProgress(reader.getId(), club.getId(), second.getId());
+        progressService.updateProgress(reader.getId(), club.getId(), first.getId());
+
+        assertThat(jdbcTemplate.queryForList("""
+                select passage_sequence from club_progress_changes where club_member_id = ? order by id
+                """, Integer.class, membership.getId())).containsExactly(1, 2, 1);
+    }
 }
