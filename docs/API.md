@@ -158,13 +158,15 @@
 
 | 필드·조건 | 목록 `myProgress` | 상세 `myProgress` | 통합 최근 읽기 | 저장 v1 성공 | 저장 v2 성공 |
 |---|---|---|---|---|---|
-| `lastReadPassageSequence` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `lastReadPassageId` | — | — | — | — | ✓ |
+| `lastReadPassageSequence` | ✓ | ✓ | ✓ | ✓ | — |
 | `lastReadSentenceId` | — | ✓ | — | — | ✓ |
 | `lastReadCharacterOffset` | — | ✓ | — | — | ✓ |
-| `progressRate` | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `lastReadAt` | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `progressRate` | ✓ | ✓ | ✓ | ✓ | — |
+| `lastReadAt` | ✓ | ✓ | ✓ | ✓ | — |
 | 조회할 읽기 기록이 없을 때 | `myProgress: null` | `myProgress: null` | `204 No Content` | 해당 없음 | 해당 없음 |
 
+- 진도 저장 v2의 성공 응답은 이번 요청으로 저장한 위치를 반환한다.
 - 상세의 `myProgress`가 있으면 해당 문장·글자가 있는 줄부터 복원한다.
   글꼴·화면 너비가 달라져도 같은 본문 위치를 기준으로 다시 배치한다.
 - 진도율은 문단 순서를 기준으로 계산한다. 같은 문단 안에서 문장·offset만 바뀌어도 새 위치와
@@ -670,11 +672,9 @@
 응답 `200`:
 ```json
 {
-  "lastReadPassageSequence": 42,
+  "lastReadPassageId": 1042,
   "lastReadSentenceId": 5012,
-  "lastReadCharacterOffset": 7,
-  "progressRate": 13,
-  "lastReadAt": "2026-08-05T14:30:00"
+  "lastReadCharacterOffset": 7
 }
 ```
 - 항상 마지막 열람 본문으로 덮어쓴다 (앞부분 재열람 시 진도율 후퇴 — PRD 3.4 트레이드오프).
@@ -693,7 +693,7 @@
 { "passageId": 1042 }
 ```
 
-응답 `200` (기존 구조 유지):
+응답 `200`:
 
 ```json
 {
@@ -703,8 +703,7 @@
 }
 ```
 
-- 서버가 요청 문단의 첫 문장 ID와 offset `0`으로 보정해 저장한다. v1 응답에는 정밀 위치를
-  추가하지 않지만, 조회 API에서는 보정된 위치를 반환한다.
+- 서버가 요청 문단의 첫 문장 ID와 offset `0`으로 보정해 저장한다. 상세 조회에서는 보정된 위치를 반환한다.
 - 권한·도서 이용 가능 여부·문단 소속 검증 및 최근 열람 덮어쓰기 정책은 v2와 동일하다.
   최신 클라이언트는 v2를 사용한다.
 
@@ -1227,11 +1226,9 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 
 ```json
 {
-  "lastReadPassageSequence": 42,
+  "lastReadPassageId": 1042,
   "lastReadSentenceId": 5012,
-  "lastReadCharacterOffset": 7,
-  "progressRate": 13,
-  "lastReadAt": "2026-09-23T14:35:00"
+  "lastReadCharacterOffset": 7
 }
 ```
 
@@ -1245,7 +1242,7 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 
 `PUT /api/public-rooms/{publicRoomId}/progress`
 
-요청은 `{ "passageId": 1042 }`이며, 응답은 기존의 `lastReadPassageSequence`, `progressRate`,
+요청은 `{ "passageId": 1042 }`이며, 응답은 `lastReadPassageSequence`, `progressRate`,
 `lastReadAt`만 포함한다. 서버가 요청 문단의 첫 문장 ID와 offset `0`으로 보정해 저장한다.
 v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-갱신-v1-구버전-호환)과 같고, 권한·문단 소속·도서 이용 가능 여부와
 갱신 대상은 이 공개방의 규칙을 따른다. 최신 클라이언트는 v2를 사용한다.

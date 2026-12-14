@@ -12,10 +12,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.repository.PassageRepository;
+import yeobaek.backend.book.repository.SentenceRepository;
 import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
+import yeobaek.backend.club.dto.PreciseProgressResponse;
 import yeobaek.backend.club.dto.ProgressResponse;
 import yeobaek.backend.club.repository.ClubMemberRepository;
 import yeobaek.backend.club.repository.ClubRepository;
@@ -33,6 +36,7 @@ public class ProgressService {
     private final ClubRepository clubRepository;
     private final ClubMemberRepository clubMemberRepository;
     private final PassageRepository passageRepository;
+    private final SentenceRepository sentenceRepository;
 
     @Transactional
     public ProgressResponse updateProgress(Long memberId, Long clubId, Long passageId) {
@@ -52,6 +56,32 @@ public class ProgressService {
         log.atInfo().addKeyValue(OPERATION, "progress.updateProgress").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("progressRate", response.progressRate()).log("진도를 갱신했습니다.");
+        return response;
+    }
+
+    @Transactional
+    public PreciseProgressResponse updateProgress(Long memberId, Long clubId, Long passageId,
+                                                 Long sentenceId, int characterOffset) {
+        log.atInfo().addKeyValue(OPERATION, "progress.updateProgress")
+                .addKeyValue(CLUB_ID, clubId)
+                .addKeyValue("passageId", passageId)
+                .addKeyValue("sentenceId", sentenceId)
+                .addKeyValue("characterOffset", characterOffset).log("정밀 진도를 갱신합니다.");
+        Club club = findClub(clubId);
+        ClubMember clubMember = findClubMember(memberId, clubId);
+        clubMember.ensureJoined();
+        Passage passage = findPassage(clubId, passageId);
+        club.ensureReadablePassage(passage);
+        Sentence sentence = findSentence(clubId, sentenceId);
+        ReadingPosition position = ReadingPosition.of(passage, sentence, characterOffset);
+        clubMember.updateProgress(position, LocalDateTime.now());
+        var response = new PreciseProgressResponse(
+                position.getPassage().getId(), position.getSentence().getId(), position.getCharacterOffset().value());
+        log.atInfo().addKeyValue(OPERATION, "progress.updateProgress").addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(CLUB_ID, clubId)
+                .addKeyValue("passageId", response.lastReadPassageId())
+                .addKeyValue("sentenceId", response.lastReadSentenceId())
+                .addKeyValue("characterOffset", response.lastReadCharacterOffset()).log("정밀 진도를 갱신했습니다.");
         return response;
     }
 
@@ -78,5 +108,14 @@ public class ProgressService {
                         "진도를 갱신할 본문이 존재하지 않습니다: passageId=" + passageId,
                         Map.of(CLUB_ID, clubId.toString(),
                                 "passageId", passageId.toString())));
+    }
+
+    private Sentence findSentence(Long clubId, Long sentenceId) {
+        return sentenceRepository.findById(sentenceId)
+                .orElseThrow(() -> new NotFoundException(
+                        ErrorCode.SENTENCE_NOT_FOUND,
+                        "진도를 갱신할 문장이 존재하지 않습니다: sentenceId=" + sentenceId,
+                        Map.of(CLUB_ID, clubId.toString(),
+                                "sentenceId", sentenceId.toString())));
     }
 }
