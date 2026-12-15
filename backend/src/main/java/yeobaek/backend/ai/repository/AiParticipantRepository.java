@@ -27,7 +27,6 @@ public interface AiParticipantRepository extends JpaRepository<AiParticipant, Lo
     @Query("select a from AiParticipant a where a.id = :id and a.participating = true")
     Optional<AiParticipant> findParticipantByIdForUpdate(@Param("id") Long id);
 
-    // 행이 없을 때 잠금 조회는 인덱스 구간을 잠가 동시 초대끼리 교착될 수 있으므로, 잠그지 않고 id만 읽는다.
     @Query("select max(a.id) from AiParticipant a where a.club.id = :clubId and a.persona.id = :personaId")
     Optional<Long> findLatestIdByClubIdAndPersonaId(@Param("clubId") Long clubId, @Param("personaId") Long personaId);
 

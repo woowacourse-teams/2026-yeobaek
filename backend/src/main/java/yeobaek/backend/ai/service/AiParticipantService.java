@@ -74,7 +74,10 @@ public class AiParticipantService {
         AiPersona persona = personaRepository.findById(personaId)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.AI_PERSONA_NOT_FOUND, "페르소나가 존재하지 않습니다."));
 
-        // 추방했던 AI를 다시 초대하면 기존 참여자를 복원해 댓글·질문과 자동 댓글 작업 범위를 이어 간다.
+        // 재초대한 AI가 이전 댓글·질문과 자동 댓글 작업 범위를 이어 가도록, 기존 참여자 행이 있으면 복원한다.
+        // 동시 초대 중 하나만 성공하도록 복원할 행은 기본 키로 잠그고, 새 행은 참여 유일 제약으로 막는다.
+        // 모임·페르소나 조건으로 잠가 조회하면 행이 없을 때 인덱스 구간이 잠겨 동시 초대끼리 교착될 수 있어,
+        // id는 잠그지 않고 읽는다.
         AiParticipant participant = participantRepository.findLatestIdByClubIdAndPersonaId(clubId, personaId)
                 .flatMap(participantRepository::findByIdForUpdate)
                 .map(this::rejoin)
@@ -88,7 +91,6 @@ public class AiParticipantService {
         return participant;
     }
 
-    // 같은 페르소나를 동시에 처음 초대하면 유일 제약에 걸린 요청을 중복 초대로 응답한다.
     private AiParticipant join(Club club, AiPersona persona) {
         try {
             return participantRepository.saveAndFlush(new AiParticipant(club, persona));
