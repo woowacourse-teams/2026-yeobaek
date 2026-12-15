@@ -78,7 +78,7 @@ public class AiParticipantService {
         // 동시 초대 중 하나만 성공하도록 복원할 행은 기본 키로 잠그고, 새 행은 참여 유일 제약으로 막는다.
         // 모임·페르소나 조건으로 잠가 조회하면 행이 없을 때 인덱스 구간이 잠겨 동시 초대끼리 교착될 수 있어,
         // id는 잠그지 않고 읽는다.
-        AiParticipant participant = participantRepository.findLatestIdByClubIdAndPersonaId(clubId, personaId)
+        AiParticipant participant = participantRepository.findIdByClubIdAndPersonaId(clubId, personaId)
                 .flatMap(participantRepository::findByIdForUpdate)
                 .map(this::rejoin)
                 .orElseGet(() -> join(club, persona));
@@ -103,7 +103,7 @@ public class AiParticipantService {
         Throwable cause = exception.getCause();
         while (cause != null) {
             if (cause instanceof ConstraintViolationException violation
-                    && isActiveParticipationConstraint(violation.getConstraintName())) {
+                    && isOneParticipantPerPersonaConstraint(violation.getConstraintName())) {
                 return new BadRequestException(ErrorCode.AI_ALREADY_PARTICIPATING, "이미 모임에 참여 중인 AI입니다.",
                         exception, Map.of(REASON, "concurrent_invitation"));
             }
@@ -112,9 +112,9 @@ public class AiParticipantService {
         return exception;
     }
 
-    private boolean isActiveParticipationConstraint(String constraintName) {
-        return "uk_ai_participants_active".equals(constraintName)
-                || "ai_participants.uk_ai_participants_active".equals(constraintName);
+    private boolean isOneParticipantPerPersonaConstraint(String constraintName) {
+        return "uk_ai_participants_persona".equals(constraintName)
+                || "ai_participants.uk_ai_participants_persona".equals(constraintName);
     }
 
     @Transactional

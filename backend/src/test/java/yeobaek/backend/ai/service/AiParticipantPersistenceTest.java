@@ -79,8 +79,9 @@ class AiParticipantPersistenceTest extends IntegrationTest {
     class Participation {
 
         @Test
-        @DisplayName("같은 모임과 페르소나의 활성 참여는 한 건만 저장할 수 있다")
-        void rejectsDuplicateActiveParticipation() {
+        @DisplayName("같은 모임과 페르소나의 참여자는 추방 여부와 관계없이 한 건만 저장할 수 있다")
+        void rejectsSecondParticipantOfSamePersona() {
+            expel(false);
             var duplicate = new AiParticipant(club, participant.getPersona());
 
             assertThatThrownBy(() -> participantRepository.saveAndFlush(duplicate))

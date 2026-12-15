@@ -104,7 +104,7 @@ class AiParticipantServiceTest {
     void inviteUsesSelectedPersona() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
         given(participantRepository.saveAndFlush(any(AiParticipant.class))).willAnswer(invocation -> {
             AiParticipant invited = invocation.getArgument(0);
             ReflectionTestUtils.setField(invited, "id", AI_PARTICIPANT_ID);
@@ -128,7 +128,7 @@ class AiParticipantServiceTest {
         given(club.getId()).willReturn(CLUB_ID);
         participant.expel();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
+        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
                 .willReturn(Optional.of(AI_PARTICIPANT_ID));
         given(participantRepository.findByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
 
@@ -145,7 +145,7 @@ class AiParticipantServiceTest {
     void rejectDuplicateActivePersona() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
+        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
                 .willReturn(Optional.of(AI_PARTICIPANT_ID));
         given(participantRepository.findByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
 
@@ -161,9 +161,9 @@ class AiParticipantServiceTest {
     void rejectsConcurrentFirstInvitation() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
         given(participantRepository.saveAndFlush(any(AiParticipant.class)))
-                .willThrow(constraintViolation("ai_participants.uk_ai_participants_active"));
+                .willThrow(constraintViolation("ai_participants.uk_ai_participants_persona"));
 
         assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
@@ -176,7 +176,7 @@ class AiParticipantServiceTest {
     void keepsOtherIntegrityViolation() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findLatestIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
         DataIntegrityViolationException failure = constraintViolation("fk_ai_participants_persona");
         given(participantRepository.saveAndFlush(any(AiParticipant.class))).willThrow(failure);
 
