@@ -53,7 +53,7 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
     @MockitoSpyBean
     private AiReplyJobRepository jobRepository;
     @MockitoBean
-    private OpenAiReplyClient client;
+    private OpenAiCommentClient client;
 
     /**
      * 목적: 답변 게시 도중 실패하면 완료 기록 없이 답변 댓글만 남는 것을 방지한다.
@@ -65,7 +65,7 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
     void rollsBackReplyWhenCompletionFails() {
         QuestionTarget target = transactionTemplate.execute(status -> saveQuestionAndJob());
         AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
-        given(client.generate(any())).willReturn(new CommentContent("생성한 답변"));
+        given(client.generateReply(any())).willReturn(new CommentContent("생성한 답변"));
         doThrow(new DataAccessResourceFailureException("작업 완료 기록 실패"))
                 .when(jobRepository).succeed(anyLong(), anyLong());
 

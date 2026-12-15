@@ -68,7 +68,7 @@ class AiAutoCommentJobProcessorTest {
     @Mock
     private AiAutoCommentJobs jobs;
     @Mock
-    private OpenAiReplyClient client;
+    private OpenAiCommentClient client;
     @Mock
     private CommentService commentService;
     @Mock
