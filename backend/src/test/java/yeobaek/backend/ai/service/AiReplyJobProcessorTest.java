@@ -204,6 +204,22 @@ class AiReplyJobProcessorTest {
             }
         }
 
+        @Test
+        @DisplayName("외부 AI 호출이 실패하면 실패 분류와 외부 응답 상태 코드를 로그에 남긴다")
+        void logsGenerationFailureType() {
+            given(client.generate(any())).willThrow(new AiGenerationException(
+                    AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, null));
+            given(jobs.fail(JOB_ID)).willReturn(true);
+
+            try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                processor.process(WORK);
+
+                var event = logs.event("aiReply.process", "failure");
+                assertThat(List.of(logs.field(event, "failureType"), logs.field(event, "providerStatus")))
+                        .containsExactly("RATE_LIMITED", 429);
+            }
+        }
+
         @Nested
         @DisplayName("생성 결과 게시")
         class Publication {

@@ -179,8 +179,8 @@ class AiAutoCommentJobProcessorTest {
                 var event = logs.event("aiAutoComment.process", "failure");
                 assertThat(event.getLevel()).isEqualTo(Level.ERROR);
                 assertThat(List.of(logs.field(event, "aiAutoCommentJobId"), logs.field(event, "jobStatus"),
-                        logs.field(event, "errorType")))
-                        .containsExactly(JOB_ID, "FAILED", "IllegalStateException");
+                        logs.field(event, "errorType"), logs.field(event, "failureType")))
+                        .containsExactly(JOB_ID, "FAILED", "AiGenerationException", "INVALID_RESPONSE");
                 assertThat(logs.structuredText()).doesNotContain(CONTENT);
             }
         }

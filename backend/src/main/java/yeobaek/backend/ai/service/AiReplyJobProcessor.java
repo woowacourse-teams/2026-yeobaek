@@ -16,7 +16,6 @@ import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.client.RestClientResponseException;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiReplyJob.Status;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
@@ -178,8 +177,11 @@ public class AiReplyJobProcessor {
         }
         LoggingEventBuilder event = completionLog(log.atError(), work, progress, "failure", Status.FAILED)
                 .addKeyValue("errorType", exception.getClass().getSimpleName());
-        if (exception instanceof RestClientResponseException response) {
-            event = event.addKeyValue("providerStatus", response.getStatusCode().value());
+        if (exception instanceof AiGenerationException generation) {
+            event = event.addKeyValue("failureType", generation.getFailure().name());
+            if (generation.getProviderStatus() != null) {
+                event = event.addKeyValue("providerStatus", generation.getProviderStatus());
+            }
         }
         event.log("AI 답변 생성 작업에 실패했습니다.");
     }

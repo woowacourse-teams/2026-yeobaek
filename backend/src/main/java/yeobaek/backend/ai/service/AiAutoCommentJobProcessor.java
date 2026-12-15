@@ -15,7 +15,6 @@ import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.client.RestClientResponseException;
 import yeobaek.backend.ai.domain.AiAutoCommentJob.Status;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
@@ -119,8 +118,9 @@ public class AiAutoCommentJobProcessor {
     }
 
     private CommentContent validContent(String content) {
-        if (content.length() > AiAutoCommentPrompt.MAX_CONTENT_LENGTH) {
-            throw new IllegalStateException("AI 자동 댓글이 허용 길이를 넘었습니다.");
+        if (content.isBlank() || content.length() > AiAutoCommentPrompt.MAX_CONTENT_LENGTH) {
+            throw new AiGenerationException(AiGenerationFailure.INVALID_RESPONSE,
+                    "AI 자동 댓글이 비었거나 허용 길이를 넘었습니다.");
         }
         return new CommentContent(content);
     }
@@ -161,8 +161,11 @@ public class AiAutoCommentJobProcessor {
         }
         LoggingEventBuilder event = completionLog(log.atError(), work, progress, "failure", Status.FAILED)
                 .addKeyValue("errorType", exception.getClass().getSimpleName());
-        if (exception instanceof RestClientResponseException response) {
-            event = event.addKeyValue("providerStatus", response.getStatusCode().value());
+        if (exception instanceof AiGenerationException generation) {
+            event = event.addKeyValue("failureType", generation.getFailure().name());
+            if (generation.getProviderStatus() != null) {
+                event = event.addKeyValue("providerStatus", generation.getProviderStatus());
+            }
         }
         event.log("AI 자동 댓글 생성 작업에 실패했습니다.");
     }
@@ -208,7 +211,8 @@ public class AiAutoCommentJobProcessor {
 
         Long sentenceIdOf(int sentenceNumber) {
             if (sentenceNumber < 1 || sentenceNumber > sentenceIds.size()) {
-                throw new IllegalStateException("AI가 고른 문장 번호가 범위 밖입니다: " + sentenceNumber);
+                throw new AiGenerationException(AiGenerationFailure.INVALID_RESPONSE,
+                        "AI가 고른 문장 번호가 범위 밖입니다: " + sentenceNumber);
             }
             return sentenceIds.get(sentenceNumber - 1);
         }
