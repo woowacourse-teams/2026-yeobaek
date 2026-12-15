@@ -47,7 +47,7 @@ public class AiAutoCommentJobProcessor {
     private final SentenceRepository sentences;
     private final AuthorBookRepository authors;
     private final CommentService commentService;
-    private final OpenAiReplyClient client;
+    private final OpenAiCommentClient client;
     private final PlatformTransactionManager transactionManager;
 
     public void process(Work work) {

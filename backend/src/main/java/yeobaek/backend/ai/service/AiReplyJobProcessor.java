@@ -49,7 +49,7 @@ public class AiReplyJobProcessor {
     private final PassageRepository passages;
     private final AuthorBookRepository authors;
     private final CommentService commentService;
-    private final OpenAiReplyClient client;
+    private final OpenAiCommentClient client;
     private final PlatformTransactionManager transactionManager;
 
     public void process(AiReplyJobs.Work work) {
@@ -68,7 +68,7 @@ public class AiReplyJobProcessor {
             progress.questionCreatedAt = preparation.questionCreatedAt();
 
             long generationStartedAt = System.nanoTime();
-            CommentContent answer = client.generate(preparation.prompt());
+            CommentContent answer = client.generateReply(preparation.prompt());
             progress.generationDurationMs = elapsedMs(generationStartedAt);
 
             Publication publication = new TransactionTemplate(transactionManager)

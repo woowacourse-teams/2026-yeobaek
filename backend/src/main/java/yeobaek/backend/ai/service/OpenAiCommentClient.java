@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 
 @Component
-class OpenAiReplyClient {
+class OpenAiCommentClient {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(30);
@@ -54,13 +54,13 @@ class OpenAiReplyClient {
     private final String model;
 
     @Autowired
-    OpenAiReplyClient(@Value("${yeobaek.ai.openai-api-key:${OPENAI_API_KEY:}}") String apiKey,
+    OpenAiCommentClient(@Value("${yeobaek.ai.openai-api-key:${OPENAI_API_KEY:}}") String apiKey,
                       @Value("${yeobaek.ai.openai-model:${OPENAI_MODEL:gpt-4.1-mini}}") String model,
                       @Value("${yeobaek.ai.openai-base-url:https://api.openai.com}") String baseUrl) {
         this(apiKey, model, baseUrl, READ_TIMEOUT);
     }
 
-    OpenAiReplyClient(String apiKey, String model, String baseUrl, Duration readTimeout) {
+    OpenAiCommentClient(String apiKey, String model, String baseUrl, Duration readTimeout) {
         this.apiKey = apiKey;
         this.model = model;
 
@@ -73,7 +73,7 @@ class OpenAiReplyClient {
         this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }
 
-    CommentContent generate(AiReplyPrompt prompt) {
+    CommentContent generateReply(AiReplyPrompt prompt) {
         Map<String, Object> body = requestBody(prompt.instructions(), prompt.inputText(), REPLY_MAX_OUTPUT_TOKENS);
         String text = outputText(body);
         try {

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 
-class OpenAiReplyClientTest {
+class OpenAiCommentClientTest {
 
     private static final Duration READ_TIMEOUT = Duration.ofMillis(300);
     private static final AiReplyPrompt REPLY_PROMPT = new AiReplyPrompt(
@@ -54,7 +54,7 @@ class OpenAiReplyClientTest {
         respondWith(200, completed("""
                 {"type":"output_text","text":"함께 생각해 봅시다."}"""));
 
-        assertThat(client().generate(REPLY_PROMPT)).isEqualTo(new CommentContent("함께 생각해 봅시다."));
+        assertThat(client().generateReply(REPLY_PROMPT)).isEqualTo(new CommentContent("함께 생각해 봅시다."));
     }
 
     @Nested
@@ -68,7 +68,7 @@ class OpenAiReplyClientTest {
             respondWith(200, completed("""
                     {"type":"output_text","text":"늦은 답변"}"""));
 
-            assertFailure(() -> client().generate(REPLY_PROMPT), AiGenerationFailure.NO_RESPONSE);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.NO_RESPONSE);
         }
 
         @Test
@@ -78,9 +78,9 @@ class OpenAiReplyClientTest {
             try (var socket = new ServerSocket(0)) {
                 closedPort = socket.getLocalPort();
             }
-            var unreachable = new OpenAiReplyClient("test-key", "model", "http://localhost:" + closedPort, READ_TIMEOUT);
+            var unreachable = new OpenAiCommentClient("test-key", "model", "http://localhost:" + closedPort, READ_TIMEOUT);
 
-            assertFailure(() -> unreachable.generate(REPLY_PROMPT), AiGenerationFailure.NOT_SENT);
+            assertFailure(() -> unreachable.generateReply(REPLY_PROMPT), AiGenerationFailure.NOT_SENT);
         }
     }
 
@@ -94,7 +94,7 @@ class OpenAiReplyClientTest {
             respondWith(429, """
                     {"error":{"code":"credit_balance_exhausted","type":"insufficient_quota"}}""");
 
-            assertThatThrownBy(() -> client().generate(REPLY_PROMPT))
+            assertThatThrownBy(() -> client().generateReply(REPLY_PROMPT))
                     .isInstanceOfSatisfying(AiGenerationException.class, exception -> {
                         assertThat(exception.getFailure()).isEqualTo(AiGenerationFailure.QUOTA_EXCEEDED);
                         assertThat(exception.getProviderStatus()).isEqualTo(429);
@@ -106,7 +106,7 @@ class OpenAiReplyClientTest {
         void classifiesRateLimitWithoutBody() {
             respondWith(429, null);
 
-            assertFailure(() -> client().generate(REPLY_PROMPT), AiGenerationFailure.RATE_LIMITED);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.RATE_LIMITED);
         }
     }
 
@@ -120,7 +120,7 @@ class OpenAiReplyClientTest {
             respondWith(200, completed("""
                     {"type":"refusal","refusal":"답할 수 없습니다."}"""));
 
-            assertFailure(() -> client().generate(REPLY_PROMPT), AiGenerationFailure.REFUSED);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.REFUSED);
         }
 
         @Test
@@ -129,7 +129,7 @@ class OpenAiReplyClientTest {
             respondWith(200, """
                     {"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}""");
 
-            assertFailure(() -> client().generate(REPLY_PROMPT), AiGenerationFailure.REFUSED);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.REFUSED);
         }
 
         @Test
@@ -138,7 +138,7 @@ class OpenAiReplyClientTest {
             respondWith(200, """
                     {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}""");
 
-            assertFailure(() -> client().generate(REPLY_PROMPT), AiGenerationFailure.INVALID_RESPONSE);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.INVALID_RESPONSE);
         }
 
         @Test
@@ -147,7 +147,7 @@ class OpenAiReplyClientTest {
             respondWith(200, completed("""
                     {"type":"output_text","text":"  "}"""));
 
-            assertFailure(() -> client().generate(REPLY_PROMPT), AiGenerationFailure.INVALID_RESPONSE);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.INVALID_RESPONSE);
         }
 
         @Test
@@ -164,13 +164,13 @@ class OpenAiReplyClientTest {
     @Test
     @DisplayName("API 키가 없으면 호출하지 않고 설정 오류로 구분한다")
     void missingApiKeyIsUnauthorized() {
-        var unconfigured = new OpenAiReplyClient("", "model", baseUrl(), READ_TIMEOUT);
+        var unconfigured = new OpenAiCommentClient("", "model", baseUrl(), READ_TIMEOUT);
 
-        assertFailure(() -> unconfigured.generate(REPLY_PROMPT), AiGenerationFailure.UNAUTHORIZED);
+        assertFailure(() -> unconfigured.generateReply(REPLY_PROMPT), AiGenerationFailure.UNAUTHORIZED);
     }
 
-    private OpenAiReplyClient client() {
-        return new OpenAiReplyClient("test-key", "model", baseUrl(), READ_TIMEOUT);
+    private OpenAiCommentClient client() {
+        return new OpenAiCommentClient("test-key", "model", baseUrl(), READ_TIMEOUT);
     }
 
     private String baseUrl() {

@@ -71,7 +71,7 @@ class AiReplyJobProcessorTest {
     @Mock
     private AiReplyJobs jobs;
     @Mock
-    private OpenAiReplyClient client;
+    private OpenAiCommentClient client;
     @Mock
     private CommentService commentService;
     @Mock
@@ -167,12 +167,12 @@ class AiReplyJobProcessorTest {
             }
 
             private AiReplyPrompt generateAndCapturePrompt() {
-                given(client.generate(any())).willReturn(ANSWER);
+                given(client.generateReply(any())).willReturn(ANSWER);
 
                 processor.process(WORK);
 
                 ArgumentCaptor<AiReplyPrompt> prompt = ArgumentCaptor.forClass(AiReplyPrompt.class);
-                verify(client).generate(prompt.capture());
+                verify(client).generateReply(prompt.capture());
                 return prompt.getValue();
             }
         }
@@ -180,7 +180,7 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("작업 도중 예외가 발생하면 답변을 게시하지 않고 실패를 기록한다")
         void recordsFailure() {
-            given(client.generate(any())).willThrow(new RuntimeException("작업 실패"));
+            given(client.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
 
             processor.process(WORK);
 
@@ -191,7 +191,7 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남긴다")
         void logsFailureAsError() {
-            given(client.generate(any())).willThrow(new RuntimeException("작업 실패"));
+            given(client.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
             given(jobs.fail(JOB_ID)).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
@@ -207,7 +207,7 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("외부 AI 호출이 실패하면 실패 분류와 외부 응답 상태 코드를 로그에 남긴다")
         void logsGenerationFailureType() {
-            given(client.generate(any())).willThrow(new AiGenerationException(
+            given(client.generateReply(any())).willThrow(new AiGenerationException(
                     AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, null));
             given(jobs.fail(JOB_ID)).willReturn(true);
 
@@ -226,7 +226,7 @@ class AiReplyJobProcessorTest {
 
             @BeforeEach
             void generateAnswer() {
-                given(client.generate(any())).willReturn(ANSWER);
+                given(client.generateReply(any())).willReturn(ANSWER);
             }
 
             @Test
