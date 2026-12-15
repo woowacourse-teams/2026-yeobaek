@@ -38,6 +38,7 @@ import yeobaek.backend.comment.dto.CommentsResponse;
 import yeobaek.backend.comment.dto.NewCommentCountResponse;
 import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.publicroom.dto.PublicRoomDetailResponse;
+import yeobaek.backend.publicroom.dto.PublicRoomDetailedProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomPreciseProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomResponse;
@@ -164,17 +165,54 @@ class PublicRoomControllerTest extends ControllerTest {
     }
 
     @Test
-    @DisplayName("공개방 상세 응답은 방문 이력이 없으면 null을 포함한다")
-    void findDetail() throws Exception {
+    @DisplayName("공개방 상세는 읽기·방문 기록이 없으면 각각 JSON null을 반환한다")
+    void findDetailWithoutReadingOrVisit() throws Exception {
         givenValidMember(1L);
         given(publicRoomService.findDetail(1L, 2L))
                 .willReturn(new PublicRoomDetailResponse(2L, book(), null, null));
 
         mockMvc.perform(get("/api/public-rooms/2").header("X-Member-Id", "1"))
                 .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.myProgress").value((Object) null))
                 .andExpect(jsonPath("$.lastVisitedAt").value((Object) null));
 
-        verify(publicRoomService).findDetail(1L, 2L);
+        verify(publicRoomService, times(1)).findDetail(1L, 2L);
+    }
+
+    @Test
+    @DisplayName("공개방 상세는 도서 정보와 정밀 진도 및 방문 시각을 반환한다")
+    void findDetailWithPreciseProgress() throws Exception {
+        givenValidMember(1L);
+        LocalDateTime readAt = LocalDateTime.of(2026, 9, 30, 10, 0);
+        LocalDateTime visitedAt = readAt.minusMinutes(1);
+        var progress = new PublicRoomDetailedProgressResponse(4, 8L, 3, 40, readAt);
+        given(publicRoomService.findDetail(1L, 2L))
+                .willReturn(new PublicRoomDetailResponse(2L, book(), progress, visitedAt));
+
+        mockMvc.perform(get("/api/public-rooms/{publicRoomId}", 2L).header("X-Member-Id", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicRoomId").value(2))
+                .andExpect(jsonPath("$.book.bookId").value(5))
+                .andExpect(jsonPath("$.book.title").value("책"))
+                .andExpect(jsonPath("$.book.authors", hasSize(1)))
+                .andExpect(jsonPath("$.book.authors[0]").value("작가"))
+                .andExpect(jsonPath("$.book.coverImageUrl").value((Object) null))
+                .andExpect(jsonPath("$.book.passageCount").value(10))
+                .andExpect(jsonPath("$.book.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.book.genres").isArray())
+                .andExpect(jsonPath("$.book.genres").isEmpty())
+                .andExpect(jsonPath("$.book.hashtags").isArray())
+                .andExpect(jsonPath("$.book.hashtags").isEmpty())
+                .andExpect(jsonPath("$.myProgress.lastReadPassageSequence").value(4))
+                .andExpect(jsonPath("$.myProgress.lastReadSentenceId").value(8))
+                .andExpect(jsonPath("$.myProgress.lastReadCharacterOffset").value(3))
+                .andExpect(jsonPath("$.myProgress.progressRate").value(40))
+                .andExpect(jsonPath("$.myProgress.lastReadAt").value("2026-09-30T10:00:00"))
+                .andExpect(jsonPath("$.lastVisitedAt").value("2026-09-30T09:59:00"));
+
+        verify(publicRoomService, times(1)).findDetail(1L, 2L);
     }
 
     @Test

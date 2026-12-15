@@ -191,6 +191,64 @@ class PublicRoomE2eTest extends E2eTest {
     }
 
     @Test
+    @DisplayName("정밀 저장한 공개방 위치를 상세로 조회하고 문단만 저장하면 문단 시작으로 복원한다")
+    void readsPrecisePositionThenPassageStartFromDetail() {
+        long memberId = createMember(port, "정밀 이어 읽기 독자");
+        createBook(port, "정밀 위치를 저장할 책", List.of("첫 번째 문단입니다.", "두 번째 문단입니다."));
+        long publicRoomId = findPublicRoomId(port, memberId);
+        var body = memberRequest(port, memberId)
+                .queryParam("from", 2)
+                .queryParam("to", 2)
+                .when()
+                .get("/api/public-rooms/{publicRoomId}/passages", publicRoomId)
+                .then()
+                .log().ifValidationFails()
+                .statusCode(200)
+                .extract().jsonPath();
+        long passageId = body.getLong("passages[0].passageId");
+        long sentenceId = body.getLong("passages[0].sentences[0].sentenceId");
+
+        memberRequest(port, memberId)
+                .body(Map.of("passageId", passageId, "sentenceId", sentenceId, "characterOffset", 3))
+                .when()
+                .put("/api/v2/public-rooms/{publicRoomId}/progress", publicRoomId)
+                .then()
+                .log().ifValidationFails()
+                .statusCode(200);
+
+        memberRequest(port, memberId)
+                .when()
+                .get("/api/public-rooms/{publicRoomId}", publicRoomId)
+                .then()
+                .log().ifValidationFails()
+                .statusCode(200)
+                .body("myProgress.lastReadPassageSequence", equalTo(2))
+                .body("myProgress.lastReadSentenceId", equalTo(Math.toIntExact(sentenceId)))
+                .body("myProgress.lastReadCharacterOffset", equalTo(3))
+                .body("myProgress.progressRate", equalTo(100))
+                .body("myProgress.lastReadAt", notNullValue())
+                .body("lastVisitedAt", nullValue());
+
+        memberRequest(port, memberId)
+                .body(Map.of("passageId", passageId))
+                .when()
+                .put("/api/public-rooms/{publicRoomId}/progress", publicRoomId)
+                .then()
+                .log().ifValidationFails()
+                .statusCode(200);
+
+        memberRequest(port, memberId)
+                .when()
+                .get("/api/public-rooms/{publicRoomId}", publicRoomId)
+                .then()
+                .log().ifValidationFails()
+                .statusCode(200)
+                .body("myProgress.lastReadPassageSequence", equalTo(2))
+                .body("myProgress.lastReadSentenceId", equalTo(Math.toIntExact(sentenceId)))
+                .body("myProgress.lastReadCharacterOffset", equalTo(0));
+    }
+
+    @Test
     @DisplayName("이미 이용한 공개방은 재방문 후에도 이전 진도율과 마지막 위치를 보존한다")
     void resumePublicRoomFromPreviousProgress() {
         String secondPassageContent = "두 번째 문단입니다.";

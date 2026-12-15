@@ -28,6 +28,7 @@ import yeobaek.backend.member.repository.MemberRepository;
 import yeobaek.backend.publicroom.domain.PublicRoom;
 import yeobaek.backend.publicroom.domain.PublicRoomMember;
 import yeobaek.backend.publicroom.dto.PublicRoomDetailResponse;
+import yeobaek.backend.publicroom.dto.PublicRoomDetailedProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomPreciseProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomResponse;
@@ -96,7 +97,7 @@ public class PublicRoomService {
                 .orElse(null);
         Map<Long, List<String>> authorNames = authorNames(List.of(room.getBook().getId()));
         return new PublicRoomDetailResponse(room.getId(), toBook(room.getBook(), authorNames),
-                toProgress(membership), membership == null ? null : membership.getLastVisitedAt());
+                toDetailedProgress(membership), membership == null ? null : membership.getLastVisitedAt());
     }
 
     @Transactional
@@ -247,6 +248,24 @@ public class PublicRoomService {
             return null;
         }
         return new PublicRoomProgressResponse(membership.getLastReadPassage().getSequence().value(),
+                membership.progressRate(), membership.getLastReadAt());
+    }
+
+    private PublicRoomDetailedProgressResponse toDetailedProgress(PublicRoomMember membership) {
+        if (membership == null || !membership.hasProgress()) {
+            return null;
+        }
+        ReadingPosition position = membership.getLastReadPosition();
+        Long sentenceId;
+        int characterOffset;
+        if (position.getSentence() == null || position.getCharacterOffset() == null) {
+            sentenceId = position.getPassage().getSentences().getFirst().getId();
+            characterOffset = SENTENCE_START_CHARACTER_OFFSET;
+        } else {
+            sentenceId = position.getSentence().getId();
+            characterOffset = position.getCharacterOffset().value();
+        }
+        return new PublicRoomDetailedProgressResponse(position.passageSequence().value(), sentenceId, characterOffset,
                 membership.progressRate(), membership.getLastReadAt());
     }
 

@@ -109,18 +109,6 @@ class PublicRoomServiceTest {
     }
 
     @Test
-    @DisplayName("미방문 공개방도 가입 없이 상세를 조회한다")
-    void detailBeforeVisit() {
-        given(publicRoomRepository.findWithBookById(10L)).willReturn(Optional.of(room));
-
-        var response = publicRoomService.findDetail(1L, 10L);
-
-        assertThat(response.publicRoomId()).isEqualTo(10L);
-        assertThat(response.myProgress()).isNull();
-        assertThat(response.lastVisitedAt()).isNull();
-    }
-
-    @Test
     @DisplayName("방문 시각을 갱신해도 마지막 읽기 위치는 유지한다")
     void visitPreservesProgress() {
         LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
@@ -148,12 +136,95 @@ class PublicRoomServiceTest {
 
     }
 
-    @Test
-    @DisplayName("공개방이 없으면 상세 조회를 거절한다")
-    void rejectsDetailForMissingRoom() {
-        assertThatThrownBy(() -> publicRoomService.findDetail(1L, 10L))
-                .isInstanceOfSatisfying(NotFoundException.class,
-                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PUBLIC_ROOM_NOT_FOUND));
+    @Nested
+    @DisplayName("공개방 상세 조회")
+    class DetailQuery {
+
+        @Test
+        @DisplayName("미방문 공개방도 가입 없이 상세를 조회한다")
+        void detailBeforeVisit() {
+            given(publicRoomRepository.findWithBookById(10L)).willReturn(Optional.of(room));
+
+            var response = publicRoomService.findDetail(1L, 10L);
+
+            assertThat(response.publicRoomId()).isEqualTo(10L);
+            assertThat(response.myProgress()).isNull();
+            assertThat(response.lastVisitedAt()).isNull();
+        }
+
+        @Test
+        @DisplayName("공개방이 없으면 상세 조회를 거절한다")
+        void rejectsDetailForMissingRoom() {
+            assertThatThrownBy(() -> publicRoomService.findDetail(1L, 10L))
+                    .isInstanceOfSatisfying(NotFoundException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PUBLIC_ROOM_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("공개방 상세는 저장한 문장과 글자 위치를 진도에 포함하고 방문 시각을 유지한다")
+        void detailsIncludeSavedReadingPosition() {
+            Sentence sentence = passage.getSentences().get(1);
+            ReflectionTestUtils.setField(sentence, "id", 40L);
+            ReadingPosition position = ReadingPosition.of(passage, sentence, 3);
+            LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+            LocalDateTime visitedAt = readAt.minusMinutes(1);
+            membership.updateProgress(position, readAt);
+            membership.visit(visitedAt);
+            givenDetailMembership();
+
+            var response = publicRoomService.findDetail(1L, 10L);
+
+            assertThat(response.myProgress())
+                    .extracting(value -> value.lastReadPassageSequence(), value -> value.lastReadSentenceId(),
+                            value -> value.lastReadCharacterOffset(), value -> value.progressRate(),
+                            value -> value.lastReadAt())
+                    .containsExactly(2, sentence.getId(), 3, 50, readAt);
+            assertThat(response.lastVisitedAt()).isEqualTo(visitedAt);
+        }
+
+        @Test
+        @DisplayName("방문만 하고 읽기 기록이 없으면 공개방 상세의 내 진도는 null이다")
+        void detailsWithoutReadingRecordReturnNullProgress() {
+            LocalDateTime visitedAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+            membership.visit(visitedAt);
+            givenDetailMembership();
+
+            var response = publicRoomService.findDetail(1L, 10L);
+
+            assertThat(response.myProgress()).isNull();
+            assertThat(response.lastVisitedAt()).isEqualTo(visitedAt);
+        }
+
+        @Test
+        @DisplayName("문장과 글자 위치가 없는 읽기 기록은 상세 응답에서 문단 시작으로 보완하고 저장 시각을 유지한다")
+        void detailsFillMissingReadingPositionWithPassageStart() {
+            Sentence firstSentence = passage.getSentences().getFirst();
+            ReflectionTestUtils.setField(firstSentence, "id", 39L);
+            ReadingPosition position = ReadingPosition.of(passage, firstSentence, 0);
+            LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+            // 문장·글자 위치 컬럼 추가 후 데이터 보완 전인 읽기 기록의 조회 상태를 준비한다.
+            ReflectionTestUtils.setField(position, "sentence", null);
+            ReflectionTestUtils.setField(position, "characterOffset", null);
+            membership.updateProgress(position, readAt);
+            givenDetailMembership();
+
+            var progress = publicRoomService.findDetail(1L, 10L).myProgress();
+
+            assertThat(progress)
+                    .extracting(value -> value.lastReadPassageSequence(), value -> value.lastReadSentenceId(),
+                            value -> value.lastReadCharacterOffset(), value -> value.progressRate(),
+                            value -> value.lastReadAt())
+                    .containsExactly(2, firstSentence.getId(), 0, 50, readAt);
+            assertThat(membership.getLastReadPosition()).isSameAs(position);
+            assertThat(position.getSentence()).isNull();
+            assertThat(position.getCharacterOffset()).isNull();
+        }
+
+        private void givenDetailMembership() {
+            given(publicRoomRepository.findWithBookById(10L)).willReturn(Optional.of(room));
+            given(publicRoomMemberRepository.findByMemberIdAndPublicRoomId(1L, 10L))
+                    .willReturn(Optional.of(membership));
+        }
     }
 
     @Nested

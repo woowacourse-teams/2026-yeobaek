@@ -68,7 +68,7 @@ public class PublicRoomController {
     }
 
     @Operation(summary = "공개방 정보 조회",
-            description = "방문 여부와 관계없이 도서 정보·내 진도·최근 방문 시각을 조회한다. 진도와 방문 기록이 없으면 각각 null이다. 삭제 도서도 book.status=DELETED로 반환하며 조회는 방문·진도·댓글 확인 상태를 변경하지 않는다.")
+            description = "방문 여부와 관계없이 도서 정보·문장과 글자 위치를 포함한 내 정밀 진도·최근 방문 시각을 조회한다. 진도와 방문 기록이 없으면 각각 null이다. 삭제 도서도 book.status=DELETED로 반환하며 조회는 방문·진도·댓글 확인 상태를 변경하지 않는다.")
     @GetMapping("/api/public-rooms/{publicRoomId}")
     public PublicRoomDetailResponse findDetail(@AuthMember Long memberId,
                                                @Parameter(description = PUBLIC_ROOM_ID_DESCRIPTION) @PathVariable Long publicRoomId) {
