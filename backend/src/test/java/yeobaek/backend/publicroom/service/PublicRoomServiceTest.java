@@ -2,18 +2,22 @@ package yeobaek.backend.publicroom.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -21,11 +25,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.repository.PassageRepository;
+import yeobaek.backend.book.repository.SentenceRepository;
 import yeobaek.backend.book.service.BookCoverUrlResolver;
 import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.member.domain.Member;
@@ -53,6 +60,8 @@ class PublicRoomServiceTest {
     @Mock
     private PassageRepository passageRepository;
     @Mock
+    private SentenceRepository sentenceRepository;
+    @Mock
     private CommentRepository commentRepository;
     @Mock
     private AuthorBookRepository authorBookRepository;
@@ -76,7 +85,8 @@ class PublicRoomServiceTest {
         ReflectionTestUtils.setField(room, "id", 10L);
         membership = new PublicRoomMember(new Member(new Nickname("독자")), room);
         passage = new Passage(new Chapter(book, new ChapterTitle("첫 장"), 1), 2,
-                List.of(new SentenceContent("본문")));
+                List.of(new SentenceContent("첫 번째 문장의 본문"), new SentenceContent("두 번째 문장의 본문")));
+        ReflectionTestUtils.setField(passage, "id", 30L);
     }
 
     @ParameterizedTest
@@ -114,52 +124,21 @@ class PublicRoomServiceTest {
     @DisplayName("방문 시각을 갱신해도 마지막 읽기 위치는 유지한다")
     void visitPreservesProgress() {
         LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
-        membership.updateProgress(passage, readAt);
+        ReadingPosition position = ReadingPosition.of(passage, passage.getSentences().get(1), 3);
+        membership.updateProgress(position, readAt);
         givenMembership();
         LocalDateTime before = LocalDateTime.now();
 
         publicRoomService.visit(1L, 10L);
 
         assertThat(membership.getLastVisitedAt()).isBetween(before, LocalDateTime.now());
-        assertThat(membership.getLastReadPassage()).isSameAs(passage);
+        assertThat(membership.getLastReadPosition()).isSameAs(position);
         assertThat(membership.getLastReadAt()).isEqualTo(readAt);
     }
 
     @Test
-    @DisplayName("공개방의 앞부분을 다시 읽으면 진도는 후퇴하고 방문 시각은 바뀌지 않는다")
-    void progressPreservesVisit() {
-        LocalDateTime visitedAt = LocalDateTime.of(2026, 1, 1, 12, 0);
-        membership.visit(visitedAt);
-        membership.updateProgress(new Passage(passage.getChapter(), 4, List.of(new SentenceContent("마지막"))), visitedAt);
-        givenMembership();
-        given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
-
-        var response = publicRoomService.updateProgress(1L, 10L, 30L);
-
-        assertThat(response.lastReadPassageSequence()).isEqualTo(2);
-        assertThat(response.progressRate()).isEqualTo(50);
-        assertThat(membership.getLastVisitedAt()).isEqualTo(visitedAt);
-    }
-
-    @Test
-    @DisplayName("다른 도서 본문을 공개방 진도로 저장할 수 없다")
-    void rejectOtherBook() {
-        Book other = new Book(new BookTitle("다른 책"), null, null, 1, null, null, null, null, null);
-        ReflectionTestUtils.setField(other, "id", 21L);
-        Passage otherPassage = new Passage(new Chapter(other, new ChapterTitle("첫 장"), 1), 1,
-                List.of(new SentenceContent("다른 본문")));
-        given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
-        given(passageRepository.findById(30L)).willReturn(Optional.of(otherPassage));
-
-        assertThatThrownBy(() -> publicRoomService.updateProgress(1L, 10L, 30L))
-                .isInstanceOfSatisfying(NotFoundException.class,
-                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PASSAGE_NOT_FOUND));
-
-    }
-
-    @Test
-    @DisplayName("삭제된 도서의 공개방 방문은 BOOK_NOT_AVAILABLE로 거부한다")
-    void rejectDeletedBookVisit() {
+    @DisplayName("공개방 도서가 삭제되었으면 방문을 거절한다")
+    void rejectsVisitForDeletedBook() {
         book.delete();
         given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
 
@@ -170,11 +149,198 @@ class PublicRoomServiceTest {
     }
 
     @Test
-    @DisplayName("없는 공개방의 상세는 공개방 오류로 구분한다")
-    void missingRoom() {
+    @DisplayName("공개방이 없으면 상세 조회를 거절한다")
+    void rejectsDetailForMissingRoom() {
         assertThatThrownBy(() -> publicRoomService.findDetail(1L, 10L))
                 .isInstanceOfSatisfying(NotFoundException.class,
                         exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PUBLIC_ROOM_NOT_FOUND));
+    }
+
+    @Nested
+    @DisplayName("문단만 지정한 진도 저장")
+    class PassageOnlyProgress {
+
+        @Test
+        @DisplayName("문단을 지정하면 첫 문장과 글자 위치 0으로 저장하고 진도를 반환한다")
+        void savesProgressAndReturnsResponse() {
+            givenMembership();
+            given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
+            LocalDateTime before = LocalDateTime.now();
+
+            var response = publicRoomService.updateProgress(1L, 10L, 30L);
+
+            assertThat(response.lastReadPassageSequence()).isEqualTo(2);
+            assertThat(response.progressRate()).isEqualTo(50);
+            assertThat(response.lastReadAt()).isBetween(before, LocalDateTime.now());
+            assertSavedPassageStart();
+            assertThat(membership.getLastReadAt()).isEqualTo(response.lastReadAt());
+        }
+
+        @Test
+        @DisplayName("문단만 지정하면 정밀 위치를 문단 시작으로 덮어쓰고 방문 시각은 유지한다")
+        void overwritesPositionWithPassageStartAndPreservesVisit() {
+            LocalDateTime visitedAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+            membership.visit(visitedAt);
+            ReadingPosition position = ReadingPosition.of(passage, passage.getSentences().get(1), 3);
+            membership.updateProgress(position, visitedAt);
+            givenMembership();
+            given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
+
+            publicRoomService.updateProgress(1L, 10L, 30L);
+
+            assertSavedPassageStart();
+            assertThat(membership.getLastVisitedAt()).isEqualTo(visitedAt);
+        }
+
+        @Test
+        @DisplayName("문단이 공개방 도서에 속하지 않으면 진도 저장을 거절한다")
+        void rejectsPassageFromAnotherBook() {
+            Book other = new Book(new BookTitle("다른 책"), null, null, 1, null, null, null, null, null);
+            ReflectionTestUtils.setField(other, "id", 21L);
+            Passage otherPassage = new Passage(new Chapter(other, new ChapterTitle("첫 장"), 1), 1,
+                    List.of(new SentenceContent("다른 본문")));
+            given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
+            given(passageRepository.findById(30L)).willReturn(Optional.of(otherPassage));
+
+            assertThatThrownBy(() -> publicRoomService.updateProgress(1L, 10L, 30L))
+                    .isInstanceOfSatisfying(NotFoundException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PASSAGE_NOT_FOUND));
+        }
+
+        private void assertSavedPassageStart() {
+            ReadingPosition savedPosition = membership.getLastReadPosition();
+            Sentence firstSentence = passage.getSentences().getFirst();
+
+            assertThat(savedPosition.getPassage()).isSameAs(passage);
+            assertThat(savedPosition.getSentence()).isSameAs(firstSentence);
+            assertThat(savedPosition.getCharacterOffset()).isEqualTo(firstSentence.createCharacterOffset(0));
+        }
+    }
+
+    @Nested
+    @DisplayName("문장과 글자 위치를 지정한 진도 저장")
+    class PrecisePositionProgress {
+
+        private Sentence selectedSentence;
+
+        @BeforeEach
+        void setUp() {
+            selectedSentence = passage.getSentences().get(1);
+            ReflectionTestUtils.setField(selectedSentence, "id", 40L);
+        }
+
+        @Test
+        @DisplayName("문장과 글자 위치를 지정하면 해당 위치를 저장하고 반환하며 방문 시각은 유지한다")
+        void savesProgressAndReturnsResponse() {
+            LocalDateTime visitedAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+            membership.visit(visitedAt);
+            givenMembership();
+            given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
+            given(sentenceRepository.findById(40L)).willReturn(Optional.of(selectedSentence));
+            LocalDateTime before = LocalDateTime.now();
+
+            var response = publicRoomService.updateProgress(1L, 10L, 30L, 40L, 3);
+
+            ReadingPosition savedPosition = membership.getLastReadPosition();
+            assertThat(savedPosition)
+                    .extracting(ReadingPosition::getPassage, ReadingPosition::getSentence,
+                            ReadingPosition::getCharacterOffset)
+                    .containsExactly(passage, selectedSentence, selectedSentence.createCharacterOffset(3));
+            assertThat(response)
+                    .extracting(value -> value.lastReadPassageId(), value -> value.lastReadSentenceId(),
+                            value -> value.lastReadCharacterOffset())
+                    .containsExactly(passage.getId(), selectedSentence.getId(), 3);
+            assertThat(membership.getLastReadAt()).isBetween(before, LocalDateTime.now());
+            assertThat(membership.getLastVisitedAt()).isEqualTo(visitedAt);
+        }
+
+        @Test
+        @DisplayName("방문 기록이 없는 회원도 정밀 진도를 처음 저장할 수 있다")
+        void savesPrecisePositionWithoutVisit() {
+            Member reader = new Member(new Nickname("첫 독자"));
+            given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
+            given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
+            given(sentenceRepository.findById(40L)).willReturn(Optional.of(selectedSentence));
+            given(memberRepository.getReferenceById(1L)).willReturn(reader);
+            given(publicRoomMemberRepository.save(any(PublicRoomMember.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+            LocalDateTime before = LocalDateTime.now();
+
+            var response = publicRoomService.updateProgress(1L, 10L, 30L, 40L, 3);
+
+            ArgumentCaptor<PublicRoomMember> captor = ArgumentCaptor.forClass(PublicRoomMember.class);
+            verify(publicRoomMemberRepository).save(captor.capture());
+            PublicRoomMember savedMembership = captor.getValue();
+            assertThat(savedMembership)
+                    .extracting(PublicRoomMember::getMember, PublicRoomMember::getPublicRoom,
+                            PublicRoomMember::getLastVisitedAt)
+                    .containsExactly(reader, room, null);
+            assertThat(savedMembership.getLastReadPosition())
+                    .extracting(ReadingPosition::getPassage, ReadingPosition::getSentence,
+                            ReadingPosition::getCharacterOffset)
+                    .containsExactly(passage, selectedSentence, selectedSentence.createCharacterOffset(3));
+            assertThat(savedMembership.getLastReadAt()).isBetween(before, LocalDateTime.now());
+            assertThat(response)
+                    .extracting(value -> value.lastReadPassageId(), value -> value.lastReadSentenceId(),
+                            value -> value.lastReadCharacterOffset())
+                    .containsExactly(passage.getId(), selectedSentence.getId(), 3);
+        }
+
+        @Test
+        @DisplayName("공개방이 없으면 진도 저장을 거절한다")
+        void rejectsMissingRoom() {
+            assertThatThrownBy(() -> publicRoomService.updateProgress(1L, 10L, 30L, 40L, 3))
+                    .isInstanceOfSatisfying(NotFoundException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PUBLIC_ROOM_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("문단이 없으면 진도 저장을 거절한다")
+        void rejectsMissingPassage() {
+            given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
+
+            assertThatThrownBy(() -> publicRoomService.updateProgress(1L, 10L, 30L, 40L, 3))
+                    .isInstanceOfSatisfying(NotFoundException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PASSAGE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("문장이 없으면 진도 저장을 거절한다")
+        void rejectsMissingSentence() {
+            given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
+            given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
+
+            assertThatThrownBy(() -> publicRoomService.updateProgress(1L, 10L, 30L, 40L, 3))
+                    .isInstanceOfSatisfying(NotFoundException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.SENTENCE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("문단이 공개방 도서에 속하지 않으면 진도 저장을 거절한다")
+        void rejectsPassageFromAnotherBook() {
+            Book other = new Book(new BookTitle("다른 책"), null, null, 1, null, null, null, null, null);
+            ReflectionTestUtils.setField(other, "id", 21L);
+            Passage otherPassage = new Passage(new Chapter(other, new ChapterTitle("첫 장"), 1), 1,
+                    List.of(new SentenceContent("다른 본문")));
+            given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
+            given(passageRepository.findById(30L)).willReturn(Optional.of(otherPassage));
+
+            assertThatThrownBy(() -> publicRoomService.updateProgress(1L, 10L, 30L, 40L, 3))
+                    .isInstanceOfSatisfying(NotFoundException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.PASSAGE_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("공개방 도서가 삭제되었으면 진도 저장을 거절한다")
+        void rejectsDeletedBook() {
+            book.delete();
+            given(publicRoomRepository.findWithBookByIdForUpdate(10L)).willReturn(Optional.of(room));
+            given(passageRepository.findById(30L)).willReturn(Optional.of(passage));
+
+            assertThatThrownBy(() -> publicRoomService.updateProgress(1L, 10L, 30L, 40L, 3))
+                    .isInstanceOfSatisfying(BadRequestException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.BOOK_NOT_AVAILABLE));
+        }
     }
 
     private void givenMembership() {

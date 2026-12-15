@@ -197,7 +197,7 @@ class MemberDeletionApiTest extends IntegrationTest {
     private PublicRoomMember saveActivity(Member member, PublicRoom room, Passage passage, LocalDateTime at) {
         PublicRoomMember activity = new PublicRoomMember(member, room);
         activity.visit(at);
-        activity.updateProgress(passage, at);
+        activity.updateProgress(ReadingPosition.of(passage, passage.getSentences().getFirst(), 0), at);
         return publicRoomMemberRepository.save(activity);
     }
 }

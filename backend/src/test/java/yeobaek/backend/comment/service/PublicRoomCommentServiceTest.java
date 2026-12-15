@@ -19,6 +19,7 @@ import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.BookManagementRepository;
 import yeobaek.backend.book.repository.ChapterRepository;
@@ -160,7 +161,7 @@ class PublicRoomCommentServiceTest extends DatabaseCleaningIntegrationTest {
         LocalDateTime savedAt = LocalDateTime.of(2026, 10, 1, 10, 0);
         PublicRoomMember membership = new PublicRoomMember(reader, room);
         membership.visit(savedAt);
-        membership.updateProgress(current, savedAt);
+        membership.updateProgress(ReadingPosition.of(current, current.getSentences().getFirst(), 0), savedAt);
         publicRoomMemberRepository.save(membership);
         long viewCountBefore = commentViewRepository.count();
 

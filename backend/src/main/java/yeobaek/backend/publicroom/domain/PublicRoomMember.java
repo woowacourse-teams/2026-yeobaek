@@ -17,7 +17,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import yeobaek.backend.book.domain.Passage;
-import yeobaek.backend.book.domain.vo.ProgressRate;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.member.domain.Member;
 
 @Entity
@@ -57,20 +57,25 @@ public class PublicRoomMember {
         this.lastVisitedAt = visitedAt;
     }
 
-    public void updateProgress(Passage passage, LocalDateTime readAt) {
+    public void updateProgress(ReadingPosition position, LocalDateTime readAt) {
         if (lastRead == null) {
-            lastRead = new PublicRoomMemberLastRead(this, passage, readAt);
+            lastRead = new PublicRoomMemberLastRead(this, position, readAt);
             return;
         }
-        lastRead.update(passage, readAt);
+        lastRead.update(position, readAt);
     }
 
     public boolean hasProgress() {
         return getLastReadPassage() != null;
     }
 
+    public ReadingPosition getLastReadPosition() {
+        return lastRead == null ? null : lastRead.getLastReadPosition();
+    }
+
     public Passage getLastReadPassage() {
-        return lastRead == null ? null : lastRead.getLastReadPassage();
+        ReadingPosition position = getLastReadPosition();
+        return position == null ? null : position.getPassage();
     }
 
     public LocalDateTime getLastReadAt() {
@@ -78,7 +83,6 @@ public class PublicRoomMember {
     }
 
     public int progressRate() {
-        return ProgressRate.calculate(getLastReadPassage().getSequence(),
-                publicRoom.getBook().getPassageCount()).roundedPercentage();
+        return lastRead.progressRate(publicRoom.totalPassageCount()).roundedPercentage();
     }
 }

@@ -117,7 +117,7 @@
 
 ### 정밀 이어 읽기 위치
 
-공개방의 정밀 위치 저장·조회와 v1 저장 위치 보정은 구현 예정이다.
+공개방 상세의 정밀 위치 조회는 구현 예정이다.
 
 진도는 공간별로 독립적으로 저장하며 같은 책의 공개방·다른 모임과 섞지 않는다.
 
@@ -1217,7 +1217,7 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 응답 `200`의 구조는 [모임 본문 범위 조회](#모임-본문-범위-조회)와 같다.
 `commentCount`는 **이 공개방에서 요청 회원에게 보이는 댓글 수**다.
 
-#### 공개방 진도 갱신 v2 (구현 예정)
+#### 공개방 진도 갱신 v2
 
 `PUT /api/v2/public-rooms/{publicRoomId}/progress`
 
@@ -1246,6 +1246,8 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 #### 공개방 진도 갱신 v1 (구버전 호환)
 
 `PUT /api/public-rooms/{publicRoomId}/progress`
+
+구버전 호환 API다(deprecated).
 
 요청은 `{ "passageId": 1042 }`이며, 응답은 `lastReadPassageSequence`, `progressRate`,
 `lastReadAt`만 포함한다. 서버가 요청 문단의 첫 문장 ID와 offset `0`으로 보정해 저장한다.
@@ -1935,8 +1937,8 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 | 메서드 | 경로 | 설명·명세 |
 |---|---|---|
 | GET | `/api/public-rooms/{publicRoomId}/passages` | [공개방 본문 범위 조회 (from, to)](#공개방-본문-범위-조회) |
-| PUT | `/api/v2/public-rooms/{publicRoomId}/progress` | [정밀 진도 저장 v2 (구현 예정)](#공개방-진도-갱신-v2-구현-예정) |
-| PUT | `/api/public-rooms/{publicRoomId}/progress` | [진도 저장 v1 (구버전 호환·첫 문장 보정)](#공개방-진도-갱신-v1-구버전-호환) |
+| PUT | `/api/v2/public-rooms/{publicRoomId}/progress` | [정밀 진도 저장 v2](#공개방-진도-갱신-v2) |
+| PUT | `/api/public-rooms/{publicRoomId}/progress` | [진도 저장 v1 (deprecated·구버전 호환·첫 문장 보정)](#공개방-진도-갱신-v1-구버전-호환) |
 
 #### 공개방 댓글 API 목록
 

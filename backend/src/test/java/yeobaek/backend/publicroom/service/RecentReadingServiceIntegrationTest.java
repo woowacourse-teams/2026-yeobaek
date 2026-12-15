@@ -75,10 +75,12 @@ class RecentReadingServiceIntegrationTest extends IntegrationTest {
                 newer.passage(), newer.passage().getSentences().getFirst(), 0), latestClubReadAt);
         clubMemberRepository.save(newerClub);
         PublicRoomMember olderRoom = new PublicRoomMember(reader, older.publicRoom());
-        olderRoom.updateProgress(older.passage(), firstReadAt.plusHours(1));
+        olderRoom.updateProgress(ReadingPosition.of(
+                older.passage(), older.passage().getSentences().getFirst(), 0), firstReadAt.plusHours(1));
         publicRoomMemberRepository.save(olderRoom);
         PublicRoomMember newerRoom = new PublicRoomMember(reader, newer.publicRoom());
-        newerRoom.updateProgress(newer.passage(), firstReadAt.plusHours(2));
+        newerRoom.updateProgress(ReadingPosition.of(
+                newer.passage(), newer.passage().getSentences().getFirst(), 0), firstReadAt.plusHours(2));
         publicRoomMemberRepository.save(newerRoom);
         entityManager.flush();
         entityManager.clear();
@@ -90,7 +92,9 @@ class RecentReadingServiceIntegrationTest extends IntegrationTest {
 
         LocalDateTime latestPublicRoomReadAt = firstReadAt.plusHours(4);
         var savedRoom = publicRoomMemberRepository.findById(newerRoom.getId()).orElseThrow();
-        savedRoom.updateProgress(entityManager.getReference(Passage.class, newer.passage().getId()), latestPublicRoomReadAt);
+        Passage savedPassage = entityManager.getReference(Passage.class, newer.passage().getId());
+        savedRoom.updateProgress(ReadingPosition.of(
+                savedPassage, savedPassage.getSentences().getFirst(), 0), latestPublicRoomReadAt);
         entityManager.flush();
         entityManager.clear();
 

@@ -17,6 +17,7 @@ import lombok.NoArgsConstructor;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
+import yeobaek.backend.book.domain.vo.PassageCount;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
 
@@ -38,6 +39,10 @@ public class PublicRoom {
 
     public PublicRoom(Book book) {
         this.book = book;
+    }
+
+    public PassageCount totalPassageCount() {
+        return book.getPassageCount();
     }
 
     public boolean isReading(Passage passage) {

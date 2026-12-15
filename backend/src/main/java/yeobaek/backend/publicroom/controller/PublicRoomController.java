@@ -26,6 +26,8 @@ import yeobaek.backend.comment.dto.CommentsResponse;
 import yeobaek.backend.comment.dto.NewCommentCountResponse;
 import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.publicroom.dto.PublicRoomDetailResponse;
+import yeobaek.backend.publicroom.dto.PublicRoomPreciseProgressResponse;
+import yeobaek.backend.publicroom.dto.PublicRoomPreciseProgressUpdateRequest;
 import yeobaek.backend.publicroom.dto.PublicRoomProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomProgressUpdateRequest;
 import yeobaek.backend.publicroom.dto.PublicRoomSort;
@@ -94,8 +96,22 @@ public class PublicRoomController {
         return publicRoomService.findPassages(memberId, publicRoomId, from, to);
     }
 
-    @Operation(summary = "공개방 진도 갱신 (최근 열람 보고)",
-            description = "최근 열람 문단으로 덮어쓰며 앞부분 재열람 시 진도율은 후퇴할 수 있다. 이 공개방의 내 진도와 lastReadAt만 갱신하고 통합 최근 읽기에 반영한다. 없거나 다른 책의 문단이면 400(PASSAGE_NOT_FOUND).")
+    @Operation(summary = "공개방 정밀 진도 갱신",
+            description = "마지막 열람 문단·문장·글자 위치로 덮어쓰고 저장한 위치를 반환한다. "
+                    + "이 공개방의 내 진도와 lastReadAt만 갱신하며 방문 시각·댓글 확인 상태는 변경하지 않는다.")
+    @PutMapping("/api/v2/public-rooms/{publicRoomId}/progress")
+    public PublicRoomPreciseProgressResponse updateProgress(
+            @AuthMember Long memberId,
+            @Parameter(description = PUBLIC_ROOM_ID_DESCRIPTION) @PathVariable Long publicRoomId,
+            @Valid @RequestBody PublicRoomPreciseProgressUpdateRequest request) {
+        return publicRoomService.updateProgress(
+                memberId, publicRoomId, request.passageId(), request.sentenceId(), request.characterOffset());
+    }
+
+    @Operation(summary = "공개방 진도 갱신 v1 (구버전 호환)", deprecated = true,
+            description = "신규 클라이언트는 v2를 사용한다. 요청 문단의 첫 문장과 글자 위치 0으로 보정해 저장한다. "
+                    + "앞부분 재열람 시 진도율은 후퇴할 수 있다. 이 공개방의 내 진도와 lastReadAt만 갱신하고 "
+                    + "통합 최근 읽기에 반영한다. 없거나 다른 책의 문단이면 400(PASSAGE_NOT_FOUND).")
     @PutMapping("/api/public-rooms/{publicRoomId}/progress")
     public PublicRoomProgressResponse updateProgress(@AuthMember Long memberId,
                                                       @Parameter(description = PUBLIC_ROOM_ID_DESCRIPTION) @PathVariable Long publicRoomId,

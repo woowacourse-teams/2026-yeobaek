@@ -17,7 +17,7 @@ public interface PublicRoomMemberRepository extends JpaRepository<PublicRoomMemb
     @Query("""
             select m from PublicRoomMember m
             left join fetch m.lastRead lr
-            left join fetch lr.lastReadPassage
+            left join fetch lr.lastReadPosition.passage
             where m.member.id = :memberId and m.publicRoom.id in :publicRoomIds
             """)
     List<PublicRoomMember> findAllByMemberIdAndPublicRoomIdIn(@Param(MEMBER_ID) Long memberId,
@@ -28,7 +28,7 @@ public interface PublicRoomMemberRepository extends JpaRepository<PublicRoomMemb
             join fetch m.publicRoom r
             join fetch r.book b
             left join fetch m.lastRead lr
-            left join fetch lr.lastReadPassage
+            left join fetch lr.lastReadPosition.passage
             where m.member.id = :memberId and b.status = yeobaek.backend.book.domain.BookStatus.ACTIVE
               and m.lastVisitedAt is not null
             order by m.lastVisitedAt desc
@@ -40,7 +40,7 @@ public interface PublicRoomMemberRepository extends JpaRepository<PublicRoomMemb
             join fetch m.publicRoom r
             join fetch r.book
             join fetch m.lastRead lr
-            join fetch lr.lastReadPassage
+            join fetch lr.lastReadPosition.passage
             where m.member.id = :memberId and lr.lastReadAt is not null
             order by lr.lastReadAt desc
             """)

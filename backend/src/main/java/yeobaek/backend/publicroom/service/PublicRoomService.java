@@ -11,12 +11,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.PassageRange;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.dto.PassageResponse;
 import yeobaek.backend.book.dto.PassagesResponse;
 import yeobaek.backend.book.dto.SentenceResponse;
 import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.repository.PassageRepository;
+import yeobaek.backend.book.repository.SentenceRepository;
 import yeobaek.backend.book.service.BookCoverUrlResolver;
 import yeobaek.backend.club.dto.ClubBookResponse;
 import yeobaek.backend.comment.repository.CommentRepository;
@@ -25,6 +28,7 @@ import yeobaek.backend.member.repository.MemberRepository;
 import yeobaek.backend.publicroom.domain.PublicRoom;
 import yeobaek.backend.publicroom.domain.PublicRoomMember;
 import yeobaek.backend.publicroom.dto.PublicRoomDetailResponse;
+import yeobaek.backend.publicroom.dto.PublicRoomPreciseProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomProgressResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomResponse;
 import yeobaek.backend.publicroom.dto.PublicRoomSort;
@@ -42,11 +46,13 @@ import yeobaek.backend.support.NotFoundException;
 public class PublicRoomService {
 
     private static final int MAX_RANGE_SIZE = 100;
+    private static final int SENTENCE_START_CHARACTER_OFFSET = 0;
 
     private final PublicRoomRepository publicRoomRepository;
     private final PublicRoomMemberRepository publicRoomMemberRepository;
     private final MemberRepository memberRepository;
     private final PassageRepository passageRepository;
+    private final SentenceRepository sentenceRepository;
     private final CommentRepository commentRepository;
     private final AuthorBookRepository authorBookRepository;
     private final BookCoverUrlResolver bookCoverUrlResolver;
@@ -143,8 +149,37 @@ public class PublicRoomService {
         PublicRoomMember membership = publicRoomMemberRepository.findByMemberIdAndPublicRoomId(memberId, publicRoomId)
                 .orElseGet(() -> publicRoomMemberRepository.save(new PublicRoomMember(
                         memberRepository.getReferenceById(memberId), room)));
-        membership.updateProgress(passage, LocalDateTime.now());
+        ReadingPosition position = ReadingPosition.of(
+                passage, passage.getSentences().getFirst(), SENTENCE_START_CHARACTER_OFFSET);
+        membership.updateProgress(position, LocalDateTime.now());
         return toProgress(membership);
+    }
+
+    @Transactional
+    public PublicRoomPreciseProgressResponse updateProgress(Long memberId, Long publicRoomId, Long passageId,
+                                                           Long sentenceId, int characterOffset) {
+        PublicRoom room = findRoomForUpdate(publicRoomId);
+        Passage passage = passageRepository.findById(passageId)
+                .orElseThrow(() -> new NotFoundException(
+                        ErrorCode.PASSAGE_NOT_FOUND,
+                        "진도를 갱신할 본문이 존재하지 않습니다: passageId=" + passageId));
+        if (!room.isReading(passage)) {
+            throw new NotFoundException(
+                    ErrorCode.PASSAGE_NOT_FOUND,
+                    "공개방 도서에 속하지 않는 본문입니다: passageId=" + passageId);
+        }
+        room.ensureBookAvailable();
+        Sentence sentence = sentenceRepository.findById(sentenceId)
+                .orElseThrow(() -> new NotFoundException(
+                        ErrorCode.SENTENCE_NOT_FOUND,
+                        "진도를 갱신할 문장이 존재하지 않습니다: sentenceId=" + sentenceId));
+        ReadingPosition position = ReadingPosition.of(passage, sentence, characterOffset);
+        PublicRoomMember membership = publicRoomMemberRepository.findByMemberIdAndPublicRoomId(memberId, publicRoomId)
+                .orElseGet(() -> publicRoomMemberRepository.save(new PublicRoomMember(
+                        memberRepository.getReferenceById(memberId), room)));
+        membership.updateProgress(position, LocalDateTime.now());
+        return new PublicRoomPreciseProgressResponse(
+                position.getPassage().getId(), position.getSentence().getId(), position.getCharacterOffset().value());
     }
 
     private List<PublicRoom> search(String keyword) {

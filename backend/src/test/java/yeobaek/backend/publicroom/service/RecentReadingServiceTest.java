@@ -17,12 +17,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.BookStatus;
-import yeobaek.backend.book.domain.Chapter;
-import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.vo.BookTitle;
-import yeobaek.backend.book.domain.vo.ChapterTitle;
 import yeobaek.backend.book.domain.vo.ReadingPositionFixture;
-import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.service.BookCoverUrlResolver;
 import yeobaek.backend.club.domain.Club;
@@ -62,7 +58,6 @@ class RecentReadingServiceTest {
     private Club club;
     private PublicRoom publicRoom;
     private Member reader;
-    private Passage passage;
 
     @BeforeEach
     void setUp() {
@@ -73,8 +68,6 @@ class RecentReadingServiceTest {
         publicRoom = new PublicRoom(book);
         ReflectionTestUtils.setField(publicRoom, "id", PUBLIC_ROOM_ID);
         reader = new Member(new Nickname("독자"));
-        passage = new Passage(new Chapter(book, new ChapterTitle("첫 장"), 1), 2,
-                List.of(new SentenceContent("저장한 본문")));
     }
 
     @Test
@@ -115,7 +108,7 @@ class RecentReadingServiceTest {
 
     private PublicRoomMember publicReading(LocalDateTime at) {
         PublicRoomMember reading = new PublicRoomMember(reader, publicRoom);
-        reading.updateProgress(passage, at);
+        reading.updateProgress(ReadingPositionFixture.at(2, 1, 0), at);
         return reading;
     }
 }
