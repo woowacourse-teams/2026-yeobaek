@@ -22,6 +22,7 @@ import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
 import yeobaek.backend.book.domain.Book;
+import yeobaek.backend.book.domain.vo.ReadingPosition;
 import yeobaek.backend.book.repository.ActiveBookRepository;
 import yeobaek.backend.book.repository.AuthorBookRepository;
 import yeobaek.backend.book.service.BookCoverUrlResolver;
@@ -40,6 +41,7 @@ import yeobaek.backend.club.dto.ClubMemberResponse;
 import yeobaek.backend.club.dto.ClubParticipantResponse;
 import yeobaek.backend.club.dto.MyClubResponse;
 import yeobaek.backend.club.dto.MyClubsResponse;
+import yeobaek.backend.club.dto.MyDetailedProgressResponse;
 import yeobaek.backend.club.dto.MyProgressResponse;
 import yeobaek.backend.club.repository.ClubMemberCount;
 import yeobaek.backend.club.repository.ClubMemberRepository;
@@ -56,6 +58,7 @@ import yeobaek.backend.support.NotFoundException;
 public class ClubService {
 
     private static final int MAX_JOIN_CODE_ATTEMPTS = 5;
+    private static final int SENTENCE_START_CHARACTER_OFFSET = 0;
 
     private final ClubRepository clubRepository;
     private final ClubMemberRepository clubMemberRepository;
@@ -165,7 +168,7 @@ public class ClubService {
         Book book = club.getBook();
         var response = new ClubDetailResponse(club.getId(), club.getName(), club.getJoinCode(),
                 toBookResponse(book, authorNames(book)),
-                toMyProgress(myMembership),
+                toMyDetailedProgress(myMembership),
                 clubMembers.asList().stream()
                         .map(clubMember -> new ClubMemberResponse(clubMember.getMember().getId(),
                                 clubMember.getMember().getNickname(), clubMember.isOwnedBy(memberId),
@@ -209,6 +212,24 @@ public class ClubService {
         }
         int sequence = clubMember.getLastReadPassage().getSequence().value();
         return new MyProgressResponse(sequence, clubMember.progressRate(), clubMember.getLastReadAt());
+    }
+
+    private MyDetailedProgressResponse toMyDetailedProgress(ClubMember clubMember) {
+        ReadingPosition position = clubMember.getLastReadPosition();
+        if (position == null || position.getPassage() == null) {
+            return null;
+        }
+        Long sentenceId;
+        int characterOffset;
+        if (position.getSentence() == null || position.getCharacterOffset() == null) {
+            sentenceId = position.getPassage().getSentences().getFirst().getId();
+            characterOffset = SENTENCE_START_CHARACTER_OFFSET;
+        } else {
+            sentenceId = position.getSentence().getId();
+            characterOffset = position.getCharacterOffset().value();
+        }
+        return new MyDetailedProgressResponse(position.passageSequence().value(), sentenceId, characterOffset,
+                clubMember.progressRate(), clubMember.getLastReadAt());
     }
 
     private JoinCode generateUniqueJoinCode() {

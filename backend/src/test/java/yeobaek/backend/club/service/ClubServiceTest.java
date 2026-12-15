@@ -241,8 +241,64 @@ class ClubServiceTest {
 
         assertThat(response.members()).extracting(member -> tuple(member.memberId(), member.mine(), member.blocked()))
                 .containsExactly(tuple(READER_ID, true, false), tuple(2L, false, true));
-        assertThat(response.myProgress()).isNull();
         assertThat(response.book().status()).isEqualTo(BookStatus.DELETED);
+    }
+
+    @Test
+    @DisplayName("모임 상세는 저장한 문장과 글자 위치를 진도에 포함한다")
+    void detailsIncludeSavedReadingPosition() {
+        ReadingPosition position = ReadingPositionFixture.at(2, 2, 3);
+        Long sentenceId = position.getSentence().getId();
+        LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+        membership.updateProgress(position, readAt);
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findAllJoinedWithMemberByClubId(CLUB_ID)).willReturn(List.of(membership));
+
+        var progress = clubService.findDetail(READER_ID, CLUB_ID).myProgress();
+
+        assertThat(progress)
+                .extracting(value -> value.lastReadPassageSequence(),
+                        value -> value.lastReadSentenceId(),
+                        value -> value.lastReadCharacterOffset(),
+                        value -> value.progressRate(), value -> value.lastReadAt())
+                .containsExactly(2, sentenceId, 3, 50, readAt);
+    }
+
+    @Test
+    @DisplayName("읽기 기록이 없으면 모임 상세의 내 진도는 null이다")
+    void detailsWithoutReadingRecordReturnNullProgress() {
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findAllJoinedWithMemberByClubId(CLUB_ID)).willReturn(List.of(membership));
+
+        var progress = clubService.findDetail(READER_ID, CLUB_ID).myProgress();
+
+        assertThat(progress).isNull();
+    }
+
+    @Test
+    @DisplayName("문장과 글자 위치가 없는 읽기 기록은 상세 응답에서 문단 시작으로 보완하고 저장 시각을 유지한다")
+    void detailsFillMissingReadingPositionWithPassageStart() {
+        ReadingPosition position = ReadingPositionFixture.at(2, 1, 0);
+        Long firstSentenceId = position.getSentence().getId();
+        LocalDateTime readAt = LocalDateTime.of(2026, 1, 1, 12, 0);
+        // 문장·글자 위치 컬럼 추가 후 데이터 보완 전인 읽기 기록의 조회 상태를 준비한다.
+        ReflectionTestUtils.setField(position, "sentence", null);
+        ReflectionTestUtils.setField(position, "characterOffset", null);
+        membership.updateProgress(position, readAt);
+        given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));
+        given(clubMemberRepository.findAllJoinedWithMemberByClubId(CLUB_ID)).willReturn(List.of(membership));
+
+        var progress = clubService.findDetail(READER_ID, CLUB_ID).myProgress();
+
+        assertThat(progress)
+                .extracting(value -> value.lastReadPassageSequence(),
+                        value -> value.lastReadSentenceId(),
+                        value -> value.lastReadCharacterOffset(),
+                        value -> value.progressRate(), value -> value.lastReadAt())
+                .containsExactly(2, firstSentenceId, 0, 50, readAt);
+        assertThat(membership.getLastReadPosition()).isSameAs(position);
+        assertThat(position.getSentence()).isNull();
+        assertThat(position.getCharacterOffset()).isNull();
     }
 
     @Test

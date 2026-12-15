@@ -37,6 +37,7 @@ import yeobaek.backend.club.dto.ClubMemberResponse;
 import yeobaek.backend.club.dto.ClubParticipantResponse;
 import yeobaek.backend.club.dto.MyClubResponse;
 import yeobaek.backend.club.dto.MyClubsResponse;
+import yeobaek.backend.club.dto.MyDetailedProgressResponse;
 import yeobaek.backend.club.dto.MyProgressResponse;
 import yeobaek.backend.club.service.ClubService;
 import yeobaek.backend.support.ControllerTest;
@@ -195,7 +196,7 @@ class ClubControllerTest extends ControllerTest {
     }
 
     @Test
-    @DisplayName("모임 식별자를 서비스에 전달하고 상세 전체 계약을 반환한다")
+    @DisplayName("모임 상세 v1은 정밀 진도와 회원 목록을 반환한다")
     void findClubDetail() throws Exception {
         givenValidMember(4L);
         var lastReadAt = LocalDateTime.of(2026, 8, 6, 9, 15);
@@ -204,7 +205,7 @@ class ClubControllerTest extends ControllerTest {
                 "교환독서 1기",
                 "A3F9KQ",
                 new ClubBookResponse(5L, "운수 좋은 날", List.of("현진건"), null, 312, BookStatus.ACTIVE, List.of(), List.of()),
-                new MyProgressResponse(42, 13, lastReadAt),
+                new MyDetailedProgressResponse(42, 5012L, 7, 13, lastReadAt),
                 List.of(
                         new ClubMemberResponse(4L, "민서", true, false),
                         new ClubMemberResponse(8L, "지수", false, true)));
@@ -228,6 +229,8 @@ class ClubControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.book.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.myProgress").isMap())
                 .andExpect(jsonPath("$.myProgress.lastReadPassageSequence").value(42))
+                .andExpect(jsonPath("$.myProgress.lastReadSentenceId").value(5012))
+                .andExpect(jsonPath("$.myProgress.lastReadCharacterOffset").value(7))
                 .andExpect(jsonPath("$.myProgress.progressRate").value(13))
                 .andExpect(jsonPath("$.myProgress.lastReadAt").value("2026-08-06T09:15:00"))
                 .andExpect(jsonPath("$.members").isArray())
@@ -250,19 +253,20 @@ class ClubControllerTest extends ControllerTest {
     }
 
     @Test
-    @DisplayName("모임 상세 v2는 AI 참여자를 포함하는 응답 계약을 반환한다")
+    @DisplayName("모임 상세 v2는 정밀 진도와 회원·AI 참여자 목록을 반환한다")
     void findClubDetailV2() throws Exception {
         long memberId = 4L;
         long clubId = 10L;
         long bookId = 5L;
         long aiParticipantId = 12L;
         int passageCount = 312;
+        var lastReadAt = LocalDateTime.of(2026, 8, 6, 9, 15);
 
         givenValidMember(memberId);
         var response = new ClubDetailV2Response(clubId, "독서 모임", "A3F9KQ",
                 new ClubBookResponse(bookId, "운수 좋은 날", List.of("현진건"), null, passageCount,
                         BookStatus.ACTIVE, List.of(), List.of()),
-                null,
+                new MyDetailedProgressResponse(42, 5012L, 7, 13, lastReadAt),
                 List.of(new ClubParticipantResponse(memberId, "민서", true, false, "MEMBER", null, null),
                         new ClubParticipantResponse(null, "독서 친구", false, false, "AI", aiParticipantId,
                                 "https://images.test/ai-profile")));
@@ -282,7 +286,12 @@ class ClubControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.book.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.book.genres").isEmpty())
                 .andExpect(jsonPath("$.book.hashtags").isEmpty())
-                .andExpect(jsonPath("$.myProgress").value((Object) null))
+                .andExpect(jsonPath("$.myProgress").isMap())
+                .andExpect(jsonPath("$.myProgress.lastReadPassageSequence").value(42))
+                .andExpect(jsonPath("$.myProgress.lastReadSentenceId").value(5012))
+                .andExpect(jsonPath("$.myProgress.lastReadCharacterOffset").value(7))
+                .andExpect(jsonPath("$.myProgress.progressRate").value(13))
+                .andExpect(jsonPath("$.myProgress.lastReadAt").value("2026-08-06T09:15:00"))
                 .andExpect(jsonPath("$.members.length()").value(2))
                 .andExpect(jsonPath("$.members[0].memberId").value(memberId))
                 .andExpect(jsonPath("$.members[0].nickname").value("민서"))
@@ -299,8 +308,27 @@ class ClubControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.members[1].aiParticipantId").value(aiParticipantId))
                 .andExpect(jsonPath("$.members[1].profileImageUrl").value("https://images.test/ai-profile"));
 
-        verify(clubService).findDetailV2(memberId, clubId);
-        verify(analyticsTracker).track(memberId, AnalyticsEvent.clubView(clubId, bookId, 2, null, "ACTIVE"));
+        verify(clubService, times(1)).findDetailV2(memberId, clubId);
+        verify(analyticsTracker).track(memberId, AnalyticsEvent.clubView(clubId, bookId, 2, 13, "ACTIVE"));
+    }
+
+    @Test
+    @DisplayName("모임 상세 v2의 진도가 없으면 JSON null을 반환하고 진도율 없이 조회 이벤트를 기록한다")
+    void findClubDetailV2WithoutProgress() throws Exception {
+        givenValidMember(4L);
+        var response = new ClubDetailV2Response(10L, "독서 모임", "A3F9KQ",
+                new ClubBookResponse(5L, "운수 좋은 날", List.of("현진건"), null, 312,
+                        BookStatus.ACTIVE, List.of(), List.of()),
+                null,
+                List.of(new ClubParticipantResponse(4L, "민서", true, false, "MEMBER", null, null)));
+        given(clubService.findDetailV2(4L, 10L)).willReturn(response);
+
+        mockMvc.perform(get("/api/v2/clubs/{clubId}", 10L).header("X-Member-Id", "4"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.myProgress").value((Object) null));
+
+        verify(clubService, times(1)).findDetailV2(4L, 10L);
+        verify(analyticsTracker).track(4L, AnalyticsEvent.clubView(10L, 5L, 1, null, "ACTIVE"));
     }
 
     @Test
