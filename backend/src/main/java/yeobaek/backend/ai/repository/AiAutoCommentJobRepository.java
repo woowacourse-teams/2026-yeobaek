@@ -20,8 +20,9 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Query(value = "SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
     Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
 
-    // 추방으로 취소됐거나 댓글을 지운 범위는 재초대 후 다시 작업을 만들 수 있도록 비워 둔다.
-    // 실패한 범위는 재시도하지 않도록 계속 차지한다.
+    // 같은 AI가 같은 구간에 자동 댓글을 다시 달지 않도록, 새 작업과 겹치면 안 되는 기존 작업의 범위를 조회한다.
+    // 추방으로 취소된 범위와 추방 시 댓글을 지워 comment_id가 비워진 완료 범위는 재초대 후 다시 댓글을 달 수 있게 뺀다.
+    // 실패한 범위는 재시도하지 않도록 포함한다.
     @Query("""
             select new yeobaek.backend.book.domain.vo.PassageRange(job.fromPassageSequence, job.toPassageSequence)
             from AiAutoCommentJob job
