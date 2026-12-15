@@ -195,6 +195,21 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("동시 재초대로 같은 AI의 초대가 두 번 쌓여도 같은 구간에는 작업을 한 번만 만든다")
+    void createsJobsOnceForDuplicatedInvitations() {
+        join("독자");
+        entityManager.persist(new AiParticipantInvitation(participant, LocalDateTime.now()));
+        entityManager.persist(new AiParticipantInvitation(participant, LocalDateTime.now()));
+        entityManager.flush();
+
+        jobCreator.createJobsForPendingInvitation();
+        jobCreator.createJobsForPendingInvitation();
+
+        assertThat(rangesOf(participant)).containsExactly(new PassageRange(1, 1), new PassageRange(2, 2));
+        assertThat(remainingInvitations()).isZero();
+    }
+
+    @Test
     @DisplayName("추방된 AI의 초대는 작업을 만들지 않고 소비한다")
     void discardsInvitationOfExpelledAi() {
         join("독자");

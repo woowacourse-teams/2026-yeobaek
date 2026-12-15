@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -32,7 +33,7 @@ import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
 import yeobaek.backend.support.ErrorCode;
 
-// 두 초대 요청의 실제 트랜잭션과 잠금을 검증하므로 테스트 트랜잭션을 사용하지 않는다.
+// 두 초대 요청의 실제 트랜잭션이 겹친 결과를 검증하므로 테스트 트랜잭션을 사용하지 않는다.
 class AiParticipantInvitationConcurrencyTest extends DatabaseCleaningIntegrationTest {
 
     @Autowired
@@ -45,14 +46,14 @@ class AiParticipantInvitationConcurrencyTest extends DatabaseCleaningIntegration
     private JdbcTemplate jdbcTemplate;
 
     /**
-     * 목적: 두 회원이 같은 페르소나를 동시에 초대해도 참여자는 하나만 생기고, 늦은 요청은 중복 초대로 응답한다.
-     * 방법: 첫 초대 트랜잭션을 커밋하기 전에 두 번째 초대를 보내, 첫 초대를 기다린 뒤 거절되는지 확인한다.
-     *      추방했던 참여자를 복원하는 경우와 처음 초대하는 경우를 모두 확인한다.
+     * 목적: 두 회원이 같은 페르소나를 동시에 초대해도 모임에는 그 페르소나의 참여자 행이 하나만 참여 중으로 남는다.
+     *      추방했던 참여자가 있으면 그 행을 복원한다. 늦은 요청의 응답은 성공과 중복 초대 거절 모두 허용한다.
+     * 방법: 첫 초대 트랜잭션을 커밋하기 전에 두 번째 초대를 보내, 두 번째가 커밋 전 상태를 읽고 저장에서 기다리게 한다.
      */
     @ParameterizedTest(name = "추방했던 참여자가 있음 = {0}")
     @ValueSource(booleans = {true, false})
-    @DisplayName("같은 페르소나를 동시에 초대하면 한 요청만 성공하고 나머지는 중복 초대로 거절한다")
-    void acceptsOnlyOneOfConcurrentInvitations(boolean expelledBefore) throws Exception {
+    @DisplayName("같은 페르소나를 동시에 초대해도 참여자 행은 하나만 남는다")
+    void keepsOneParticipantOnConcurrentInvitations(boolean expelledBefore) throws Exception {
         var transaction = new TransactionTemplate(transactionManager);
         Fixture fixture = transaction.execute(status -> prepare(expelledBefore));
 
@@ -74,18 +75,24 @@ class AiParticipantInvitationConcurrencyTest extends DatabaseCleaningIntegration
                 releaseFirst.countDown();
             }
 
-            AiParticipantResponse accepted = first.get(5, TimeUnit.SECONDS);
-            assertThatThrownBy(() -> second.get(5, TimeUnit.SECONDS))
-                    .isInstanceOf(ExecutionException.class)
-                    .cause()
-                    .isInstanceOfSatisfying(BadRequestException.class,
-                            exception -> assertThat(exception.getCode())
-                                    .isEqualTo(ErrorCode.AI_ALREADY_PARTICIPATING));
-            if (expelledBefore) {
-                assertThat(accepted.aiParticipantId()).isEqualTo(fixture.expelledParticipantId());
-            }
+            first.get(5, TimeUnit.SECONDS);
+            assertAcceptedOrRejectedAsDuplicate(second);
         }
-        assertThat(participatingCount(fixture.clubId())).isOne();
+        assertThat(participantIdsOf(fixture)).singleElement().satisfies(participantId -> {
+            assertThat(isParticipating(participantId)).isTrue();
+            if (expelledBefore) {
+                assertThat(participantId).isEqualTo(fixture.expelledParticipantId());
+            }
+        });
+    }
+
+    private void assertAcceptedOrRejectedAsDuplicate(Future<AiParticipantResponse> invitation) throws Exception {
+        try {
+            invitation.get(5, TimeUnit.SECONDS);
+        } catch (ExecutionException exception) {
+            assertThat(exception.getCause()).isInstanceOfSatisfying(BadRequestException.class,
+                    rejected -> assertThat(rejected.getCode()).isEqualTo(ErrorCode.AI_ALREADY_PARTICIPATING));
+        }
     }
 
     private Fixture prepare(boolean expelledBefore) {
@@ -109,9 +116,14 @@ class AiParticipantInvitationConcurrencyTest extends DatabaseCleaningIntegration
         return new Fixture(member.getId(), club.getId(), persona.getId(), expelledParticipantId);
     }
 
-    private Long participatingCount(Long clubId) {
-        return jdbcTemplate.queryForObject(
-                "select count(*) from ai_participants where club_id = ? and active = true", Long.class, clubId);
+    private List<Long> participantIdsOf(Fixture fixture) {
+        return jdbcTemplate.queryForList("select id from ai_participants where club_id = ? and persona_id = ?",
+                Long.class, fixture.clubId(), fixture.personaId());
+    }
+
+    private boolean isParticipating(Long participantId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "select active from ai_participants where id = ?", Boolean.class, participantId));
     }
 
     private void awaitRelease(CountDownLatch releaseFirst) {

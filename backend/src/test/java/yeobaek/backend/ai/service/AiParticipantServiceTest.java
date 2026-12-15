@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -104,7 +105,7 @@ class AiParticipantServiceTest {
     void inviteUsesSelectedPersona() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.findByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
         given(participantRepository.saveAndFlush(any(AiParticipant.class))).willAnswer(invocation -> {
             AiParticipant invited = invocation.getArgument(0);
             ReflectionTestUtils.setField(invited, "id", AI_PARTICIPANT_ID);
@@ -128,9 +129,7 @@ class AiParticipantServiceTest {
         given(club.getId()).willReturn(CLUB_ID);
         participant.expel();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
-                .willReturn(Optional.of(AI_PARTICIPANT_ID));
-        given(participantRepository.findByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+        given(participantRepository.findByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.of(participant));
 
         AiParticipantResponse response = service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID);
 
@@ -141,13 +140,26 @@ class AiParticipantServiceTest {
     }
 
     @Test
+    @DisplayName("복원한 참여 상태는 초대 기록을 저장하기 전에 DB에 반영한다")
+    void flushesRestoredParticipantBeforeRecordingInvitation() {
+        allowMember();
+        participant.expel();
+        given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
+        given(participantRepository.findByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.of(participant));
+
+        service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID);
+
+        var order = inOrder(participantRepository, invitationRepository);
+        order.verify(participantRepository).flush();
+        order.verify(invitationRepository).save(any(AiParticipantInvitation.class));
+    }
+
+    @Test
     @DisplayName("이미 모임에 참여 중인 페르소나는 중복 초대할 수 없다")
     void rejectDuplicateActivePersona() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID))
-                .willReturn(Optional.of(AI_PARTICIPANT_ID));
-        given(participantRepository.findByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+        given(participantRepository.findByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.of(participant));
 
         assertThatThrownBy(() -> service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID))
                 .isInstanceOfSatisfying(BadRequestException.class,
@@ -161,7 +173,7 @@ class AiParticipantServiceTest {
     void rejectsConcurrentFirstInvitation() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.findByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
         given(participantRepository.saveAndFlush(any(AiParticipant.class)))
                 .willThrow(constraintViolation("ai_participants.uk_ai_participants_persona"));
 
@@ -176,7 +188,7 @@ class AiParticipantServiceTest {
     void keepsOtherIntegrityViolation() {
         allowMember();
         given(personaRepository.findById(PERSONA_ID)).willReturn(Optional.of(participant.getPersona()));
-        given(participantRepository.findIdByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
+        given(participantRepository.findByClubIdAndPersonaId(CLUB_ID, PERSONA_ID)).willReturn(Optional.empty());
         DataIntegrityViolationException failure = constraintViolation("fk_ai_participants_persona");
         given(participantRepository.saveAndFlush(any(AiParticipant.class))).willThrow(failure);
 

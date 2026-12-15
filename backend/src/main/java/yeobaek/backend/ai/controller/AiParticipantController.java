@@ -74,7 +74,7 @@ public class AiParticipantController {
 
     @Operation(summary = "AI 페르소나 초대",
             description = "모임 구성원이 페르소나를 초대한다. 추방했던 페르소나를 다시 초대하면 이전 aiParticipantId로 복원한다. "
-                    + "이미 참여 중이거나 동시 초대에서 먼저 초대된 경우 400 AI_ALREADY_PARTICIPATING을 반환한다.")
+                    + "이미 참여 중이면 400 AI_ALREADY_PARTICIPATING을 반환한다.")
     @PostMapping("/api/clubs/{clubId}/ai-participants")
     @ResponseStatus(HttpStatus.CREATED)
     public AiParticipantResponse invite(@AuthMember Long memberId, @PathVariable Long clubId,
