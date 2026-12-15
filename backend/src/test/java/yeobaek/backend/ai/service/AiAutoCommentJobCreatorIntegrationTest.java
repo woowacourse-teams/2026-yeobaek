@@ -27,6 +27,9 @@ import yeobaek.backend.club.domain.ClubMember;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
 import yeobaek.backend.club.repository.ClubProgressChangeRepository;
+import yeobaek.backend.comment.domain.Comment;
+import yeobaek.backend.comment.domain.vo.CommentContent;
+import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.support.IntegrationTest;
@@ -45,6 +48,8 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     private ClubProgressChangeRepository progressChanges;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private CommentRepository comments;
 
     private Club club;
     private List<Passage> passages;
@@ -153,6 +158,22 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("추방하며 지운 자동 댓글의 범위에는 다시 작업을 만든다")
+    void recreatesJobForRangeWhoseCommentWasDeleted() {
+        Comment comment = Comment.aiAutoComment(passages.get(1).getSentences().getFirst(), participant,
+                new CommentContent("함께 생각해 봐요."));
+        entityManager.persist(comment);
+        persistSucceededJob(new PassageRange(2, 2), comment.getId());
+        comments.deleteAllByAiParticipantId(participant.getId());
+        recordProgress(join("독자"), 1);
+
+        jobCreator.createJobsForPendingProgressChange();
+
+        assertThat(rangesOf(participant)).containsExactly(
+                new PassageRange(2, 2), new PassageRange(2, 2), new PassageRange(3, 3));
+    }
+
+    @Test
     @DisplayName("AI 초대를 소비해 회원마다 현재 진도의 다음 구간에 작업을 만들고, 진도가 없는 회원은 책 처음을 기준으로 한다")
     void createsJobsForEveryMemberProgressOnInvitation() {
         recordProgress(join("앞선 독자"), 3);
@@ -174,6 +195,21 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("동시 재초대로 같은 AI의 초대가 두 번 쌓여도 같은 구간에는 작업을 한 번만 만든다")
+    void createsJobsOnceForDuplicatedInvitations() {
+        join("독자");
+        entityManager.persist(new AiParticipantInvitation(participant, LocalDateTime.now()));
+        entityManager.persist(new AiParticipantInvitation(participant, LocalDateTime.now()));
+        entityManager.flush();
+
+        jobCreator.createJobsForPendingInvitation();
+        jobCreator.createJobsForPendingInvitation();
+
+        assertThat(rangesOf(participant)).containsExactly(new PassageRange(1, 1), new PassageRange(2, 2));
+        assertThat(remainingInvitations()).isZero();
+    }
+
+    @Test
     @DisplayName("추방된 AI의 초대는 작업을 만들지 않고 소비한다")
     void discardsInvitationOfExpelledAi() {
         join("독자");
@@ -185,6 +221,15 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
 
         assertThat(rangesOf(participant)).isEmpty();
         assertThat(remainingInvitations()).isZero();
+    }
+
+    private void persistSucceededJob(PassageRange range, Long commentId) {
+        AiAutoCommentJob job = new AiAutoCommentJob(participant.getId(), range);
+        entityManager.persist(job);
+        entityManager.flush();
+        jdbcTemplate.update("update ai_auto_comment_jobs set status = 'SUCCEEDED', comment_id = ? where id = ?",
+                commentId, job.getId());
+        entityManager.detach(job);
     }
 
     private void createJobsForProgressChanges(int count) {

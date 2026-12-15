@@ -79,8 +79,9 @@ class AiParticipantPersistenceTest extends IntegrationTest {
     class Participation {
 
         @Test
-        @DisplayName("같은 모임과 페르소나의 활성 참여는 한 건만 저장할 수 있다")
-        void rejectsDuplicateActiveParticipation() {
+        @DisplayName("같은 모임과 페르소나의 참여자는 추방 여부와 관계없이 한 건만 저장할 수 있다")
+        void rejectsSecondParticipantOfSamePersona() {
+            expel(false);
             var duplicate = new AiParticipant(club, participant.getPersona());
 
             assertThatThrownBy(() -> participantRepository.saveAndFlush(duplicate))
@@ -97,19 +98,26 @@ class AiParticipantPersistenceTest extends IntegrationTest {
         }
 
         @Test
-        @DisplayName("추방된 페르소나를 다시 초대하면 새로운 참여자로 조회된다")
-        void reinvitesExpelledPersona() {
+        @DisplayName("추방된 페르소나를 다시 초대하면 이전 참여자로 복원되어 남긴 댓글도 이어진다")
+        void restoresExpelledParticipantOnReinvitation() {
             Long expelledParticipantId = participant.getId();
             Long personaId = participant.getPersona().getId();
+            Comment reply = saveReply(saveQuestion(sentence(), participant), participant);
             expel(false);
 
             AiParticipantResponse invitation = participantService.invite(member.getId(), club.getId(), personaId);
             flushAndClear();
 
-            assertThat(invitation.aiParticipantId()).isNotEqualTo(expelledParticipantId);
+            assertThat(invitation.aiParticipantId()).isEqualTo(expelledParticipantId);
             assertThat(participantService.findParticipants(member.getId(), club.getId()))
                     .extracting(AiParticipantResponse::aiParticipantId)
-                    .containsExactly(invitation.aiParticipantId());
+                    .containsExactly(expelledParticipantId);
+            assertThat(comments.findById(reply.getId())).get()
+                    .extracting(comment -> comment.getAiParticipant().getId())
+                    .isEqualTo(expelledParticipantId);
+            assertThat(entityManager.createQuery(
+                            "select count(a) from AiParticipant a where a.club.id = :clubId", Long.class)
+                    .setParameter("clubId", club.getId()).getSingleResult()).isOne();
         }
     }
 

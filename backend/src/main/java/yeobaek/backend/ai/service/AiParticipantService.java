@@ -2,13 +2,17 @@ package yeobaek.backend.ai.service;
 
 import static yeobaek.backend.support.LogField.CLUB_ID;
 import static yeobaek.backend.support.LogField.OPERATION;
+import static yeobaek.backend.support.LogField.REASON;
 import static yeobaek.backend.support.LogField.RESULT;
 import static yeobaek.backend.support.LogField.SUCCESS;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,14 +71,47 @@ public class AiParticipantService {
     @Transactional
     public AiParticipantResponse invite(Long memberId, Long clubId, Long personaId) {
         Club club = requireClubForAiParticipation(memberId, clubId);
-        var participants = new ClubAiParticipants(
-                club, participantRepository.findParticipantsByClubId(clubId));
         AiPersona persona = personaRepository.findById(personaId)
                 .orElseThrow(() -> new NotFoundException(ErrorCode.AI_PERSONA_NOT_FOUND, "페르소나가 존재하지 않습니다."));
 
-        AiParticipant participant = participantRepository.save(participants.invite(persona));
+        AiParticipant participant = participantRepository.findByClubIdAndPersonaId(clubId, personaId)
+                .map(this::rejoin)
+                .orElseGet(() -> join(club, persona));
         invitationRepository.save(new AiParticipantInvitation(participant, LocalDateTime.now()));
         return toResponse(participant);
+    }
+
+    private AiParticipant rejoin(AiParticipant participant) {
+        participant.rejoin();
+        // 초대 기록의 FK 검사가 참여자 행에 공유 잠금을 걸기 전에 UPDATE로 배타 잠금을 잡아, 동시 재초대끼리 교착되지 않게 한다.
+        participantRepository.flush();
+        return participant;
+    }
+
+    private AiParticipant join(Club club, AiPersona persona) {
+        try {
+            return participantRepository.saveAndFlush(new AiParticipant(club, persona));
+        } catch (DataIntegrityViolationException exception) {
+            throw translateParticipationConflict(exception);
+        }
+    }
+
+    private RuntimeException translateParticipationConflict(DataIntegrityViolationException exception) {
+        Throwable cause = exception.getCause();
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation
+                    && isOneParticipantPerPersonaConstraint(violation.getConstraintName())) {
+                return new BadRequestException(ErrorCode.AI_ALREADY_PARTICIPATING, "이미 모임에 참여 중인 AI입니다.",
+                        exception, Map.of(REASON, "concurrent_invitation"));
+            }
+            cause = cause.getCause();
+        }
+        return exception;
+    }
+
+    private boolean isOneParticipantPerPersonaConstraint(String constraintName) {
+        return "uk_ai_participants_persona".equals(constraintName)
+                || "ai_participants.uk_ai_participants_persona".equals(constraintName);
     }
 
     @Transactional

@@ -63,6 +63,16 @@ public class AiAutoCommentJob {
         return new PassageRange(fromPassageSequence, toPassageSequence);
     }
 
+    public boolean isRangeCovered() {
+        return switch (status) {
+            // 실패한 범위에 다시 작업을 만들면 재시도가 되므로 FAILED도 다룬 것으로 본다.
+            case PENDING, PROCESSING, FAILED -> true;
+            // 추방하며 댓글을 지우면 FK가 comment_id를 비운다. 그 범위에는 재초대 후 다시 댓글을 달 수 있어야 한다.
+            case SUCCEEDED -> commentId != null;
+            case CANCELLED -> false;
+        };
+    }
+
     public enum Status {
         PENDING,
         PROCESSING,

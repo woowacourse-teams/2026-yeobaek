@@ -1,7 +1,6 @@
 package yeobaek.backend.ai.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
@@ -11,8 +10,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import yeobaek.backend.club.domain.Club;
-import yeobaek.backend.support.BadRequestException;
-import yeobaek.backend.support.ErrorCode;
 
 class ClubAiParticipantsTest {
 
@@ -36,13 +33,4 @@ class ClubAiParticipantsTest {
     void marksParticipatingPersonaAsNotInvitable() {
         assertThat(participants.canInvite(persona.getId())).isFalse();
     }
-
-    @Test
-    @DisplayName("이미 참여 중인 페르소나를 다시 초대하면 거절한다")
-    void rejectsDuplicateParticipation() {
-        assertThatThrownBy(() -> participants.invite(persona))
-                .isInstanceOfSatisfying(BadRequestException.class,
-                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_ALREADY_PARTICIPATING));
-    }
-
 }

@@ -13,6 +13,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import yeobaek.backend.club.domain.Club;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 
 @Entity
 @Table(name = "ai_participants")
@@ -52,5 +54,12 @@ public class AiParticipant {
 
     public void expel() {
         participating = false;
+    }
+
+    public void rejoin() {
+        if (participating) {
+            throw new BadRequestException(ErrorCode.AI_ALREADY_PARTICIPATING, "이미 모임에 참여 중인 AI입니다.");
+        }
+        participating = true;
     }
 }

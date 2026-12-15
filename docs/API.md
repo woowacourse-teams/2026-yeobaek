@@ -925,8 +925,10 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
 ```
 
 `POST /api/clubs/{clubId}/ai-participants`에 초대할 공통 페르소나 ID를 보낸다. 예를 들어 `{"personaId":3}`을 보낸다.
-이미 참여 중이면 `400 AI_ALREADY_PARTICIPATING`을 반환한다.
-동시 초대가 충돌하면 DB의 유일 제약이 중복 저장을 막는다. 실패한 요청은 공통 오류인 `500 INTERNAL_ERROR`로 처리한다.
+추방했던 페르소나를 다시 초대하면 이전과 같은 `aiParticipantId`로 복원되며, 그 AI가 남긴 댓글과 받은 질문도 이어진다.
+자동 댓글은 추방 전에 단 구간에 다시 달리지 않는다. 추방 때문에 달리지 못했거나 추방하며 지운 자동 댓글의 구간에는 다시 달릴 수 있다.
+이미 참여 중이면 `400 AI_ALREADY_PARTICIPATING`을 반환한다. 여러 회원이 같은 페르소나를 동시에 초대하면
+늦은 요청은 성공하거나 같은 오류를 받으며, 어느 경우에도 그 페르소나의 참여자는 하나다.
 
 응답 `201` 예시
 

@@ -296,6 +296,47 @@ class FlywayMigrationTest {
                 .hasMessageContaining("ck_comments_single_writer");
     }
 
+    @Test
+    @DisplayName("V12는 기존 AI 참여자를 보존하고, 같은 모임·페르소나의 참여자를 추방 여부와 관계없이 한 건만 허용한다")
+    void upgradeV11WithOneAiParticipantPerPersona() {
+        migrateToVersion("11");
+        JdbcTemplate jdbc = insertAiParticipants(List.<Object[]>of(new Object[] {1L, 30L, false}));
+
+        migrateToVersion("12");
+
+        assertThat(jdbc.queryForObject("SELECT active FROM ai_participants WHERE id = 1", Boolean.class)).isFalse();
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO ai_participants (club_id, persona_id, active) VALUES (20, 30, true)"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("같은 모임·페르소나의 참여자 행이 여러 개면 V12 적용을 거절하고 기존 행과 제약을 보존한다")
+    void rejectV12WithDuplicateAiParticipants() {
+        migrateToVersion("11");
+        JdbcTemplate jdbc = insertAiParticipants(List.of(new Object[] {1L, 30L, false}, new Object[] {2L, 30L, true}));
+        Flyway flyway = Flyway.configure()
+                .dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword()).load();
+
+        assertThatThrownBy(flyway::migrate).isInstanceOf(FlywayException.class);
+        assertThat(jdbc.queryForList("SELECT id FROM ai_participants ORDER BY id", Long.class)).containsExactly(1L, 2L);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'ai_participants'"
+                        + " AND column_name = 'active_guard'", Long.class)).isOne();
+    }
+
+    private JdbcTemplate insertAiParticipants(List<Object[]> participants) {
+        JdbcTemplate jdbc = jdbcTemplate();
+        jdbc.update("INSERT INTO clubs (id, name, join_code) VALUES (20, '기존모임', 'CLUB01')");
+        jdbc.update("""
+                INSERT INTO ai_personas (id, name, profile_image_key, instructions)
+                VALUES (30, '독서 친구', 'ai-personas/image', '함께 생각한다')
+                """);
+        jdbc.batchUpdate("INSERT INTO ai_participants (id, club_id, persona_id, active) VALUES (?, 20, ?, ?)",
+                participants);
+        return jdbc;
+    }
+
     private void migrateToVersion(String version) {
         Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
                 .target(version).load().migrate();

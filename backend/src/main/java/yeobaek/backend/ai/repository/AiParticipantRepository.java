@@ -26,4 +26,6 @@ public interface AiParticipantRepository extends JpaRepository<AiParticipant, Lo
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from AiParticipant a where a.id = :id and a.participating = true")
     Optional<AiParticipant> findParticipantByIdForUpdate(@Param("id") Long id);
+
+    Optional<AiParticipant> findByClubIdAndPersonaId(Long clubId, Long personaId);
 }

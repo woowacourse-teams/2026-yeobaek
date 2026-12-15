@@ -7,7 +7,6 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
-import yeobaek.backend.book.domain.vo.PassageRange;
 
 public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJob, Long> {
 
@@ -20,12 +19,7 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Query(value = "SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
     Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
 
-    @Query("""
-            select new yeobaek.backend.book.domain.vo.PassageRange(job.fromPassageSequence, job.toPassageSequence)
-            from AiAutoCommentJob job
-            where job.aiParticipantId = :participantId
-            """)
-    List<PassageRange> findRangesInAnyStatusByParticipantId(@Param("participantId") Long participantId);
+    List<AiAutoCommentJob> findAllByAiParticipantId(Long aiParticipantId);
 
     @Modifying(flushAutomatically = true)
     @Query("""

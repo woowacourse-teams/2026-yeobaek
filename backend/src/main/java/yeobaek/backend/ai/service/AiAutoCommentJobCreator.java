@@ -18,7 +18,7 @@ import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiParticipantInvitation;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AutoCommentSegments;
-import yeobaek.backend.ai.domain.ExistingJobRanges;
+import yeobaek.backend.ai.domain.CoveredRanges;
 import yeobaek.backend.ai.repository.AiAutoCommentJobRepository;
 import yeobaek.backend.ai.repository.AiParticipantInvitationRepository;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
@@ -129,8 +129,8 @@ public class AiAutoCommentJobCreator {
     }
 
     private int createJobsForNewRanges(Long participantId, List<PassageRange> candidates) {
-        ExistingJobRanges existing = new ExistingJobRanges(jobs.findRangesInAnyStatusByParticipantId(participantId));
-        List<PassageRange> newRanges = existing.newRangesAmong(candidates);
+        CoveredRanges covered = new CoveredRanges(jobs.findAllByAiParticipantId(participantId));
+        List<PassageRange> newRanges = covered.uncoveredAmong(candidates);
         newRanges.forEach(range -> jobs.save(new AiAutoCommentJob(participantId, range)));
         return newRanges.size();
     }
