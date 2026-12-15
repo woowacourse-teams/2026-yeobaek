@@ -6,7 +6,6 @@ import lombok.Getter;
 class AiGenerationException extends RuntimeException {
 
     private final AiGenerationFailure failure;
-    // 외부 AI가 오류 상태 코드로 응답했을 때만 있다.
     private final Integer providerStatus;
 
     AiGenerationException(AiGenerationFailure failure, String message) {

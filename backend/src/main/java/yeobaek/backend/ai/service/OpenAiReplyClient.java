@@ -48,8 +48,6 @@ class OpenAiReplyClient {
                     "required", List.of("sentenceNumber", "content"),
                     "additionalProperties", false));
 
-    // 빈과 수명을 같이하며, 연결 풀을 요청마다 만들지 않도록 한 번만 만든다.
-    private final HttpClient httpClient;
     private final RestClient client;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final String apiKey;
@@ -66,13 +64,11 @@ class OpenAiReplyClient {
         this.apiKey = apiKey;
         this.model = model;
 
-        // 연결 타임아웃과 응답 대기 타임아웃을 예외 타입으로 구분하기 위해 JDK 클라이언트를 쓴다.
-        // HttpURLConnection과 달리 실패한 POST를 재전송하지 않아, 재전송으로 생기는 중복 과금도 없다.
-        this.httpClient = HttpClient.newBuilder()
+        // 두 타임아웃을 예외 타입으로 구분하고 실패한 POST를 몰래 재전송하지 않도록 JDK 클라이언트를 쓴다.
+        var requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(CONNECT_TIMEOUT)
-                .build();
-        var requestFactory = new JdkClientHttpRequestFactory(httpClient);
+                .build());
         requestFactory.setReadTimeout(readTimeout);
         this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
     }
@@ -154,7 +150,6 @@ class OpenAiReplyClient {
             JsonNode body = jsonMapper.readTree(exception.getResponseBodyAsString());
             return body == null ? jsonMapper.missingNode() : body.path("error");
         } catch (JacksonException ignored) {
-            // 본문이 JSON이 아니면 상태 코드만으로 분류한다.
             return jsonMapper.missingNode();
         }
     }

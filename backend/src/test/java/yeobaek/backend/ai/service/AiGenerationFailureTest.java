@@ -16,6 +16,28 @@ import org.springframework.web.client.RestClientException;
 class AiGenerationFailureTest {
 
     @Nested
+    @DisplayName("재시도 성격")
+    class RetryKind {
+
+        @ParameterizedTest(name = "{0} → {1}")
+        @CsvSource({
+                "NOT_SENT, SAFE",
+                "RATE_LIMITED, SAFE",
+                "NO_RESPONSE, BILLING_RISK",
+                "PROVIDER_ERROR, BILLING_RISK",
+                "INVALID_RESPONSE, BILLED_AGAIN",
+                "QUOTA_EXCEEDED, NONE",
+                "UNAUTHORIZED, NONE",
+                "INVALID_REQUEST, NONE",
+                "REFUSED, NONE"
+        })
+        @DisplayName("요청이 처리됐을 가능성과 재시도로 해결될 가능성에 따라 재시도 성격을 정한다")
+        void belongsToRetryKind(AiGenerationFailure failure, AiGenerationFailure.Retry expected) {
+            assertThat(failure.getRetry()).isEqualTo(expected);
+        }
+    }
+
+    @Nested
     @DisplayName("오류 상태 코드 응답")
     class StatusResponse {
 
