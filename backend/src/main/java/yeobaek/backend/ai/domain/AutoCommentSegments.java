@@ -8,7 +8,7 @@ import yeobaek.backend.book.domain.vo.PassageRange;
 
 public class AutoCommentSegments {
 
-    private static final int TARGET_CHARACTER_COUNT = 1000;
+    private static final int TARGET_CHARACTER_COUNT = 1500;
     private static final int UPCOMING_SEGMENT_COUNT = 2;
     private static final int FIRST_SEQUENCE = 1;
 
