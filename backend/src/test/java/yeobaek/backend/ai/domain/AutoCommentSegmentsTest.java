@@ -21,18 +21,18 @@ class AutoCommentSegmentsTest {
     private static final Passage NOT_READ = null;
 
     @Test
-    @DisplayName("누적 글자 수가 1000자에 이른 문단에서 구간을 끊는다")
+    @DisplayName("누적 글자 수가 1500자에 이른 문단에서 구간을 끊는다")
     void splitsAtPassageReachingTargetLength() {
-        AutoCommentSegments segments = new AutoCommentSegments(List.of(400, 600, 300, 700, 500));
+        AutoCommentSegments segments = new AutoCommentSegments(List.of(600, 900, 700, 800, 500));
 
         assertThat(segments.upcomingAfter(NOT_READ))
                 .containsExactly(new PassageRange(1, 2), new PassageRange(3, 4));
     }
 
     @Test
-    @DisplayName("1000자를 넘는 문단은 혼자 한 구간이 되고, 마지막 짧은 문단들도 한 구간이 된다")
+    @DisplayName("1500자를 넘는 문단은 혼자 한 구간이 되고, 마지막 짧은 문단들도 한 구간이 된다")
     void keepsLongPassageAndShortTailAsSegments() {
-        AutoCommentSegments segments = new AutoCommentSegments(List.of(1500, 200, 100));
+        AutoCommentSegments segments = new AutoCommentSegments(List.of(2000, 200, 100));
 
         assertThat(segments.upcomingAfter(NOT_READ))
                 .containsExactly(new PassageRange(1, 1), new PassageRange(2, 3));
@@ -41,7 +41,7 @@ class AutoCommentSegmentsTest {
     @Test
     @DisplayName("읽은 문단이 속한 구간 다음의 두 구간을 고른다")
     void selectsTwoSegmentsAfterReadPassage() {
-        AutoCommentSegments segments = new AutoCommentSegments(List.of(1000, 500, 500, 1000, 1000, 1000));
+        AutoCommentSegments segments = new AutoCommentSegments(List.of(1500, 750, 750, 1500, 1500, 1500));
 
         assertThat(segments.upcomingAfter(new ContentSequence(2)))
                 .containsExactly(new PassageRange(4, 4), new PassageRange(5, 5));
@@ -50,7 +50,7 @@ class AutoCommentSegmentsTest {
     @Test
     @DisplayName("아직 읽은 문단이 없는 독자는 책 처음 두 구간을, 읽은 독자는 읽은 문단 다음 두 구간을 고른다")
     void selectsUpcomingSegmentsForReader() {
-        AutoCommentSegments segments = new AutoCommentSegments(List.of(1000, 1000, 1000, 1000));
+        AutoCommentSegments segments = new AutoCommentSegments(List.of(1500, 1500, 1500, 1500));
         Chapter chapter = new Chapter(new Book(new BookTitle("책"), null, null, 4, null, null, null, null, null),
                 new ChapterTitle("1장"), 1);
         Passage secondPassage = new Passage(chapter, 2, List.of(new SentenceContent("본문")));
@@ -63,7 +63,7 @@ class AutoCommentSegmentsTest {
     @Test
     @DisplayName("책의 끝에 가까우면 남은 구간만 고른다")
     void selectsOnlyRemainingSegmentsNearEnd() {
-        AutoCommentSegments segments = new AutoCommentSegments(List.of(1000, 1000, 1000));
+        AutoCommentSegments segments = new AutoCommentSegments(List.of(1500, 1500, 1500));
 
         assertThat(segments.upcomingAfter(new ContentSequence(2))).containsExactly(new PassageRange(3, 3));
         assertThat(segments.upcomingAfter(new ContentSequence(3))).isEmpty();
@@ -72,7 +72,7 @@ class AutoCommentSegmentsTest {
     @Test
     @DisplayName("도서에 없는 문단을 기준으로 구간을 고를 수 없다")
     void rejectsPassageOutsideBook() {
-        AutoCommentSegments segments = new AutoCommentSegments(List.of(1000, 1000));
+        AutoCommentSegments segments = new AutoCommentSegments(List.of(1500, 1500));
 
         assertThatThrownBy(() -> segments.upcomingAfter(new ContentSequence(3)))
                 .isInstanceOf(IllegalArgumentException.class);

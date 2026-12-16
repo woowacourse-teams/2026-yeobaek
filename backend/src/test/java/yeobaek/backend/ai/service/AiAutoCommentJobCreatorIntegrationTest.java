@@ -38,7 +38,7 @@ import yeobaek.backend.support.LogCapture;
 class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
 
     private static final int PASSAGE_COUNT = 8;
-    private static final String ONE_SEGMENT_PASSAGE = "가".repeat(1000);
+    private static final String ONE_SEGMENT_PASSAGE = "가".repeat(1500);
 
     @Autowired
     private EntityManager entityManager;

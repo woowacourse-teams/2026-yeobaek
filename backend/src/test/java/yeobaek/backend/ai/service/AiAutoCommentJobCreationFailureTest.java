@@ -42,7 +42,7 @@ import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
 // 작업 생성 트랜잭션의 실제 롤백 뒤 실패 기록이 남는지 확인하므로 테스트 트랜잭션을 사용하지 않는다.
 class AiAutoCommentJobCreationFailureTest extends DatabaseCleaningIntegrationTest {
 
-    private static final String ONE_SEGMENT_PASSAGE = "가".repeat(1000);
+    private static final String ONE_SEGMENT_PASSAGE = "가".repeat(1500);
 
     @Autowired
     private BookManagementRepository bookRepository;

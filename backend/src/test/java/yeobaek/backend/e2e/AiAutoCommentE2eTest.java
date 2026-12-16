@@ -32,7 +32,7 @@ class AiAutoCommentE2eTest extends E2eTest {
               {"type":"output_text","text":"{\\"sentenceNumber\\":{sentenceNumber},\\"content\\":\\"{content}\\"}"}
             ]}]}
             """.replace("{sentenceNumber}", String.valueOf(FIRST_SENTENCE_NUMBER)).replace("{content}", AUTO_COMMENT);
-    private static final int ONE_SEGMENT_CHARACTER_COUNT = 1000;
+    private static final int ONE_SEGMENT_CHARACTER_COUNT = 1500;
     private static final Duration WAIT_LIMIT = Duration.ofSeconds(15);
     private static HttpServer provider;
 
