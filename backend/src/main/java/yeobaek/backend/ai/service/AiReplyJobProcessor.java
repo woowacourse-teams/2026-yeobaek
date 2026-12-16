@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiReplyJob.Status;
 import yeobaek.backend.ai.domain.AiRetryBackoff;
+import yeobaek.backend.ai.domain.AiRetryJitter;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.service.AiReplyJobs.Work;
 import yeobaek.backend.book.domain.Book;
@@ -192,7 +192,7 @@ public class AiReplyJobProcessor {
             return Optional.empty();
         }
         return work.attempts().nextAttemptAfterFailure(
-                AiRetryBackoff.REPLY, failedAt, generation.getRetryAfter(), ThreadLocalRandom.current().nextDouble());
+                AiRetryBackoff.REPLY, failedAt, generation.getRetryAfter(), AiRetryJitter.random());
     }
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
