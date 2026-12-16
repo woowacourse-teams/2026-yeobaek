@@ -3,6 +3,7 @@ package yeobaek.backend.comment.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -88,7 +89,8 @@ class AiQuestionCommentServiceTest extends IntegrationTest {
     @Test
     @DisplayName("답변을 기다리는 질문을 삭제하면 답변 작업을 취소한다")
     void cancelsPendingJobWhenQuestionIsDeleted() {
-        var job = new AiReplyJob(club.getId(), question.getId(), writer.getId(), participant.getId());
+        var job = new AiReplyJob(club.getId(), question.getId(), writer.getId(), participant.getId(),
+                LocalDateTime.now());
         entityManager.persist(job);
         flushAndClear();
 
@@ -105,8 +107,9 @@ class AiQuestionCommentServiceTest extends IntegrationTest {
     void retainsPublishedReplyWhenQuestionIsDeleted() {
         var reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
         entityManager.persist(reply);
-        var job = new AiReplyJob(club.getId(), question.getId(), writer.getId(), participant.getId());
-        job.startProcessing();
+        var job = new AiReplyJob(club.getId(), question.getId(), writer.getId(), participant.getId(),
+                LocalDateTime.now());
+        job.startProcessing(LocalDateTime.now());
         entityManager.persist(job);
         entityManager.flush();
         jobs.succeed(job.getId(), reply.getId());

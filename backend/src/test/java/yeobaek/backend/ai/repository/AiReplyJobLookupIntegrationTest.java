@@ -3,6 +3,7 @@ package yeobaek.backend.ai.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,7 +65,8 @@ class AiReplyJobLookupIntegrationTest extends IntegrationTest {
         question = Comment.question(membership, passage.getSentences().getFirst(), new CommentContent("무슨 뜻인가요?"),
                 participant);
         entityManager.persist(question);
-        entityManager.persist(new AiReplyJob(club.getId(), question.getId(), writer.getId(), participant.getId()));
+        entityManager.persist(new AiReplyJob(club.getId(), question.getId(), writer.getId(), participant.getId(),
+                LocalDateTime.now()));
     }
 
     @Test

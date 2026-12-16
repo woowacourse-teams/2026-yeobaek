@@ -7,11 +7,15 @@ import static yeobaek.backend.ai.service.AiGenerationFailure.UNAUTHORIZED;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -34,6 +38,8 @@ class OpenAiCommentClient {
     private static final String COMPLETED_STATUS = "completed";
     private static final String INCOMPLETE_STATUS = "incomplete";
     private static final String FAILED_STATUS = "failed";
+    private static final String RETRY_AFTER_MS_HEADER = "retry-after-ms";
+    private static final double MILLIS_PER_SECOND = 1_000;
     private static final int REPLY_MAX_OUTPUT_TOKENS = 800;
     private static final int AUTO_COMMENT_MAX_OUTPUT_TOKENS = 500;
     private static final Map<String, Object> AUTO_COMMENT_FORMAT = Map.of(
@@ -138,11 +144,56 @@ class OpenAiCommentClient {
             JsonNode error = errorOf(exception);
             AiGenerationFailure failure = AiGenerationFailure.fromStatus(
                     status, error.path("code").asString(""), error.path("type").asString(""));
-            throw new AiGenerationException(failure, "AI 서비스가 오류로 응답했습니다: " + status, status, exception);
+            throw new AiGenerationException(failure, "AI 서비스가 오류로 응답했습니다: " + status, status,
+                    retryAfter(exception.getResponseHeaders()), exception);
         } catch (RestClientException exception) {
             throw new AiGenerationException(AiGenerationFailure.fromTransport(exception),
                     "AI 서비스의 응답을 받지 못했습니다.", null, exception);
         }
+    }
+
+    // OpenAI SDK처럼 retry-after-ms를 먼저 보고, Retry-After는 초 또는 HTTP 날짜로 읽는다.
+    private Duration retryAfter(HttpHeaders headers) {
+        if (headers == null) {
+            return null;
+        }
+        String millis = headers.getFirst(RETRY_AFTER_MS_HEADER);
+        if (millis != null) {
+            Duration parsed = positive(parseSeconds(millis.strip(), MILLIS_PER_SECOND));
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        String value = headers.getFirst(HttpHeaders.RETRY_AFTER);
+        if (value == null) {
+            return null;
+        }
+        Duration seconds = parseSeconds(value.strip(), 1);
+        if (seconds != null) {
+            return positive(seconds);
+        }
+        try {
+            ZonedDateTime retryAt = ZonedDateTime.parse(value.strip(), DateTimeFormatter.RFC_1123_DATE_TIME);
+            return positive(Duration.between(ZonedDateTime.now(retryAt.getZone()), retryAt));
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    private Duration parseSeconds(String value, double unitsPerSecond) {
+        try {
+            double amount = Double.parseDouble(value);
+            if (!Double.isFinite(amount)) {
+                return null;
+            }
+            return Duration.ofMillis(Math.round(amount / unitsPerSecond * MILLIS_PER_SECOND));
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private Duration positive(Duration duration) {
+        return duration == null || duration.isNegative() || duration.isZero() ? null : duration;
     }
 
     private JsonNode errorOf(RestClientResponseException exception) {

@@ -2,6 +2,7 @@ package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.CANCELLED;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.FAILED;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.PENDING;
@@ -9,6 +10,8 @@ import static yeobaek.backend.ai.domain.AiReplyJob.Status.PROCESSING;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.SUCCEEDED;
 
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -115,7 +118,10 @@ class AiReplyJobsTest extends IntegrationTest {
 
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
 
-            assertThat(work).isEqualTo(new AiReplyJobs.Work(jobId, question.getId(), participant.getId()));
+            assertThat(work)
+                    .extracting(AiReplyJobs.Work::id, AiReplyJobs.Work::questionCommentId,
+                            AiReplyJobs.Work::aiParticipantId, w -> w.attempts().consecutiveFailures())
+                    .containsExactly(jobId, question.getId(), participant.getId(), 0);
             assertThat(storedJob(jobId).getStatus()).isEqualTo(PROCESSING);
         }
 
@@ -234,6 +240,67 @@ class AiReplyJobsTest extends IntegrationTest {
 
             jobs.fail(jobId);
 
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
+        }
+    }
+
+    @Nested
+    @DisplayName("생성 실패 재시도")
+    class RetryScheduling {
+
+        @Test
+        @DisplayName("재시도를 예약하면 대기로 되돌리고 연속 실패 수를 늘린다")
+        void returnsWorkToPending() {
+            Long jobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+            LocalDateTime nextAttemptAt = LocalDateTime.now().plusMinutes(1);
+
+            assertThat(jobs.scheduleRetry(jobId, nextAttemptAt)).isTrue();
+
+            assertThat(storedJob(jobId))
+                    .extracting(AiReplyJob::getStatus, AiReplyJob::getConsecutiveFailures)
+                    .containsExactly(PENDING, 1);
+        }
+
+        /**
+         * 목적: 재시도를 기다리는 동안 생성 스레드를 붙잡지 않고 다른 질문의 답변을 먼저 처리한다.
+         * 방법: 다음 시도 시각이 오지 않은 작업은 선점하지 않는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 댓글 답변 생성 재시도.
+         */
+        @Test
+        @DisplayName("다음 시도 시각이 오지 않은 작업은 선점하지 않는다")
+        void skipsWorkBeforeNextAttemptTime() {
+            Long jobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+            jobs.scheduleRetry(jobId, LocalDateTime.now().plusMinutes(1));
+            entityManager.clear();
+
+            assertThat(jobs.claimPendingJob()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("다음 시도 시각이 지난 작업은 첫 시도 시각을 유지하고 연속 실패 수를 이어 받아 다시 선점한다")
+        void keepsAttemptHistory() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work first = jobs.claimPendingJob().orElseThrow();
+            jobs.scheduleRetry(jobId, LocalDateTime.now().minusSeconds(1));
+            entityManager.clear();
+
+            AiReplyJobs.Work retried = jobs.claimPendingJob().orElseThrow();
+
+            assertThat(retried.attempts().consecutiveFailures()).isEqualTo(1);
+            assertThat(retried.attempts().firstAttemptedAt())
+                    .isCloseTo(first.attempts().firstAttemptedAt(), within(1, ChronoUnit.MILLIS));
+        }
+
+        @Test
+        @DisplayName("취소된 작업은 재시도를 예약하지 않는다")
+        void keepsCancellation() {
+            Long jobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+            jobs.cancel(jobId);
+
+            assertThat(jobs.scheduleRetry(jobId, LocalDateTime.now())).isFalse();
             assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
         }
     }

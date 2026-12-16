@@ -56,7 +56,7 @@ class AiReplyE2eTest extends E2eTest {
             try (exchange) {
                 var prompt = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 if (prompt.contains(FAILURE_QUESTION)) {
-                    exchange.sendResponseHeaders(429, -1);
+                    exchange.sendResponseHeaders(401, -1);
                     return;
                 }
                 if (prompt.contains(WAITING_QUESTION)) {
@@ -175,7 +175,7 @@ class AiReplyE2eTest extends E2eTest {
      * 근거: backend/docs/비기능_요구사항.md, docs/API.md의 질문하고 답변 받기 계약
      */
     @Test
-    @DisplayName("외부 AI 호출이 실패하면 질문을 보존하고 실패 결과를 조회할 수 있다")
+    @DisplayName("재시도하지 않는 외부 AI 실패면 질문을 보존하고 실패 결과를 조회할 수 있다")
     void reportsProviderFailureAndKeepsTheQuestion() {
         long memberId = createMember(port, "질문한 독자");
         long bookId = createBook(port, "실패 검증 도서");

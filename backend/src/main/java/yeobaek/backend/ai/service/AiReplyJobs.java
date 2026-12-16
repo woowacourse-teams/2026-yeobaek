@@ -1,9 +1,11 @@
 package yeobaek.backend.ai.service;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.repository.AiReplyJobRepository;
 
@@ -15,7 +17,7 @@ public class AiReplyJobs {
 
     @Transactional
     public void enqueue(Long clubId, Long questionCommentId, Long questionWriterId, Long participantId) {
-        jobs.save(new AiReplyJob(clubId, questionCommentId, questionWriterId, participantId));
+        jobs.save(new AiReplyJob(clubId, questionCommentId, questionWriterId, participantId, LocalDateTime.now()));
     }
 
     @Transactional
@@ -30,9 +32,10 @@ public class AiReplyJobs {
 
     @Transactional
     public Optional<Work> claimPendingJob() {
-        return jobs.findNextPendingForUpdate().map(job -> {
-            job.startProcessing();
-            return new Work(job.getId(), job.getQuestionCommentId(), job.getAiParticipantId());
+        LocalDateTime now = LocalDateTime.now();
+        return jobs.findNextPendingForUpdate(now).map(job -> {
+            AiGenerationAttempts attempts = job.startProcessing(now);
+            return new Work(job.getId(), job.getQuestionCommentId(), job.getAiParticipantId(), attempts);
         });
     }
 
@@ -53,10 +56,15 @@ public class AiReplyJobs {
     }
 
     @Transactional
+    boolean scheduleRetry(Long jobId, LocalDateTime nextAttemptAt) {
+        return jobs.scheduleRetry(jobId, nextAttemptAt) > 0;
+    }
+
+    @Transactional
     void cancel(Long jobId) {
         jobs.finishProcessing(jobId, AiReplyJob.Status.CANCELLED);
     }
 
-    public record Work(Long id, Long questionCommentId, Long aiParticipantId) {
+    public record Work(Long id, Long questionCommentId, Long aiParticipantId, AiGenerationAttempts attempts) {
     }
 }
