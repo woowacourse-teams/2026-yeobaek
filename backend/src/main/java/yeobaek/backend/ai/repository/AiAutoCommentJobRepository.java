@@ -1,5 +1,6 @@
 package yeobaek.backend.ai.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -11,10 +12,10 @@ import yeobaek.backend.ai.domain.AiAutoCommentJob;
 public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJob, Long> {
 
     @Query(value = """
-            SELECT * FROM ai_auto_comment_jobs WHERE status = 'PENDING'
-            ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+            SELECT * FROM ai_auto_comment_jobs WHERE status = 'PENDING' AND next_attempt_at <= :now
+            ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    Optional<AiAutoCommentJob> findNextPendingForUpdate();
+    Optional<AiAutoCommentJob> findNextPendingForUpdate(@Param("now") LocalDateTime now);
 
     @Query(value = "SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
     Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
@@ -45,4 +46,13 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
             """)
     int finishProcessing(@Param("jobId") Long jobId, @Param("status") AiAutoCommentJob.Status status);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update AiAutoCommentJob job
+            set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
+                job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1
+            where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
+            """)
+    int scheduleRetry(@Param("jobId") Long jobId, @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
 }

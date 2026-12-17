@@ -2,6 +2,7 @@ package yeobaek.backend.ai.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -25,7 +26,7 @@ class AiAutoCommentJobTest {
     @DisplayName("대기·처리 중, 실패, 댓글이 남은 완료 작업만 그 범위를 다룬 것으로 본다")
     void judgesRangeCoveredByStatusAndRemainingComment(AiAutoCommentJob.Status status, boolean hasComment,
                                                          boolean expected) {
-        AiAutoCommentJob job = new AiAutoCommentJob(PARTICIPANT_ID, new PassageRange(1, 1));
+        AiAutoCommentJob job = new AiAutoCommentJob(PARTICIPANT_ID, new PassageRange(1, 1), LocalDateTime.now());
         ReflectionTestUtils.setField(job, "status", status);
         ReflectionTestUtils.setField(job, "commentId", hasComment ? COMMENT_ID : null);
 
