@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,12 +77,19 @@ class AiAutoCommentJobCreationFailureTest extends DatabaseCleaningIntegrationTes
     private JdbcTemplate jdbcTemplate;
 
     private TransactionTemplate transaction;
+    private AiGenerationDispatcher dispatcher;
     private AiAutoCommentWorker worker;
 
     @BeforeEach
     void setUp() {
         transaction = new TransactionTemplate(transactionManager);
-        worker = new AiAutoCommentWorker(jobCreator, jobs, processor);
+        dispatcher = AiGenerationDispatcher.create("test-auto-comment-", 1);
+        worker = new AiAutoCommentWorker(jobCreator, jobs, processor, dispatcher);
+    }
+
+    @AfterEach
+    void tearDown() {
+        dispatcher.close();
     }
 
     /**
