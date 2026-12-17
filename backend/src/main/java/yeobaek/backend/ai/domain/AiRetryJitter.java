@@ -3,7 +3,6 @@ package yeobaek.backend.ai.domain;
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
 
-// 같은 장애로 함께 실패한 작업들이 같은 시각에 다시 몰리지 않도록 재시도 대기 시간을 무작위로 줄인다.
 public record AiRetryJitter(double sample) {
 
     public static final AiRetryJitter NONE = new AiRetryJitter(0);
