@@ -152,7 +152,7 @@ class OpenAiCommentClient {
         }
     }
 
-    // OpenAI SDK처럼 더 정밀한 retry-after-ms를 먼저 본다.
+    // retry-after-ms는 OpenAI 문서에는 없지만 공식 SDK가 Retry-After보다 먼저 읽는 헤더다.
     private Duration retryAfter(HttpHeaders headers) {
         if (headers == null) {
             return null;

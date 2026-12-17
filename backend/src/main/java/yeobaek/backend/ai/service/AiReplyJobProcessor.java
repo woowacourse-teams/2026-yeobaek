@@ -45,8 +45,6 @@ public class AiReplyJobProcessor {
     private static final String AI_EXPELLED = "ai_expelled";
     private static final String ALREADY_CANCELLED = "already_cancelled";
     private static final String RETRY_RESULT = "retry";
-    // 질문 등록 후 이 시간 안에 시작한 재시도만 답변 목표 시간 안에 끝날 수 있다. 넘기면 제공자 전환을 검토할 지점이다.
-    private static final Duration RETRY_TARGET = Duration.ofMillis(4_500);
 
     private final AiReplyJobs jobs;
     private final AiParticipantRepository participants;
@@ -201,15 +199,10 @@ public class AiReplyJobProcessor {
             logFailureOfCancelledJob(work, progress, exception);
             return;
         }
-        LoggingEventBuilder event = failureDetails(
-                completionLog(log.atWarn(), work, progress, RETRY_RESULT, Status.PENDING), exception)
+        failureDetails(completionLog(log.atWarn(), work, progress, RETRY_RESULT, Status.PENDING), exception)
                 .addKeyValue("consecutiveFailures", work.attempts().consecutiveFailures() + 1)
-                .addKeyValue("retryDelayMs", Duration.between(failedAt, nextAttemptAt).toMillis());
-        if (progress.questionCreatedAt != null) {
-            event = event.addKeyValue("retryWithinTarget",
-                    !nextAttemptAt.isAfter(progress.questionCreatedAt.plus(RETRY_TARGET)));
-        }
-        event.log("AI 답변 생성에 실패해 다시 시도합니다.");
+                .addKeyValue("retryDelayMs", Duration.between(failedAt, nextAttemptAt).toMillis())
+                .log("AI 답변 생성에 실패해 다시 시도합니다.");
     }
 
     private void logFailureOfCancelledJob(Work work, Progress progress, RuntimeException exception) {

@@ -249,9 +249,8 @@ class AiReplyJobProcessorTest {
             }
 
             @Test
-            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간, 목표 안 재시도 여부를 남긴다")
+            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남긴다")
             void logsScheduledRetry() {
-                given(question.getCreatedAt()).willReturn(LocalDateTime.now());
                 given(client.generateReply(any())).willThrow(new AiGenerationException(
                         AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
                 given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
@@ -262,9 +261,8 @@ class AiReplyJobProcessorTest {
                     var event = logs.event("aiReply.process", "retry");
                     assertThat(event.getLevel()).isEqualTo(Level.WARN);
                     assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "failureType"),
-                            logs.field(event, "consecutiveFailures"), logs.field(event, "retryDelayMs"),
-                            logs.field(event, "retryWithinTarget")))
-                            .containsExactly("PENDING", "RATE_LIMITED", 2, 2_000L, true);
+                            logs.field(event, "consecutiveFailures"), logs.field(event, "retryDelayMs")))
+                            .containsExactly("PENDING", "RATE_LIMITED", 2, 2_000L);
                 }
             }
 
