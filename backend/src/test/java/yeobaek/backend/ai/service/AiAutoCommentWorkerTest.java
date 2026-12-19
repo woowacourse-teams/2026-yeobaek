@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -12,10 +13,11 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
@@ -31,8 +33,19 @@ class AiAutoCommentWorkerTest {
     private AiAutoCommentJobs jobs;
     @Mock
     private AiAutoCommentJobProcessor processor;
-    @InjectMocks
+    private AiGenerationDispatcher dispatcher;
     private AiAutoCommentWorker worker;
+
+    @BeforeEach
+    void setUp() {
+        dispatcher = AiGenerationDispatcher.create("test-auto-comment-", 1);
+        worker = new AiAutoCommentWorker(jobCreator, jobs, processor, dispatcher);
+    }
+
+    @AfterEach
+    void tearDown() {
+        dispatcher.close();
+    }
 
     @Test
     @DisplayName("AI 초대와 진도 변경은 각자의 스케줄에서 작업을 생성한다")
@@ -94,15 +107,15 @@ class AiAutoCommentWorkerTest {
     }
 
     @Test
-    @DisplayName("선점한 자동 댓글 작업 한 건을 처리기에 넘긴다")
+    @DisplayName("선점한 자동 댓글 작업을 처리기에 넘긴다")
     void delegatesClaimedJob() {
         var work = new AiAutoCommentJobs.Work(1L, 2L, new PassageRange(3, 4),
                 new AiGenerationAttempts(LocalDateTime.now(), 0));
-        given(jobs.claimPendingJob()).willReturn(Optional.of(work));
+        given(jobs.claimPendingJob()).willReturn(Optional.of(work), Optional.empty());
 
         worker.generateAutoComment();
 
-        verify(processor).process(work);
+        verify(processor, timeout(5000)).process(work);
     }
 
     @Test

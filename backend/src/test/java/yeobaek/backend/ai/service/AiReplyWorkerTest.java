@@ -1,15 +1,17 @@
 package yeobaek.backend.ai.service;
 
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
@@ -25,20 +27,30 @@ class AiReplyWorkerTest {
     private AiReplyJobs jobs;
     @Mock
     private AiReplyJobProcessor processor;
-    @InjectMocks
+    private AiGenerationDispatcher dispatcher;
     private AiReplyWorker worker;
 
+    @BeforeEach
+    void setUp() {
+        dispatcher = AiGenerationDispatcher.create("test-reply-", 1);
+        worker = new AiReplyWorker(jobs, processor, dispatcher);
+    }
+
+    @AfterEach
+    void tearDown() {
+        dispatcher.close();
+    }
+
     @Test
-    @DisplayName("선점한 대기 작업 한 건을 처리기에 넘긴다")
+    @DisplayName("선점한 대기 작업을 처리기에 넘긴다")
     void delegatesClaimedJob() {
         var work = new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
                 new AiGenerationAttempts(LocalDateTime.now(), 0));
-        given(jobs.claimPendingJob()).willReturn(Optional.of(work));
+        given(jobs.claimPendingJob()).willReturn(Optional.of(work), Optional.empty());
 
         worker.processNext();
 
-        verify(jobs).claimPendingJob();
-        verify(processor).process(work);
+        verify(processor, timeout(5000)).process(work);
     }
 
     @Test
