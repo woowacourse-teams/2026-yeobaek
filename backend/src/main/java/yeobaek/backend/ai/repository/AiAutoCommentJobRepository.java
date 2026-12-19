@@ -23,10 +23,11 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
             """, nativeQuery = true)
     Optional<AiAutoCommentJob> findNextExpiredForUpdate(@Param("now") LocalDateTime now);
 
-    @Query(value = """
-            SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId AND claim_count = :claimCount FOR UPDATE
-            """, nativeQuery = true)
-    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
+    @Query(value = "SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
+    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
+
+    @Query("select job.status from AiAutoCommentJob job where job.id = :jobId")
+    Optional<AiAutoCommentJob.Status> findStatusById(@Param("jobId") Long jobId);
 
     List<AiAutoCommentJob> findAllByAiParticipantId(Long aiParticipantId);
 
@@ -44,20 +45,31 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Query("""
             update AiAutoCommentJob job
             set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.SUCCEEDED, job.commentId = :commentId
-            where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
-                and job.claim.count = :claimCount
+            where job.id = :jobId
+                and job.status in (yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING,
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED)
             """)
-    int succeed(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
-                @Param("commentId") Long commentId);
+    int succeed(@Param("jobId") Long jobId, @Param("commentId") Long commentId);
 
     @Modifying(flushAutomatically = true)
     @Query("""
-            update AiAutoCommentJob job set job.status = :status
+            update AiAutoCommentJob job
+            set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.CANCELLED
+            where job.id = :jobId
+                and job.status in (yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING,
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED)
+            """)
+    int cancelUnpublished(@Param("jobId") Long jobId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update AiAutoCommentJob job set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
                 and job.claim.count = :claimCount
             """)
-    int finishProcessing(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
-                         @Param("status") AiAutoCommentJob.Status status);
+    int fail(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
 
     @Modifying(flushAutomatically = true)
     @Query("""

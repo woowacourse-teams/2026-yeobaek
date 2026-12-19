@@ -72,20 +72,28 @@ public class AiAutoCommentJobs {
         return new Work(job.getId(), job.getClaim().getCount(), job.getAiParticipantId(), job.range(), attempts);
     }
 
-    boolean lockProcessing(Work work) {
-        return jobs.findStatusForUpdate(work.id(), work.claimCount())
-                .filter(AiAutoCommentJob.Status.PROCESSING.name()::equals)
-                .isPresent();
+    // 두 처리가 같은 요청을 독립적으로 생성했으므로, 성공한 결과는 지금 작업을 맡은 처리가 아니어도 게시한다.
+    // 다른 처리가 먼저 게시했거나 취소된 작업이 아니면, 실패나 재시도 대기로 바뀐 작업에도 게시할 수 있다.
+    AiAutoCommentJob.Status lockForPublication(Work work) {
+        return jobs.findStatusForUpdate(work.id())
+                .map(AiAutoCommentJob.Status::valueOf)
+                .orElse(AiAutoCommentJob.Status.CANCELLED);
     }
 
     @Transactional
     void succeed(Work work, Long commentId) {
-        jobs.succeed(work.id(), work.claimCount(), commentId);
+        jobs.succeed(work.id(), commentId);
     }
 
+    // 실패와 재시도 예약은 지금 작업을 맡은 처리만 기록한다. 늦은 실패가 이어받은 처리의 진행을 뒤집지 않게 한다.
     @Transactional
     boolean fail(Work work) {
-        return jobs.finishProcessing(work.id(), work.claimCount(), AiAutoCommentJob.Status.FAILED) > 0;
+        return jobs.fail(work.id(), work.claimCount()) > 0;
+    }
+
+    @Transactional(readOnly = true)
+    AiAutoCommentJob.Status statusOf(Work work) {
+        return jobs.findStatusById(work.id()).orElse(AiAutoCommentJob.Status.CANCELLED);
     }
 
     @Transactional
@@ -95,10 +103,10 @@ public class AiAutoCommentJobs {
 
     @Transactional
     void cancel(Work work) {
-        jobs.finishProcessing(work.id(), work.claimCount(), AiAutoCommentJob.Status.CANCELLED);
+        jobs.cancelUnpublished(work.id());
     }
 
-    // claimCount는 이 처리가 작업을 가져간 차례다. 처리 기한이 지나 다른 처리가 가져간 뒤에는 이 처리의 결과를 반영하지 않는다.
+    // claimCount는 이 처리가 작업을 가져간 차례다. 처리 기한이 지나 다른 처리가 가져간 뒤에는 이 처리의 실패를 반영하지 않는다.
     public record Work(Long id, int claimCount, Long aiParticipantId, PassageRange range,
                        AiGenerationAttempts attempts) {
     }

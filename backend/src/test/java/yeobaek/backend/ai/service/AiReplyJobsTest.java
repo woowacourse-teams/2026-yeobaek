@@ -161,7 +161,7 @@ class AiReplyJobsTest extends IntegrationTest {
             enqueueQuestion();
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
 
-            assertThat(jobs.lockProcessing(work)).isTrue();
+            assertThat(jobs.lockForPublication(work)).isEqualTo(PROCESSING);
         }
 
         @Test
@@ -171,7 +171,7 @@ class AiReplyJobsTest extends IntegrationTest {
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
             jobs.cancel(work);
 
-            assertThat(jobs.lockProcessing(work)).isFalse();
+            assertThat(jobs.lockForPublication(work)).isEqualTo(CANCELLED);
         }
     }
 
@@ -351,21 +351,42 @@ class AiReplyJobsTest extends IntegrationTest {
         }
 
         /**
-         * 목적: 멈춘 줄 알았던 처리가 뒤늦게 끝나도, 작업을 이어받은 처리의 상태를 덮어쓰지 않게 한다.
-         * 방법: 처리 기한이 지나 다른 처리가 선점한 뒤, 먼저 선점한 처리로 실패·재시도·게시 확인을 시도한다.
+         * 목적: 멈춘 줄 알았던 처리가 뒤늦게 실패해도, 작업을 이어받은 처리의 진행을 뒤집지 않게 한다.
+         * 방법: 처리 기한이 지나 다른 처리가 선점한 뒤, 먼저 선점한 처리로 실패와 재시도 예약을 기록해 본다.
          * 근거: backend/docs/비기능_요구사항.md의 AI 생성 중단 복구.
          */
         @Test
-        @DisplayName("작업을 이어받은 뒤에는 먼저 선점한 처리의 결과를 반영하지 않는다")
-        void ignoresStaleWork() {
+        @DisplayName("작업을 이어받은 뒤에는 먼저 선점한 처리의 실패를 반영하지 않는다")
+        void ignoresFailureOfStaleWork() {
             Long jobId = enqueueQuestion();
             AiReplyJobs.Work stale = jobs.claimPendingJob().orElseThrow();
             expireLease(jobId);
             jobs.claimPendingJob().orElseThrow();
 
-            assertThat(List.of(jobs.lockProcessing(stale), jobs.fail(stale),
-                    jobs.scheduleRetry(stale, LocalDateTime.now()))).containsOnly(false);
+            assertThat(List.of(jobs.fail(stale), jobs.scheduleRetry(stale, LocalDateTime.now()))).containsOnly(false);
             assertThat(storedJob(jobId).getStatus()).isEqualTo(PROCESSING);
+        }
+
+        /**
+         * 목적: 두 처리가 같은 작업을 생성했을 때, 이어받은 처리가 실패해도 먼저 선점한 처리가 만든 답변을 버리지 않는다.
+         * 방법: 이어받은 처리가 실패를 기록한 뒤, 먼저 선점한 처리가 답변을 게시할 수 있는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 중단 복구.
+         */
+        @Test
+        @DisplayName("이어받은 처리가 실패해도 먼저 선점한 처리가 성공한 답변은 게시한다")
+        void publishesStaleSuccessAfterCurrentFailure() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work stale = jobs.claimPendingJob().orElseThrow();
+            expireLease(jobId);
+            AiReplyJobs.Work current = jobs.claimPendingJob().orElseThrow();
+            jobs.fail(current);
+
+            assertThat(jobs.lockForPublication(stale)).isEqualTo(FAILED);
+            Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
+            entityManager.persist(reply);
+            jobs.succeed(stale, reply.getId());
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(SUCCEEDED);
         }
 
         @Test

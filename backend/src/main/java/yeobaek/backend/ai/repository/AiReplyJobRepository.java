@@ -23,10 +23,11 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             """, nativeQuery = true)
     Optional<AiReplyJob> findNextExpiredForUpdate(@Param("now") LocalDateTime now);
 
-    @Query(value = """
-            SELECT status FROM ai_reply_jobs WHERE id = :jobId AND claim_count = :claimCount FOR UPDATE
-            """, nativeQuery = true)
-    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
+    @Query(value = "SELECT status FROM ai_reply_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
+    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
+
+    @Query("select job.status from AiReplyJob job where job.id = :jobId")
+    Optional<AiReplyJob.Status> findStatusById(@Param("jobId") Long jobId);
 
     @Modifying(flushAutomatically = true)
     @Query("""
@@ -50,19 +51,30 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
     @Query("""
             update AiReplyJob job
             set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.SUCCEEDED, job.replyCommentId = :replyId
-            where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
-                and job.claim.count = :claimCount
+            where job.id = :jobId
+                and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED)
             """)
-    int succeed(@Param("jobId") Long jobId, @Param("claimCount") int claimCount, @Param("replyId") Long replyId);
+    int succeed(@Param("jobId") Long jobId, @Param("replyId") Long replyId);
 
     @Modifying(flushAutomatically = true)
     @Query("""
-            update AiReplyJob job set job.status = :status
+            update AiReplyJob job set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.CANCELLED
+            where job.id = :jobId
+                and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED)
+            """)
+    int cancelUnpublished(@Param("jobId") Long jobId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update AiReplyJob job set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
                 and job.claim.count = :claimCount
             """)
-    int finishProcessing(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
-                         @Param("status") AiReplyJob.Status status);
+    int fail(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
 
     @Modifying(flushAutomatically = true)
     @Query("""

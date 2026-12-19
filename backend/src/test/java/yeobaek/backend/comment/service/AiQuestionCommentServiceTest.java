@@ -112,7 +112,7 @@ class AiQuestionCommentServiceTest extends IntegrationTest {
         job.startProcessing(LocalDateTime.now());
         entityManager.persist(job);
         entityManager.flush();
-        jobs.succeed(job.getId(), job.getClaim().getCount(), reply.getId());
+        jobs.succeed(job.getId(), reply.getId());
         flushAndClear();
 
         commentService.delete(writer.getId(), question.getId());

@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
@@ -241,6 +242,7 @@ class AiAutoCommentJobProcessorTest {
             void failsAfterRetryPeriod() {
                 given(client.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류"));
+                given(jobs.fail(sameJob())).willReturn(true);
 
                 processor.process(workAttempted(LocalDateTime.now().minusHours(4), 20));
 
@@ -254,6 +256,7 @@ class AiAutoCommentJobProcessorTest {
                 given(client.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
+                given(jobs.statusOf(sameJob())).willReturn(AiAutoCommentJob.Status.CANCELLED);
 
                 try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
                     processor.process(WORK);
@@ -261,6 +264,29 @@ class AiAutoCommentJobProcessorTest {
                     var event = logs.event("aiAutoComment.process", "success");
                     assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "cancelReason")))
                             .containsExactly("CANCELLED", "already_cancelled");
+                }
+                verify(jobs, never()).fail(any());
+            }
+
+            /**
+             * 목적: 처리 기한이 지나 다른 처리가 이어받은 작업을, 늦게 끝난 처리의 실패가 재시도 대기로 되돌리지 않게 한다.
+             * 방법: 재시도 예약이 거절된 작업이 아직 처리 중이면, 실패를 기록하지 않고 그 이유를 로그에 남기는지 확인한다.
+             * 근거: backend/docs/비기능_요구사항.md의 AI 생성 중단 복구.
+             */
+            @Test
+            @DisplayName("다른 처리가 이어받은 작업이면 늦게 끝난 처리의 실패를 기록하지 않는다")
+            void ignoresFailureOfSupersededWork() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
+                given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
+                given(jobs.statusOf(sameJob())).willReturn(AiAutoCommentJob.Status.PROCESSING);
+
+                try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiAutoComment.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
+                            .containsExactly("PROCESSING", "superseded");
                 }
                 verify(jobs, never()).fail(any());
             }
@@ -276,7 +302,7 @@ class AiAutoCommentJobProcessorTest {
         void skipsPublicationOfCancelledJob() {
             given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
-            given(jobs.lockProcessing(sameJob())).willReturn(false);
+            given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.CANCELLED);
 
             processor.process(WORK);
 
@@ -285,10 +311,28 @@ class AiAutoCommentJobProcessorTest {
             verify(jobs, never()).fail(sameJob());
         }
 
+        @Test
+        @DisplayName("같은 작업을 맡았던 다른 처리가 먼저 게시했으면 생성한 댓글을 게시하지 않는다")
+        void skipsJobPublishedByAnotherClaim() {
+            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.SUCCEEDED);
+
+            try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                processor.process(WORK);
+
+                var event = logs.event("aiAutoComment.process", "success");
+                assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
+                        .containsExactly("SUCCEEDED", "already_published");
+            }
+            verifyNoInteractions(commentService);
+            verify(jobs, never()).succeed(any(), any());
+        }
+
         private void givenPublishable(Comment comment) {
             given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
-            given(jobs.lockProcessing(sameJob())).willReturn(true);
+            given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.PROCESSING);
             given(sentences.findById(THIRD_SENTENCE_ID)).willReturn(Optional.of(thirdSentence));
             given(commentService.publishAiAutoComment(thirdSentence, participant, new CommentContent(CONTENT)))
                     .willReturn(comment);
