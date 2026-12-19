@@ -34,7 +34,8 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             update AiReplyJob job set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.CANCELLED
             where job.questionCommentId = :questionId
                 and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
-                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING)
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED)
             """)
     int cancelForQuestion(@Param("questionId") Long questionId);
 
@@ -43,7 +44,8 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             update AiReplyJob job set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.CANCELLED
             where job.aiParticipantId = :participantId
                 and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
-                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING)
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED)
             """)
     int cancelForParticipant(@Param("participantId") Long participantId);
 
