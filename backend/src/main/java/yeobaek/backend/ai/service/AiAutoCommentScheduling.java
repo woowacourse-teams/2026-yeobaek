@@ -24,8 +24,10 @@ class AiAutoCommentScheduling {
 
     @Bean(defaultCandidate = false)
     @Qualifier("aiAutoCommentDispatcher")
-    AiGenerationDispatcher aiAutoCommentDispatcher(
+    AiGenerationDispatcher<AiAutoCommentJobs.Work> aiAutoCommentDispatcher(
+            AiAutoCommentJobs jobs, AiAutoCommentJobProcessor processor,
             @Value("${yeobaek.ai.auto-comment.concurrency:4}") int concurrency) {
-        return AiGenerationDispatcher.create("ai-auto-comment-generation-", concurrency);
+        return AiGenerationDispatcher.create("ai-auto-comment-generation-", concurrency, jobs::claimPendingJob,
+                processor::process);
     }
 }

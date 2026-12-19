@@ -20,16 +20,11 @@ class AiAutoCommentWorker {
     private static final String FAILURE_MESSAGE = "AI 자동 댓글 작업 생성에 실패했습니다.";
 
     private final AiAutoCommentJobCreator jobCreator;
-    private final AiAutoCommentJobs jobs;
-    private final AiAutoCommentJobProcessor processor;
-    private final AiGenerationDispatcher dispatcher;
+    private final AiGenerationDispatcher<AiAutoCommentJobs.Work> dispatcher;
 
-    AiAutoCommentWorker(AiAutoCommentJobCreator jobCreator, AiAutoCommentJobs jobs,
-                        AiAutoCommentJobProcessor processor,
-                        @Qualifier("aiAutoCommentDispatcher") AiGenerationDispatcher dispatcher) {
+    AiAutoCommentWorker(AiAutoCommentJobCreator jobCreator,
+                        @Qualifier("aiAutoCommentDispatcher") AiGenerationDispatcher<AiAutoCommentJobs.Work> dispatcher) {
         this.jobCreator = jobCreator;
-        this.jobs = jobs;
-        this.processor = processor;
         this.dispatcher = dispatcher;
     }
 
@@ -45,7 +40,7 @@ class AiAutoCommentWorker {
 
     @Scheduled(fixedDelay = 500, scheduler = "aiAutoCommentScheduler")
     public void generateAutoComment() {
-        dispatcher.dispatch(jobs::claimPendingJob, processor::process);
+        dispatcher.dispatch();
     }
 
     private void createJobs(String eventType, Runnable jobCreation, Consumer<Long> markFailed) {

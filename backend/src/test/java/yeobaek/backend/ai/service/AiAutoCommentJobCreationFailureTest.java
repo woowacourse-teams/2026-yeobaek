@@ -77,14 +77,14 @@ class AiAutoCommentJobCreationFailureTest extends DatabaseCleaningIntegrationTes
     private JdbcTemplate jdbcTemplate;
 
     private TransactionTemplate transaction;
-    private AiGenerationDispatcher dispatcher;
+    private AiGenerationDispatcher<AiAutoCommentJobs.Work> dispatcher;
     private AiAutoCommentWorker worker;
 
     @BeforeEach
     void setUp() {
         transaction = new TransactionTemplate(transactionManager);
-        dispatcher = AiGenerationDispatcher.create("test-auto-comment-", 1);
-        worker = new AiAutoCommentWorker(jobCreator, jobs, processor, dispatcher);
+        dispatcher = AiGenerationDispatcher.create("test-auto-comment-", 1, jobs::claimPendingJob, processor::process);
+        worker = new AiAutoCommentWorker(jobCreator, dispatcher);
     }
 
     @AfterEach

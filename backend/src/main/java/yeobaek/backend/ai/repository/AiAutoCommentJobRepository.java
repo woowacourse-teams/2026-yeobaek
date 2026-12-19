@@ -17,8 +17,16 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
             """, nativeQuery = true)
     Optional<AiAutoCommentJob> findNextPendingForUpdate(@Param("now") LocalDateTime now);
 
-    @Query(value = "SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
-    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
+    @Query(value = """
+            SELECT * FROM ai_auto_comment_jobs WHERE status = 'PROCESSING' AND lease_until <= :now
+            ORDER BY lease_until, id LIMIT 1 FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<AiAutoCommentJob> findNextExpiredForUpdate(@Param("now") LocalDateTime now);
+
+    @Query(value = """
+            SELECT status FROM ai_auto_comment_jobs WHERE id = :jobId AND claim_count = :claimCount FOR UPDATE
+            """, nativeQuery = true)
+    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
 
     List<AiAutoCommentJob> findAllByAiParticipantId(Long aiParticipantId);
 
@@ -37,15 +45,19 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
             update AiAutoCommentJob job
             set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.SUCCEEDED, job.commentId = :commentId
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
+                and job.claim.count = :claimCount
             """)
-    int succeed(@Param("jobId") Long jobId, @Param("commentId") Long commentId);
+    int succeed(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
+                @Param("commentId") Long commentId);
 
     @Modifying(flushAutomatically = true)
     @Query("""
             update AiAutoCommentJob job set job.status = :status
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
+                and job.claim.count = :claimCount
             """)
-    int finishProcessing(@Param("jobId") Long jobId, @Param("status") AiAutoCommentJob.Status status);
+    int finishProcessing(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
+                         @Param("status") AiAutoCommentJob.Status status);
 
     @Modifying(flushAutomatically = true)
     @Query("""
@@ -53,6 +65,8 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
             set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
                 job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
+                and job.claim.count = :claimCount
             """)
-    int scheduleRetry(@Param("jobId") Long jobId, @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
+    int scheduleRetry(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
+                      @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
 }

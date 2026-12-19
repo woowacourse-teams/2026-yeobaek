@@ -63,7 +63,7 @@ public class AiAutoCommentJobProcessor {
         try {
             Optional<PreparedComment> prepared = prepare(work);
             if (prepared.isEmpty()) {
-                jobs.cancel(work.id());
+                jobs.cancel(work);
                 logCancelled(work, progress, AI_EXPELLED);
                 return;
             }
@@ -134,19 +134,19 @@ public class AiAutoCommentJobProcessor {
         // 교착 상태를 피하기 위해 참여자 행 → 작업 행 순서로 잠금
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
 
-        if (!jobs.lockProcessing(work.id())) {
+        if (!jobs.lockProcessing(work)) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
 
         if (participant.isEmpty()) {
-            jobs.cancel(work.id());
+            jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);
         }
 
         Sentence sentence = sentences.findById(sentenceId)
                 .orElseThrow(() -> new IllegalStateException("자동 댓글을 달 문장이 존재하지 않습니다."));
         Comment comment = commentService.publishAiAutoComment(sentence, participant.orElseThrow(), content);
-        jobs.succeed(work.id(), comment.getId());
+        jobs.succeed(work, comment.getId());
         return new Publication(comment.getId(), null);
     }
 
@@ -163,7 +163,7 @@ public class AiAutoCommentJobProcessor {
             retry(work, progress, exception, failedAt, nextAttemptAt.orElseThrow());
             return;
         }
-        if (!jobs.fail(work.id())) {
+        if (!jobs.fail(work)) {
             logFailureOfCancelledJob(work, progress, exception);
             return;
         }
@@ -181,7 +181,7 @@ public class AiAutoCommentJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        if (!jobs.scheduleRetry(work.id(), nextAttemptAt)) {
+        if (!jobs.scheduleRetry(work, nextAttemptAt)) {
             logFailureOfCancelledJob(work, progress, exception);
             return;
         }

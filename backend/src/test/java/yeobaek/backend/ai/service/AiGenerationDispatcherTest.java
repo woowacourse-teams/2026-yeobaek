@@ -2,7 +2,11 @@ package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
+import static org.mockito.Mockito.mock;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -13,6 +17,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
+import yeobaek.backend.book.domain.vo.PassageRange;
 
 class AiGenerationDispatcherTest {
 
@@ -28,12 +34,11 @@ class AiGenerationDispatcherTest {
     void claimsOnlyUpToConcurrency() throws InterruptedException {
         var claims = new AtomicInteger();
         var generation = new BlockingGeneration();
-        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 2)) {
-            Supplier<Optional<Integer>> claim = () -> Optional.of(claims.incrementAndGet());
-
-            dispatcher.dispatch(claim, generation::run);
+        Supplier<Optional<Integer>> claim = () -> Optional.of(claims.incrementAndGet());
+        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 2, claim, generation::run)) {
+            dispatcher.dispatch();
             assertThat(generation.awaitStarted(2)).isTrue();
-            dispatcher.dispatch(claim, generation::run);
+            dispatcher.dispatch();
 
             assertThat(List.of(claims.get(), generation.runningCount())).containsExactly(2, 2);
             generation.finishAll();
@@ -45,13 +50,13 @@ class AiGenerationDispatcherTest {
     void claimsAgainWhenGenerationFinishes() throws InterruptedException {
         var claims = new AtomicInteger();
         var generation = new BlockingGeneration();
-        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 2)) {
-            Supplier<Optional<Integer>> claim = () -> Optional.of(claims.incrementAndGet());
-            dispatcher.dispatch(claim, generation::run);
+        Supplier<Optional<Integer>> claim = () -> Optional.of(claims.incrementAndGet());
+        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 2, claim, generation::run)) {
+            dispatcher.dispatch();
             assertThat(generation.awaitStarted(2)).isTrue();
 
             generation.finishOne();
-            dispatchUntil(() -> claims.get() > 2, () -> dispatcher.dispatch(claim, generation::run));
+            dispatchUntil(() -> claims.get() > 2, dispatcher::dispatch);
 
             assertThat(generation.awaitStarted(1)).isTrue();
             assertThat(List.of(claims.get(), generation.runningCount())).containsExactly(3, 2);
@@ -68,13 +73,30 @@ class AiGenerationDispatcherTest {
     @DisplayName("자동 댓글 생성 자리가 모두 차도 답변 생성은 따로 진행된다")
     void replyGenerationDoesNotWaitForAutoCommentSlots() throws InterruptedException {
         var autoComments = new BlockingGeneration();
+        var autoCommentJobs = mock(AiAutoCommentJobs.class);
+        var autoCommentProcessor = mock(AiAutoCommentJobProcessor.class);
+        given(autoCommentJobs.claimPendingJob()).willReturn(Optional.of(autoCommentWork())).willReturn(Optional.empty());
+        willAnswer(invocation -> {
+            autoComments.run(invocation.getArgument(0));
+            return null;
+        }).given(autoCommentProcessor).process(autoCommentWork());
+
         var replyGenerated = new CountDownLatch(1);
-        try (var autoCommentDispatcher = new AiAutoCommentScheduling().aiAutoCommentDispatcher(1);
-             var replyDispatcher = new AiReplyScheduling().aiReplyDispatcher(1)) {
-            autoCommentDispatcher.dispatch(oneJob(), autoComments::run);
+        var replyJobs = mock(AiReplyJobs.class);
+        var replyProcessor = mock(AiReplyJobProcessor.class);
+        given(replyJobs.claimPendingJob()).willReturn(Optional.of(replyWork())).willReturn(Optional.empty());
+        willAnswer(invocation -> {
+            replyGenerated.countDown();
+            return null;
+        }).given(replyProcessor).process(replyWork());
+
+        try (var autoCommentDispatcher = new AiAutoCommentScheduling()
+                .aiAutoCommentDispatcher(autoCommentJobs, autoCommentProcessor, 1);
+             var replyDispatcher = new AiReplyScheduling().aiReplyDispatcher(replyJobs, replyProcessor, 1)) {
+            autoCommentDispatcher.dispatch();
             assertThat(autoComments.awaitStarted(1)).isTrue();
 
-            replyDispatcher.dispatch(oneJob(), reply -> replyGenerated.countDown());
+            replyDispatcher.dispatch();
 
             assertThat(replyGenerated.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
             autoComments.finishAll();
@@ -85,19 +107,17 @@ class AiGenerationDispatcherTest {
     @DisplayName("꺼낼 작업이 없거나 꺼내다 실패해도 생성 자리를 돌려준다")
     void returnsSlotWhenNothingIsClaimed() {
         var claims = new AtomicInteger();
-        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 1)) {
-            dispatcher.dispatch(() -> {
-                claims.incrementAndGet();
-                return Optional.empty();
-            }, work -> { });
-            assertThatThrownBy(() -> dispatcher.dispatch(() -> {
-                claims.incrementAndGet();
+        int failingClaim = 2;
+        Supplier<Optional<Integer>> claim = () -> {
+            if (claims.incrementAndGet() == failingClaim) {
                 throw new IllegalStateException("연결 실패");
-            }, work -> { })).isInstanceOf(IllegalStateException.class);
-            dispatcher.dispatch(() -> {
-                claims.incrementAndGet();
-                return Optional.empty();
-            }, work -> { });
+            }
+            return Optional.empty();
+        };
+        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 1, claim, work -> { })) {
+            dispatcher.dispatch();
+            assertThatThrownBy(dispatcher::dispatch).isInstanceOf(IllegalStateException.class);
+            dispatcher.dispatch();
 
             assertThat(claims).hasValue(3);
         }
@@ -108,15 +128,19 @@ class AiGenerationDispatcherTest {
     void returnsSlotWhenGenerationFails() throws InterruptedException {
         var failed = new CountDownLatch(1);
         var generated = new CountDownLatch(1);
-        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 1)) {
-            dispatcher.dispatch(oneJob(), work -> {
+        var claims = new AtomicInteger();
+        Supplier<Optional<Integer>> claim = () -> Optional.of(claims.incrementAndGet());
+        try (var dispatcher = AiGenerationDispatcher.<Integer>create("test-generation-", 1, claim, work -> {
+            if (failed.getCount() > 0) {
                 failed.countDown();
                 throw new IllegalStateException("생성 실패");
-            });
+            }
+            generated.countDown();
+        })) {
+            dispatcher.dispatch();
             assertThat(failed.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
 
-            dispatchUntil(() -> generated.getCount() == 0,
-                    () -> dispatcher.dispatch(oneJob(), work -> generated.countDown()));
+            dispatchUntil(() -> generated.getCount() == 0, dispatcher::dispatch);
 
             assertThat(generated.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
         }
@@ -127,8 +151,8 @@ class AiGenerationDispatcherTest {
     void closeWaitsForRunningGeneration() throws InterruptedException {
         var generation = new BlockingGeneration();
         var closed = new CountDownLatch(1);
-        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 1)) {
-            dispatcher.dispatch(oneJob(), generation::run);
+        try (var dispatcher = AiGenerationDispatcher.create("test-generation-", 1, oneJob(), generation::run)) {
+            dispatcher.dispatch();
             assertThat(generation.awaitStarted(1)).isTrue();
 
             Thread.ofPlatform().start(() -> {
@@ -146,6 +170,15 @@ class AiGenerationDispatcherTest {
     private Supplier<Optional<Integer>> oneJob() {
         var claimed = new AtomicInteger();
         return () -> claimed.getAndIncrement() == 0 ? Optional.of(1) : Optional.empty();
+    }
+
+    private AiAutoCommentJobs.Work autoCommentWork() {
+        return new AiAutoCommentJobs.Work(1L, 1, 2L, new PassageRange(1, 2),
+                new AiGenerationAttempts(LocalDateTime.of(2026, 12, 19, 0, 0), 0));
+    }
+
+    private AiReplyJobs.Work replyWork() {
+        return new AiReplyJobs.Work(1L, 1, 2L, 3L, new AiGenerationAttempts(LocalDateTime.of(2026, 12, 19, 0, 0), 0));
     }
 
     // 생성 스레드가 자리를 돌려주는 시점은 테스트에서 관찰할 수 없어, 자리가 날 때까지 폴러처럼 반복해 꺼낸다.

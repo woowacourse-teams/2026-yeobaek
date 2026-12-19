@@ -64,7 +64,7 @@ public class AiReplyJobProcessor {
         try {
             Preparation preparation = preparePrompt(work);
             if (preparation.cancelReason() != null) {
-                jobs.cancel(work.id());
+                jobs.cancel(work);
                 logCancelled(work, progress, preparation.cancelReason());
                 return;
             }
@@ -134,23 +134,23 @@ public class AiReplyJobProcessor {
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
 
         // 작업 도중 상태가 바뀌었을 수 있으니 확인 (AI 추방, 질문 삭제 등)
-        if (!jobs.lockProcessing(work.id())) {
+        if (!jobs.lockProcessing(work)) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
 
         if (participant.isEmpty()) {
-            jobs.cancel(work.id());
+            jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);
         }
 
         Optional<Comment> question = comments.findByIdForUpdate(work.questionCommentId());
         if (question.isEmpty()) {
-            jobs.cancel(work.id());
+            jobs.cancel(work);
             return Publication.cancelled(QUESTION_DELETED);
         }
 
         Comment reply = commentService.publishAiReply(question.orElseThrow(), participant.orElseThrow(), content);
-        jobs.succeed(work.id(), reply.getId());
+        jobs.succeed(work, reply.getId());
         return new Publication(reply.getId(), null);
     }
 
@@ -177,7 +177,7 @@ public class AiReplyJobProcessor {
             retry(work, progress, exception, failedAt, nextAttemptAt.orElseThrow());
             return;
         }
-        if (!jobs.fail(work.id())) {
+        if (!jobs.fail(work)) {
             logFailureOfCancelledJob(work, progress, exception);
             return;
         }
@@ -195,7 +195,7 @@ public class AiReplyJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        if (!jobs.scheduleRetry(work.id(), nextAttemptAt)) {
+        if (!jobs.scheduleRetry(work, nextAttemptAt)) {
             logFailureOfCancelledJob(work, progress, exception);
             return;
         }

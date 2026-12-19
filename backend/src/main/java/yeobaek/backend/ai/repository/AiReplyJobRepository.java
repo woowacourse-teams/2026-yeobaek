@@ -17,8 +17,16 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             """, nativeQuery = true)
     Optional<AiReplyJob> findNextPendingForUpdate(@Param("now") LocalDateTime now);
 
-    @Query(value = "SELECT status FROM ai_reply_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
-    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);
+    @Query(value = """
+            SELECT * FROM ai_reply_jobs WHERE status = 'PROCESSING' AND lease_until <= :now
+            ORDER BY lease_until, id LIMIT 1 FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    Optional<AiReplyJob> findNextExpiredForUpdate(@Param("now") LocalDateTime now);
+
+    @Query(value = """
+            SELECT status FROM ai_reply_jobs WHERE id = :jobId AND claim_count = :claimCount FOR UPDATE
+            """, nativeQuery = true)
+    Optional<String> findStatusForUpdate(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
 
     @Modifying(flushAutomatically = true)
     @Query("""
@@ -43,15 +51,18 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             update AiReplyJob job
             set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.SUCCEEDED, job.replyCommentId = :replyId
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
+                and job.claim.count = :claimCount
             """)
-    int succeed(@Param("jobId") Long jobId, @Param("replyId") Long replyId);
+    int succeed(@Param("jobId") Long jobId, @Param("claimCount") int claimCount, @Param("replyId") Long replyId);
 
     @Modifying(flushAutomatically = true)
     @Query("""
             update AiReplyJob job set job.status = :status
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
+                and job.claim.count = :claimCount
             """)
-    int finishProcessing(@Param("jobId") Long jobId, @Param("status") AiReplyJob.Status status);
+    int finishProcessing(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
+                         @Param("status") AiReplyJob.Status status);
 
     @Modifying(flushAutomatically = true)
     @Query("""
@@ -59,8 +70,10 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
                 job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
+                and job.claim.count = :claimCount
             """)
-    int scheduleRetry(@Param("jobId") Long jobId, @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
+    int scheduleRetry(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
+                      @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
 
     List<AiReplyJob> findAllByQuestionCommentIdIn(List<Long> questionCommentIds);
 

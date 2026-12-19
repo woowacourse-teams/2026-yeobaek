@@ -1,6 +1,7 @@
 package yeobaek.backend.ai.domain;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -9,6 +10,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -55,6 +57,9 @@ public class AiReplyJob {
     @Column(name = "consecutive_failures", nullable = false)
     private int consecutiveFailures;
 
+    @Embedded
+    private AiJobClaim claim;
+
     public AiReplyJob(Long clubId, Long questionCommentId, Long questionWriterId, Long aiParticipantId,
                       LocalDateTime createdAt) {
         this.clubId = clubId;
@@ -63,6 +68,7 @@ public class AiReplyJob {
         this.aiParticipantId = aiParticipantId;
         this.status = Status.PENDING;
         this.nextAttemptAt = createdAt;
+        this.claim = AiJobClaim.unclaimed();
     }
 
     public AiGenerationAttempts startProcessing(LocalDateTime startedAt) {
@@ -74,6 +80,29 @@ public class AiReplyJob {
         if (firstAttemptedAt == null) {
             firstAttemptedAt = startedAt;
         }
+        claim = claim.claim(startedAt);
+        return attempts();
+    }
+
+    private boolean isLeaseExpiredAt(LocalDateTime at) {
+        return status == Status.PROCESSING && claim.isExpiredAt(at);
+    }
+
+    // 멈춘 처리는 요청이 외부 AI에 전달됐는지 알 수 없으므로, 응답을 받지 못한 실패와 같은 규칙으로 다시 시도한다.
+    public Optional<AiGenerationAttempts> recover(LocalDateTime recoveredAt) {
+        if (!isLeaseExpiredAt(recoveredAt)) {
+            throw new IllegalStateException("처리 기한이 지난 작업만 복구할 수 있습니다.");
+        }
+        consecutiveFailures++;
+        if (!claim.canRecover() || attempts().isRetryPeriodOverAt(recoveredAt)) {
+            status = Status.FAILED;
+            return Optional.empty();
+        }
+        claim = claim.recover(recoveredAt);
+        return Optional.of(attempts());
+    }
+
+    private AiGenerationAttempts attempts() {
         return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures);
     }
 
