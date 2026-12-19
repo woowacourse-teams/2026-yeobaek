@@ -21,11 +21,12 @@ class AiAutoCommentJobTest {
             "PENDING, false, true",
             "PROCESSING, false, true",
             "FAILED, false, true",
+            "REJECTED, false, true",
             "SUCCEEDED, true, true",
             "SUCCEEDED, false, false",
             "CANCELLED, false, false"
     })
-    @DisplayName("대기·처리 중, 실패, 댓글이 남은 완료 작업만 그 범위를 다룬 것으로 본다")
+    @DisplayName("대기·처리 중, 실패·거절, 댓글이 남은 완료 작업만 그 범위를 다룬 것으로 본다")
     void judgesRangeCoveredByStatusAndRemainingComment(AiAutoCommentJob.Status status, boolean hasComment,
                                                          boolean expected) {
         AiAutoCommentJob job = new AiAutoCommentJob(PARTICIPANT_ID, new PassageRange(1, 1), LocalDateTime.now());

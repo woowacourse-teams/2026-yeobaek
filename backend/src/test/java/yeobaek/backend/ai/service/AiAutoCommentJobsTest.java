@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static yeobaek.backend.ai.domain.AiAutoCommentJob.Status.CANCELLED;
 import static yeobaek.backend.ai.domain.AiAutoCommentJob.Status.PENDING;
+import static yeobaek.backend.ai.domain.AiAutoCommentJob.Status.REJECTED;
 
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
@@ -109,6 +110,17 @@ class AiAutoCommentJobsTest extends IntegrationTest {
 
         assertThat(jobs.scheduleRetry(work, LocalDateTime.now())).isFalse();
         assertThat(storedJob().getStatus()).isEqualTo(CANCELLED);
+    }
+
+    @Test
+    @DisplayName("처리 중인 작업의 정책 거절을 실패와 다른 상태로 저장하고 AI 추방으로 취소하지 않는다")
+    void rejectsProcessingWork() {
+        AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
+
+        assertThat(jobs.reject(work)).isTrue();
+        repository.cancelForParticipant(work.aiParticipantId());
+
+        assertThat(storedJob().getStatus()).isEqualTo(REJECTED);
     }
 
     @Test

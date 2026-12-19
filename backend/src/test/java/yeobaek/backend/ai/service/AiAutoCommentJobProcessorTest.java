@@ -292,6 +292,79 @@ class AiAutoCommentJobProcessorTest {
             }
         }
 
+        @Nested
+        @DisplayName("정책 거절")
+        class Rejection {
+
+            /**
+             * 목적: 관리자 대응이 필요한 실패만 FAILED로 남겨, FAILED 수로 대응이 필요한 작업을 알 수 있게 한다.
+             * 방법: 외부 AI의 정책 거절은 다시 시도하지 않고 FAILED가 아닌 REJECTED로 끝내는지 확인한다.
+             * 근거: backend/docs/로깅_가이드.md의 AI 답변 작업 로그.
+             */
+            @Test
+            @DisplayName("외부 AI가 정책 위반으로 거절하면 다시 시도하지 않고 거절로 기록한다")
+            void rejectsRefusedGenerationWithoutRetry() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.REFUSED, "정책 위반", 403, null));
+                given(jobs.reject(sameJob())).willReturn(true);
+
+                processor.process(WORK);
+
+                verify(jobs).reject(sameJob());
+                verify(jobs, never()).fail(any());
+                verify(jobs, never()).scheduleRetry(any(), any());
+                verifyNoInteractions(commentService);
+            }
+
+            @Test
+            @DisplayName("거절은 실패가 아니므로 INFO 로그에 거절 결과와 실패 분류를 남긴다")
+            void logsRejectionAsInfo() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.REFUSED, "모델 거절"));
+                given(jobs.reject(sameJob())).willReturn(true);
+
+                try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiAutoComment.process", "rejected");
+                    assertThat(event.getLevel()).isEqualTo(Level.INFO);
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "failureType")))
+                            .containsExactly("REJECTED", "REFUSED");
+                }
+            }
+
+            @Test
+            @DisplayName("정책 거절이 아닌 재시도 불가 실패는 관리자 대응이 필요하므로 실패로 기록한다")
+            void failsForOtherNonRetryableFailure() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
+                given(jobs.fail(sameJob())).willReturn(true);
+
+                processor.process(WORK);
+
+                verify(jobs).fail(sameJob());
+                verify(jobs, never()).reject(any());
+            }
+
+            @Test
+            @DisplayName("다른 처리가 이어받은 작업이면 늦게 끝난 처리의 거절을 기록하지 않는다")
+            void ignoresRejectionOfSupersededWork() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.REFUSED, "모델 거절"));
+                given(jobs.reject(sameJob())).willReturn(false);
+                given(jobs.statusOf(sameJob())).willReturn(AiAutoCommentJob.Status.PROCESSING);
+
+                try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiAutoComment.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
+                            .containsExactly("PROCESSING", "superseded");
+                }
+                verify(jobs, never()).fail(any());
+            }
+        }
+
         /**
          * 목적: 외부 AI 호출 중 AI가 추방돼 취소된 작업의 댓글이 게시되는 것을 방지한다.
          * 방법: 생성 응답 뒤 작업이 처리 중이 아니면 댓글 저장과 완료 기록이 생기지 않는지 확인한다.
@@ -309,6 +382,30 @@ class AiAutoCommentJobProcessorTest {
             verifyNoInteractions(commentService);
             verify(jobs, never()).succeed(any(), any());
             verify(jobs, never()).fail(sameJob());
+        }
+
+        /**
+         * 목적: 같은 거절을 반복하지 않도록 거절로 끝낸 범위에 뒤늦게 댓글이 달리지 않게 한다.
+         * 방법: 이어받은 처리가 거절로 끝낸 작업이면, 늦게 끝난 처리가 생성한 댓글을 게시하지 않는지 확인한다.
+         * 근거: backend/docs/로깅_가이드.md의 AI 답변 작업 로그.
+         */
+        @Test
+        @DisplayName("같은 작업을 맡았던 다른 처리가 거절로 끝냈으면 생성한 댓글을 게시하지 않는다")
+        void skipsJobRejectedByAnotherClaim() {
+            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.REJECTED);
+
+            try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                processor.process(WORK);
+
+                var event = logs.event("aiAutoComment.process", "rejected");
+                assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
+                        .containsExactly("REJECTED", "already_rejected");
+            }
+            verifyNoInteractions(commentService);
+            verify(jobs, never()).succeed(any(), any());
+            verify(jobs, never()).cancel(any());
         }
 
         @Test

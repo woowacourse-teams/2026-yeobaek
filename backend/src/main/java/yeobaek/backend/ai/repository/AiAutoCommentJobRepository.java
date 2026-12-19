@@ -74,6 +74,14 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
 
     @Modifying(flushAutomatically = true)
     @Query("""
+            update AiAutoCommentJob job set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.REJECTED
+            where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
+                and job.claim.count = :claimCount
+            """)
+    int reject(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
             update AiAutoCommentJob job
             set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
                 job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1

@@ -7,6 +7,7 @@ import static yeobaek.backend.ai.domain.AiReplyJob.Status.CANCELLED;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.FAILED;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.PENDING;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.PROCESSING;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.REJECTED;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.SUCCEEDED;
 
 import jakarta.persistence.EntityManager;
@@ -261,6 +262,65 @@ class AiReplyJobsTest extends IntegrationTest {
     }
 
     @Nested
+    @DisplayName("정책 거절 기록")
+    class Rejection {
+
+        @Test
+        @DisplayName("처리 중인 작업의 정책 거절을 실패와 다른 상태로 저장한다")
+        void rejectsProcessingWork() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+
+            assertThat(jobs.reject(work)).isTrue();
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(REJECTED);
+        }
+
+        @Test
+        @DisplayName("거절로 끝난 작업은 질문을 삭제해도 거절 상태를 유지한다")
+        void retainsRejectionWhenQuestionIsDeleted() {
+            Long jobId = enqueueQuestion();
+            jobs.reject(jobs.claimPendingJob().orElseThrow());
+
+            jobs.cancelForQuestion(question.getId());
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(REJECTED);
+        }
+
+        @Test
+        @DisplayName("작업을 이어받은 뒤에는 먼저 선점한 처리의 거절을 반영하지 않는다")
+        void ignoresRejectionOfStaleWork() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work stale = jobs.claimPendingJob().orElseThrow();
+            expireLease(jobId);
+            jobs.claimPendingJob().orElseThrow();
+
+            assertThat(jobs.reject(stale)).isFalse();
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(PROCESSING);
+        }
+
+        /**
+         * 목적: 답변하지 않는다고 앱에 알린 거절 작업에 뒤늦게 답변이 달리지 않게 한다.
+         * 방법: 이어받은 처리가 거절을 기록한 뒤, 먼저 선점한 처리의 성공 기록이 반영되지 않는지 확인한다.
+         * 근거: docs/API.md의 AI 답변 기다리기 AI_REPLY_REJECTED.
+         */
+        @Test
+        @DisplayName("이어받은 처리가 거절하면 먼저 선점한 처리의 성공을 반영하지 않는다")
+        void keepsRejectionAgainstStaleSuccess() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work stale = jobs.claimPendingJob().orElseThrow();
+            expireLease(jobId);
+            jobs.reject(jobs.claimPendingJob().orElseThrow());
+
+            assertThat(jobs.lockForPublication(stale)).isEqualTo(REJECTED);
+            jobs.succeed(stale, null);
+            jobs.cancel(stale);
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(REJECTED);
+        }
+    }
+
+    @Nested
     @DisplayName("생성 실패 재시도")
     class RetryScheduling {
 
@@ -424,14 +484,6 @@ class AiReplyJobsTest extends IntegrationTest {
             }
             assertThat(storedJob(stoppedJobId).getStatus()).isEqualTo(FAILED);
         }
-
-        private void expireLease(Long jobId) {
-            entityManager.createNativeQuery("UPDATE ai_reply_jobs SET lease_until = :expiredAt WHERE id = :jobId")
-                    .setParameter("expiredAt", LocalDateTime.now().minusSeconds(1))
-                    .setParameter("jobId", jobId)
-                    .executeUpdate();
-            entityManager.clear();
-        }
     }
 
     private Long enqueueQuestion() {
@@ -444,6 +496,14 @@ class AiReplyJobsTest extends IntegrationTest {
         entityManager.persist(another);
         jobs.enqueue(club.getId(), another.getId(), writer.getId(), participant.getId());
         return repository.findAllByQuestionCommentIdIn(List.of(another.getId())).getFirst().getId();
+    }
+
+    private void expireLease(Long jobId) {
+        entityManager.createNativeQuery("UPDATE ai_reply_jobs SET lease_until = :expiredAt WHERE id = :jobId")
+                .setParameter("expiredAt", LocalDateTime.now().minusSeconds(1))
+                .setParameter("jobId", jobId)
+                .executeUpdate();
+        entityManager.clear();
     }
 
     private AiReplyJob storedJob(Long jobId) {

@@ -58,7 +58,8 @@ public class AiReplyController {
                     description = "대기 시간 안에 답변이 준비되지 않았다. 같은 질문 댓글 ID로 답변을 다시 조회할 수 있다.",
                     content = @Content),
             @ApiResponse(responseCode = "400",
-                    description = "AI_REPLY_JOB_NOT_FOUND, AI_REPLY_FAILED, AI_REPLY_CANCELLED 또는 접근·도서 오류",
+                    description = "AI_REPLY_JOB_NOT_FOUND, AI_REPLY_FAILED(나중에 답변이 달릴 수 있음), "
+                            + "AI_REPLY_REJECTED(정책 위반으로 거절해 답변하지 않음), AI_REPLY_CANCELLED 또는 접근·도서 오류",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ErrorResponse.class)))
     })
