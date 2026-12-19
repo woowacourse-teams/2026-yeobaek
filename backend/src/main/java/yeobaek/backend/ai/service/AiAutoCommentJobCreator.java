@@ -131,7 +131,8 @@ public class AiAutoCommentJobCreator {
     private int createJobsForNewRanges(Long participantId, List<PassageRange> candidates) {
         CoveredRanges covered = new CoveredRanges(jobs.findAllByAiParticipantId(participantId));
         List<PassageRange> newRanges = covered.uncoveredAmong(candidates);
-        newRanges.forEach(range -> jobs.save(new AiAutoCommentJob(participantId, range)));
+        LocalDateTime createdAt = LocalDateTime.now();
+        newRanges.forEach(range -> jobs.save(new AiAutoCommentJob(participantId, range, createdAt)));
         return newRanges.size();
     }
 

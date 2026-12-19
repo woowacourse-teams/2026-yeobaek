@@ -4,7 +4,8 @@ import java.time.Duration;
 
 public enum AiRetryBackoff {
 
-    REPLY(Duration.ofMillis(500), Duration.ofMinutes(1));
+    REPLY(Duration.ofMillis(500), Duration.ofMinutes(1)),
+    AUTO_COMMENT(Duration.ofMillis(500), Duration.ofMinutes(1));
 
     private final Duration initialDelay;
     private final Duration maxDelay;

@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -42,21 +43,35 @@ public class AiAutoCommentJob {
     @Column(nullable = false, length = 16)
     private Status status;
 
-    public AiAutoCommentJob(Long aiParticipantId, PassageRange range) {
-        if (aiParticipantId == null || range == null) {
-            throw new IllegalArgumentException("자동 댓글 작업에 AI 참여자와 본문 범위가 필요합니다.");
+    @Column(name = "next_attempt_at", nullable = false)
+    private LocalDateTime nextAttemptAt;
+
+    @Column(name = "first_attempted_at")
+    private LocalDateTime firstAttemptedAt;
+
+    @Column(name = "consecutive_failures", nullable = false)
+    private int consecutiveFailures;
+
+    public AiAutoCommentJob(Long aiParticipantId, PassageRange range, LocalDateTime createdAt) {
+        if (aiParticipantId == null || range == null || createdAt == null) {
+            throw new IllegalArgumentException("자동 댓글 작업에 AI 참여자와 본문 범위, 생성 시각이 필요합니다.");
         }
         this.aiParticipantId = aiParticipantId;
         this.fromPassageSequence = range.from();
         this.toPassageSequence = range.to();
         this.status = Status.PENDING;
+        this.nextAttemptAt = createdAt;
     }
 
-    public void startProcessing() {
+    public AiGenerationAttempts startProcessing(LocalDateTime startedAt) {
         if (status != Status.PENDING) {
             throw new IllegalStateException("대기 중인 자동 댓글 작업만 처리할 수 있습니다.");
         }
         status = Status.PROCESSING;
+        if (firstAttemptedAt == null) {
+            firstAttemptedAt = startedAt;
+        }
+        return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures);
     }
 
     public PassageRange range() {

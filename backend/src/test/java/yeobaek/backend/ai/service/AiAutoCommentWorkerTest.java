@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.book.domain.vo.PassageRange;
 import yeobaek.backend.support.LogCapture;
 
@@ -94,7 +96,8 @@ class AiAutoCommentWorkerTest {
     @Test
     @DisplayName("선점한 자동 댓글 작업 한 건을 처리기에 넘긴다")
     void delegatesClaimedJob() {
-        var work = new AiAutoCommentJobs.Work(1L, 2L, new PassageRange(3, 4));
+        var work = new AiAutoCommentJobs.Work(1L, 2L, new PassageRange(3, 4),
+                new AiGenerationAttempts(LocalDateTime.now(), 0));
         given(jobs.claimPendingJob()).willReturn(Optional.of(work));
 
         worker.generateAutoComment();

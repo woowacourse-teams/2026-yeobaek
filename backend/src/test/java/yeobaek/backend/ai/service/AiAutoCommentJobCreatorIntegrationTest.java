@@ -149,7 +149,7 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     @Test
     @DisplayName("구간 정책이 바뀌어 이미 작업을 만든 범위와 겹치면 겹치는 구간은 다시 만들지 않는다")
     void skipsRangesOverlappingExistingJobs() {
-        entityManager.persist(new AiAutoCommentJob(participant.getId(), new PassageRange(3, 4)));
+        entityManager.persist(new AiAutoCommentJob(participant.getId(), new PassageRange(3, 4), LocalDateTime.now()));
         recordProgress(join("독자"), 1);
 
         jobCreator.createJobsForPendingProgressChange();
@@ -224,7 +224,7 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     }
 
     private void persistSucceededJob(PassageRange range, Long commentId) {
-        AiAutoCommentJob job = new AiAutoCommentJob(participant.getId(), range);
+        AiAutoCommentJob job = new AiAutoCommentJob(participant.getId(), range, LocalDateTime.now());
         entityManager.persist(job);
         entityManager.flush();
         jdbcTemplate.update("update ai_auto_comment_jobs set status = 'SUCCEEDED', comment_id = ? where id = ?",

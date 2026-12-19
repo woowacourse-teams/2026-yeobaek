@@ -2,12 +2,16 @@ package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import ch.qos.logback.classic.Level;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
@@ -53,8 +58,7 @@ class AiAutoCommentJobProcessorTest {
     private static final long COMMENT_ID = 6L;
     private static final long BOOK_ID = 20L;
     private static final long THIRD_SENTENCE_ID = 103L;
-    private static final AiAutoCommentJobs.Work WORK =
-            new AiAutoCommentJobs.Work(JOB_ID, AI_PARTICIPANT_ID, new PassageRange(2, 3));
+    private static final AiAutoCommentJobs.Work WORK = workAttempted(LocalDateTime.now(), 0);
     private static final String CONTENT = "이 장면에서 여러분은 누구 편에 서고 싶나요?";
 
     @Mock
@@ -145,32 +149,35 @@ class AiAutoCommentJobProcessorTest {
         }
 
         @Test
-        @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고 실패를 기록한다")
-        void failsWhenSentenceNumberIsOutOfRange() {
+        @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고 다시 시도한다")
+        void retriesWhenSentenceNumberIsOutOfRange() {
             given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(3, CONTENT));
+            given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
 
             processor.process(WORK);
 
-            verify(jobs).fail(JOB_ID);
+            verify(jobs).scheduleRetry(eq(JOB_ID), any());
             verifyNoInteractions(commentService);
         }
 
         @Test
-        @DisplayName("댓글이 허용 길이를 넘으면 게시하지 않고 실패를 기록한다")
-        void failsWhenContentIsTooLong() {
+        @DisplayName("댓글이 허용 길이를 넘으면 게시하지 않고 다시 시도한다")
+        void retriesWhenContentIsTooLong() {
             String tooLong = "가".repeat(AiAutoCommentPrompt.MAX_CONTENT_LENGTH + 1);
             given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(1, tooLong));
+            given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
 
             processor.process(WORK);
 
-            verify(jobs).fail(JOB_ID);
+            verify(jobs).scheduleRetry(eq(JOB_ID), any());
             verifyNoInteractions(commentService);
         }
 
         @Test
         @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남기고 댓글 원문은 남기지 않는다")
         void logsFailureAsError() {
-            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(0, CONTENT));
+            given(client.generateAutoComment(any())).willThrow(
+                    new AiGenerationException(AiGenerationFailure.UNAUTHORIZED, "인증 실패: " + CONTENT));
             given(jobs.fail(JOB_ID)).willReturn(true);
 
             try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
@@ -180,8 +187,81 @@ class AiAutoCommentJobProcessorTest {
                 assertThat(event.getLevel()).isEqualTo(Level.ERROR);
                 assertThat(List.of(logs.field(event, "aiAutoCommentJobId"), logs.field(event, "jobStatus"),
                         logs.field(event, "errorType"), logs.field(event, "failureType")))
-                        .containsExactly(JOB_ID, "FAILED", "AiGenerationException", "INVALID_RESPONSE");
+                        .containsExactly(JOB_ID, "FAILED", "AiGenerationException", "UNAUTHORIZED");
                 assertThat(logs.structuredText()).doesNotContain(CONTENT);
+            }
+        }
+
+        @Nested
+        @DisplayName("재시도 예약")
+        class RetryScheduling {
+
+            /**
+             * 목적: 일시적인 외부 AI 실패로 자동 댓글이 달리지 않고 끝나는 것을 줄인다.
+             * 방법: 재시도할 실패면 작업을 실패로 끝내지 않고 다음 시도 시각을 정해 대기로 되돌리는지 확인한다.
+             * 근거: backend/docs/비기능_요구사항.md의 AI 자동 댓글 생성 재시도.
+             */
+            @Test
+            @DisplayName("재시도할 실패면 작업을 실패로 끝내지 않고 다음 시도를 예약한다")
+            void schedulesRetryForRetryableFailure() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NO_RESPONSE, "응답 없음"));
+                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
+                LocalDateTime before = LocalDateTime.now();
+
+                processor.process(WORK);
+
+                ArgumentCaptor<LocalDateTime> nextAttemptAt = ArgumentCaptor.forClass(LocalDateTime.class);
+                verify(jobs).scheduleRetry(eq(JOB_ID), nextAttemptAt.capture());
+                assertThat(nextAttemptAt.getValue()).isAfter(before);
+                verify(jobs, never()).fail(anyLong());
+            }
+
+            @Test
+            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남긴다")
+            void logsScheduledRetry() {
+                given(client.generateAutoComment(any())).willThrow(new AiGenerationException(
+                        AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
+                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
+
+                try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                    processor.process(workAttempted(LocalDateTime.now(), 1));
+
+                    var event = logs.event("aiAutoComment.process", "retry");
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "failureType"),
+                            logs.field(event, "consecutiveFailures"), logs.field(event, "retryDelayMs")))
+                            .containsExactly("PENDING", "RATE_LIMITED", 2, 2_000L);
+                }
+            }
+
+            @Test
+            @DisplayName("첫 시도부터 재시도 기간이 지났으면 실패로 기록한다")
+            void failsAfterRetryPeriod() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류"));
+
+                processor.process(workAttempted(LocalDateTime.now().minusHours(4), 20));
+
+                verify(jobs).fail(JOB_ID);
+                verify(jobs, never()).scheduleRetry(anyLong(), any());
+            }
+
+            @Test
+            @DisplayName("재시도를 예약하기 전에 작업이 취소됐으면 취소로 기록한다")
+            void logsCancellationWhenRetryCannotBeScheduled() {
+                given(client.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
+                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(false);
+
+                try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiAutoComment.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "cancelReason")))
+                            .containsExactly("CANCELLED", "already_cancelled");
+                }
+                verify(jobs, never()).fail(anyLong());
             }
         }
 
@@ -213,6 +293,11 @@ class AiAutoCommentJobProcessorTest {
                     .willReturn(comment);
             given(comment.getId()).willReturn(COMMENT_ID);
         }
+    }
+
+    private static AiAutoCommentJobs.Work workAttempted(LocalDateTime firstAttemptedAt, int failures) {
+        return new AiAutoCommentJobs.Work(JOB_ID, AI_PARTICIPANT_ID, new PassageRange(2, 3),
+                new AiGenerationAttempts(firstAttemptedAt, failures));
     }
 
     private Passage passage(Chapter chapter, int sequence, long sentenceId, String content) {
