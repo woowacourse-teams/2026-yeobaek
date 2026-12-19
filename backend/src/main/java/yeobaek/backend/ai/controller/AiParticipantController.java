@@ -93,7 +93,7 @@ public class AiParticipantController {
     }
 
     @Operation(summary = "AI 참여자 추방",
-            description = "AI를 모임에서 내보내고 대기·처리 중인 답변을 취소한다. "
+            description = "AI를 모임에서 내보내고 대기·처리 중이거나 실패한 답변·자동 댓글 생성을 취소한다. "
                     + "deleteComments=true이면 이 AI의 기존 댓글도 삭제한다. "
                     + "사용자가 남긴 질문은 보존한다.")
     @DeleteMapping("/api/clubs/{clubId}/ai-participants/{aiParticipantId}")

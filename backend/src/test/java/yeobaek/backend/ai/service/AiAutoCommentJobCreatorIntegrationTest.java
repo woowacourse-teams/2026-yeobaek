@@ -50,6 +50,8 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private CommentRepository comments;
+    @Autowired
+    private AiAutoCommentJobs autoCommentJobs;
 
     private Club club;
     private List<Passage> passages;
@@ -174,6 +176,21 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    @DisplayName("추방하며 취소한 실패 작업의 범위에는 재초대 후 다시 작업을 만든다")
+    void recreatesJobForFailedRangeCancelledOnExpulsion() {
+        join("독자");
+        persistJob(new PassageRange(1, 1), "FAILED", null);
+        autoCommentJobs.cancelForParticipant(participant.getId());
+        entityManager.persist(new AiParticipantInvitation(participant, LocalDateTime.now()));
+        entityManager.flush();
+
+        jobCreator.createJobsForPendingInvitation();
+
+        assertThat(rangesOf(participant)).containsExactly(
+                new PassageRange(1, 1), new PassageRange(1, 1), new PassageRange(2, 2));
+    }
+
+    @Test
     @DisplayName("AI 초대를 소비해 회원마다 현재 진도의 다음 구간에 작업을 만들고, 진도가 없는 회원은 책 처음을 기준으로 한다")
     void createsJobsForEveryMemberProgressOnInvitation() {
         recordProgress(join("앞선 독자"), 3);
@@ -224,11 +241,15 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     }
 
     private void persistSucceededJob(PassageRange range, Long commentId) {
+        persistJob(range, "SUCCEEDED", commentId);
+    }
+
+    private void persistJob(PassageRange range, String status, Long commentId) {
         AiAutoCommentJob job = new AiAutoCommentJob(participant.getId(), range, LocalDateTime.now());
         entityManager.persist(job);
         entityManager.flush();
-        jdbcTemplate.update("update ai_auto_comment_jobs set status = 'SUCCEEDED', comment_id = ? where id = ?",
-                commentId, job.getId());
+        jdbcTemplate.update("update ai_auto_comment_jobs set status = ?, comment_id = ? where id = ?",
+                status, commentId, job.getId());
         entityManager.detach(job);
     }
 

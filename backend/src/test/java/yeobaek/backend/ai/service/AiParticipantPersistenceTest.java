@@ -3,10 +3,12 @@ package yeobaek.backend.ai.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.CANCELLED;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.FAILED;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.PENDING;
-import static yeobaek.backend.ai.domain.AiReplyJob.Status.PROCESSING;
+import static yeobaek.backend.ai.domain.AiReplyJob.Status.SUCCEEDED;
 
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,10 +18,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.dto.AiParticipantResponse;
+import yeobaek.backend.ai.repository.AiAutoCommentJobRepository;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.repository.AiReplyJobRepository;
 import yeobaek.backend.book.domain.Book;
@@ -28,6 +32,7 @@ import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
+import yeobaek.backend.book.domain.vo.PassageRange;
 import yeobaek.backend.book.domain.vo.SentenceContent;
 import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.ClubMember;
@@ -54,6 +59,8 @@ class AiParticipantPersistenceTest extends IntegrationTest {
     private AiReplyJobs jobs;
     @Autowired
     private AiReplyJobRepository jobRepository;
+    @Autowired
+    private AiAutoCommentJobRepository autoCommentJobRepository;
 
     private Book book;
     private Member member;
@@ -154,19 +161,23 @@ class AiParticipantPersistenceTest extends IntegrationTest {
         }
 
         /**
-         * 목적: AI를 추방하면 그 AI의 미완료 답변 작업을 취소하고 다른 AI의 작업은 계속 처리한다.
+         * 목적: AI를 추방하면 그 AI의 게시하지 않은 답변 작업을 취소하고 다른 AI의 작업은 계속 처리한다.
+         *       실패한 작업도 취소해, 대응할 필요가 없어진 실패가 실패로 남지 않게 한다.
          * 방법: 같은 모임의 두 AI에 작업을 등록한 뒤 한 AI를 추방하고 각 작업 상태를 다시 읽는다.
          * 근거: backend/docs/비기능_요구사항.md의 AI 댓글 답변 게시 중 취소.
          */
         @ParameterizedTest(name = "추방되는 AI의 기존 작업 상태 = {0}")
-        @EnumSource(value = AiReplyJob.Status.class, names = {"PENDING", "PROCESSING"})
-        @DisplayName("추방한 AI의 대기·처리 중 작업만 취소한다")
-        void cancelsOnlyUnfinishedWorkForExpelledParticipant(AiReplyJob.Status status) {
+        @EnumSource(value = AiReplyJob.Status.class, names = {"PENDING", "PROCESSING", "FAILED"})
+        @DisplayName("추방한 AI의 대기·처리 중·실패 답변 작업을 취소한다")
+        void cancelsUnpublishedReplyWorkForExpelledParticipant(AiReplyJob.Status status) {
             Sentence sentence = sentence();
             Comment question = saveQuestion(sentence, participant);
             jobs.enqueue(club.getId(), question.getId(), member.getId(), participant.getId());
-            if (status == PROCESSING) {
-                jobs.claimPendingJob().orElseThrow();
+            if (status != PENDING) {
+                AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+                if (status == FAILED) {
+                    jobs.fail(work);
+                }
             }
             AiParticipant otherParticipant = persistParticipant("다른 독서 친구");
             Comment otherQuestion = saveQuestion(sentence, otherParticipant);
@@ -177,6 +188,58 @@ class AiParticipantPersistenceTest extends IntegrationTest {
             assertThat(storedStatus(question)).isEqualTo(CANCELLED);
             assertThat(storedStatus(otherQuestion)).isEqualTo(PENDING);
         }
+
+        @Test
+        @DisplayName("추방한 AI가 이미 게시한 답변 작업은 완료 상태를 유지한다")
+        void retainsSucceededReplyWork() {
+            Comment question = saveQuestion(sentence(), participant);
+            jobs.enqueue(club.getId(), question.getId(), member.getId(), participant.getId());
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+            jobs.succeed(work, saveReply(question, participant).getId());
+
+            expel(false);
+
+            assertThat(storedStatus(question)).isEqualTo(SUCCEEDED);
+        }
+
+        @ParameterizedTest(name = "추방되는 AI의 기존 자동 댓글 작업 상태 = {0}")
+        @EnumSource(value = AiAutoCommentJob.Status.class, names = {"PENDING", "PROCESSING", "FAILED"})
+        @DisplayName("추방한 AI의 대기·처리 중·실패 자동 댓글 작업을 취소한다")
+        void cancelsUnpublishedAutoCommentWorkForExpelledParticipant(AiAutoCommentJob.Status status) {
+            Long jobId = persistAutoCommentJob(participant, status);
+            Long otherJobId = persistAutoCommentJob(persistParticipant("다른 독서 친구"), AiAutoCommentJob.Status.PENDING);
+
+            expel(false);
+
+            assertThat(autoCommentJobStatus(jobId)).isEqualTo(AiAutoCommentJob.Status.CANCELLED);
+            assertThat(autoCommentJobStatus(otherJobId)).isEqualTo(AiAutoCommentJob.Status.PENDING);
+        }
+
+        @Test
+        @DisplayName("추방한 AI가 이미 게시한 자동 댓글 작업은 완료 상태를 유지한다")
+        void retainsSucceededAutoCommentWork() {
+            Long jobId = persistAutoCommentJob(participant, AiAutoCommentJob.Status.SUCCEEDED);
+
+            expel(false);
+
+            assertThat(autoCommentJobStatus(jobId)).isEqualTo(AiAutoCommentJob.Status.SUCCEEDED);
+        }
+    }
+
+    private Long persistAutoCommentJob(AiParticipant ai, AiAutoCommentJob.Status status) {
+        var job = new AiAutoCommentJob(ai.getId(), new PassageRange(1, 1), LocalDateTime.now());
+        entityManager.persist(job);
+        entityManager.flush();
+        entityManager.createNativeQuery("UPDATE ai_auto_comment_jobs SET status = :status WHERE id = :jobId")
+                .setParameter("status", status.name())
+                .setParameter("jobId", job.getId())
+                .executeUpdate();
+        entityManager.detach(job);
+        return job.getId();
+    }
+
+    private AiAutoCommentJob.Status autoCommentJobStatus(Long jobId) {
+        return autoCommentJobRepository.findStatusById(jobId).orElseThrow();
     }
 
     private AiParticipant persistParticipant(String name) {

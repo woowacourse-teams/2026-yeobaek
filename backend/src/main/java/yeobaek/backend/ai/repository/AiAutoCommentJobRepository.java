@@ -37,7 +37,8 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
             set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.CANCELLED
             where job.aiParticipantId = :participantId
                 and job.status in (yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
-                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING)
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING,
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED)
             """)
     int cancelForParticipant(@Param("participantId") Long participantId);
 

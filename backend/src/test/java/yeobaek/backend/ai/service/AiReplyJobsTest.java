@@ -201,6 +201,17 @@ class AiReplyJobsTest extends IntegrationTest {
         }
 
         @Test
+        @DisplayName("질문 ID로 생성에 실패한 작업도 취소한다")
+        void cancelsFailedWork() {
+            Long jobId = enqueueQuestion();
+            jobs.fail(jobs.claimPendingJob().orElseThrow());
+
+            jobs.cancelForQuestion(question.getId());
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
+        }
+
+        @Test
         @DisplayName("이미 게시를 마친 답변 작업은 질문 ID로 취소해도 완료 상태를 유지한다")
         void retainsSucceededWork() {
             Long jobId = enqueueQuestion();
