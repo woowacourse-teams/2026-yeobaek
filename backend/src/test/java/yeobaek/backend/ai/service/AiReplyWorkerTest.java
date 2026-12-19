@@ -4,6 +4,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 
 @ExtendWith(MockitoExtension.class)
 class AiReplyWorkerTest {
@@ -29,7 +31,8 @@ class AiReplyWorkerTest {
     @Test
     @DisplayName("선점한 대기 작업 한 건을 처리기에 넘긴다")
     void delegatesClaimedJob() {
-        var work = new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID);
+        var work = new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
+                new AiGenerationAttempts(LocalDateTime.now(), 0));
         given(jobs.claimPendingJob()).willReturn(Optional.of(work));
 
         worker.processNext();

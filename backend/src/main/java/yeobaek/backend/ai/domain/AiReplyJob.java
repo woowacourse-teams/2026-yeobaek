@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -45,20 +46,35 @@ public class AiReplyJob {
     @Column(nullable = false, length = 16)
     private Status status;
 
-    public AiReplyJob(Long clubId, Long questionCommentId, Long questionWriterId, Long aiParticipantId) {
+    @Column(name = "next_attempt_at", nullable = false)
+    private LocalDateTime nextAttemptAt;
+
+    @Column(name = "first_attempted_at")
+    private LocalDateTime firstAttemptedAt;
+
+    @Column(name = "consecutive_failures", nullable = false)
+    private int consecutiveFailures;
+
+    public AiReplyJob(Long clubId, Long questionCommentId, Long questionWriterId, Long aiParticipantId,
+                      LocalDateTime createdAt) {
         this.clubId = clubId;
         this.questionCommentId = questionCommentId;
         this.questionWriterId = questionWriterId;
         this.aiParticipantId = aiParticipantId;
         this.status = Status.PENDING;
+        this.nextAttemptAt = createdAt;
     }
 
-    public void startProcessing() {
+    public AiGenerationAttempts startProcessing(LocalDateTime startedAt) {
         if (status != Status.PENDING) {
             throw new IllegalStateException("대기 중인 AI 답변 작업만 처리할 수 있습니다.");
         }
 
         status = Status.PROCESSING;
+        if (firstAttemptedAt == null) {
+            firstAttemptedAt = startedAt;
+        }
+        return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures);
     }
 
     public enum Status {

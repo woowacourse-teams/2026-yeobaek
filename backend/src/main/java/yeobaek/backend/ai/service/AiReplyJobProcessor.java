@@ -18,6 +18,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiReplyJob.Status;
+import yeobaek.backend.ai.domain.AiRetryBackoff;
+import yeobaek.backend.ai.domain.AiRetryJitter;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.service.AiReplyJobs.Work;
 import yeobaek.backend.book.domain.Book;
@@ -42,6 +44,7 @@ public class AiReplyJobProcessor {
     private static final String QUESTION_DELETED = "question_deleted";
     private static final String AI_EXPELLED = "ai_expelled";
     private static final String ALREADY_CANCELLED = "already_cancelled";
+    private static final String RETRY_RESULT = "retry";
 
     private final AiReplyJobs jobs;
     private final AiParticipantRepository participants;
@@ -168,22 +171,56 @@ public class AiReplyJobProcessor {
     }
 
     private void fail(Work work, Progress progress, RuntimeException exception) {
-        if (!jobs.fail(work.id())) {
-            completionLog(log.atInfo(), work, progress, SUCCESS, Status.CANCELLED)
-                    .addKeyValue("cancelReason", ALREADY_CANCELLED)
-                    .addKeyValue("errorType", exception.getClass().getSimpleName())
-                    .log("취소된 AI 답변 작업의 생성 실패는 기록하지 않습니다.");
+        LocalDateTime failedAt = LocalDateTime.now();
+        Optional<LocalDateTime> nextAttemptAt = nextAttemptAt(work, exception, failedAt);
+        if (nextAttemptAt.isPresent()) {
+            retry(work, progress, exception, failedAt, nextAttemptAt.orElseThrow());
             return;
         }
-        LoggingEventBuilder event = completionLog(log.atError(), work, progress, "failure", Status.FAILED)
-                .addKeyValue("errorType", exception.getClass().getSimpleName());
+        if (!jobs.fail(work.id())) {
+            logFailureOfCancelledJob(work, progress, exception);
+            return;
+        }
+        failureDetails(completionLog(log.atError(), work, progress, "failure", Status.FAILED), exception)
+                .log("AI 답변 생성 작업에 실패했습니다.");
+    }
+
+    private Optional<LocalDateTime> nextAttemptAt(Work work, RuntimeException exception, LocalDateTime failedAt) {
+        if (!(exception instanceof AiGenerationException generation) || !generation.getFailure().isRetryable()) {
+            return Optional.empty();
+        }
+        return work.attempts().nextAttemptAfterFailure(
+                AiRetryBackoff.REPLY, failedAt, generation.getRetryAfter(), AiRetryJitter.random());
+    }
+
+    private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
+                       LocalDateTime nextAttemptAt) {
+        if (!jobs.scheduleRetry(work.id(), nextAttemptAt)) {
+            logFailureOfCancelledJob(work, progress, exception);
+            return;
+        }
+        failureDetails(completionLog(log.atWarn(), work, progress, RETRY_RESULT, Status.PENDING), exception)
+                .addKeyValue("consecutiveFailures", work.attempts().consecutiveFailures() + 1)
+                .addKeyValue("retryDelayMs", Duration.between(failedAt, nextAttemptAt).toMillis())
+                .log("AI 답변 생성에 실패해 다시 시도합니다.");
+    }
+
+    private void logFailureOfCancelledJob(Work work, Progress progress, RuntimeException exception) {
+        completionLog(log.atInfo(), work, progress, SUCCESS, Status.CANCELLED)
+                .addKeyValue("cancelReason", ALREADY_CANCELLED)
+                .addKeyValue("errorType", exception.getClass().getSimpleName())
+                .log("취소된 AI 답변 작업의 생성 실패는 기록하지 않습니다.");
+    }
+
+    private LoggingEventBuilder failureDetails(LoggingEventBuilder event, RuntimeException exception) {
+        LoggingEventBuilder detailed = event.addKeyValue("errorType", exception.getClass().getSimpleName());
         if (exception instanceof AiGenerationException generation) {
-            event = event.addKeyValue("failureType", generation.getFailure().name());
+            detailed = detailed.addKeyValue("failureType", generation.getFailure().name());
             if (generation.getProviderStatus() != null) {
-                event = event.addKeyValue("providerStatus", generation.getProviderStatus());
+                detailed = detailed.addKeyValue("providerStatus", generation.getProviderStatus());
             }
         }
-        event.log("AI 답변 생성 작업에 실패했습니다.");
+        return detailed;
     }
 
     private LoggingEventBuilder completionLog(LoggingEventBuilder level, Work work, Progress progress,

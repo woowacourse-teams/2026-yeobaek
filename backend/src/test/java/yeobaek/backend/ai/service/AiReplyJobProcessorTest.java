@@ -3,12 +3,14 @@ package yeobaek.backend.ai.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import ch.qos.logback.classic.Level;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -24,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
@@ -56,8 +59,7 @@ class AiReplyJobProcessorTest {
     private static final int PREVIOUS_PASSAGE_SEQUENCE = 1;
     private static final int QUESTION_PASSAGE_SEQUENCE = 2;
     private static final int NEXT_PASSAGE_SEQUENCE = 3;
-    private static final AiReplyJobs.Work WORK =
-            new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID);
+    private static final AiReplyJobs.Work WORK = workAttempted(LocalDateTime.now(), 0);
     private static final CommentContent ANSWER = new CommentContent("함께 생각해 봅시다.");
 
     @Mock
@@ -208,7 +210,7 @@ class AiReplyJobProcessorTest {
         @DisplayName("외부 AI 호출이 실패하면 실패 분류와 외부 응답 상태 코드를 로그에 남긴다")
         void logsGenerationFailureType() {
             given(client.generateReply(any())).willThrow(new AiGenerationException(
-                    AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, null));
+                    AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
             given(jobs.fail(JOB_ID)).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
@@ -216,7 +218,93 @@ class AiReplyJobProcessorTest {
 
                 var event = logs.event("aiReply.process", "failure");
                 assertThat(List.of(logs.field(event, "failureType"), logs.field(event, "providerStatus")))
-                        .containsExactly("RATE_LIMITED", 429);
+                        .containsExactly("QUOTA_EXCEEDED", 429);
+            }
+        }
+
+        @Nested
+        @DisplayName("생성 실패 재시도")
+        class RetryScheduling {
+
+            /**
+             * 목적: 일시적인 외부 AI 실패로 질문이 답변을 받지 못하고 끝나는 것을 줄인다.
+             * 방법: 재시도할 실패면 작업을 실패로 끝내지 않고 다음 시도 시각을 정해 대기로 되돌리는지 확인한다.
+             * 근거: backend/docs/비기능_요구사항.md의 AI 댓글 답변 생성 재시도.
+             */
+            @Test
+            @DisplayName("재시도할 실패면 작업을 실패로 끝내지 않고 다음 시도를 예약한다")
+            void schedulesRetryForRetryableFailure() {
+                given(client.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NO_RESPONSE, "응답 없음"));
+                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
+                LocalDateTime before = LocalDateTime.now();
+
+                processor.process(WORK);
+
+                ArgumentCaptor<LocalDateTime> nextAttemptAt = ArgumentCaptor.forClass(LocalDateTime.class);
+                verify(jobs).scheduleRetry(eq(JOB_ID), nextAttemptAt.capture());
+                assertThat(nextAttemptAt.getValue()).isAfter(before);
+                verify(jobs, never()).fail(anyLong());
+                verifyNoInteractions(commentService);
+            }
+
+            @Test
+            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남긴다")
+            void logsScheduledRetry() {
+                given(client.generateReply(any())).willThrow(new AiGenerationException(
+                        AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
+                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
+
+                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                    processor.process(workAttempted(LocalDateTime.now(), 1));
+
+                    var event = logs.event("aiReply.process", "retry");
+                    assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "failureType"),
+                            logs.field(event, "consecutiveFailures"), logs.field(event, "retryDelayMs")))
+                            .containsExactly("PENDING", "RATE_LIMITED", 2, 2_000L);
+                }
+            }
+
+            @Test
+            @DisplayName("재시도하지 않는 실패는 바로 실패로 기록한다")
+            void failsImmediatelyForNonRetryableFailure() {
+                given(client.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.UNAUTHORIZED, "인증 실패"));
+
+                processor.process(WORK);
+
+                verify(jobs).fail(JOB_ID);
+                verify(jobs, never()).scheduleRetry(anyLong(), any());
+            }
+
+            @Test
+            @DisplayName("첫 시도부터 재시도 기간이 지났으면 실패로 기록한다")
+            void failsAfterRetryPeriod() {
+                given(client.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류"));
+
+                processor.process(workAttempted(LocalDateTime.now().minusHours(4), 20));
+
+                verify(jobs).fail(JOB_ID);
+                verify(jobs, never()).scheduleRetry(anyLong(), any());
+            }
+
+            @Test
+            @DisplayName("재시도를 예약하기 전에 작업이 취소됐으면 취소로 기록한다")
+            void logsCancellationWhenRetryCannotBeScheduled() {
+                given(client.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
+                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(false);
+
+                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiReply.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "cancelReason")))
+                            .containsExactly("CANCELLED", "already_cancelled");
+                }
+                verify(jobs, never()).fail(anyLong());
             }
         }
 
@@ -317,6 +405,11 @@ class AiReplyJobProcessorTest {
                 verifyNoInteractions(commentService);
             }
         }
+    }
+
+    private static AiReplyJobs.Work workAttempted(LocalDateTime firstAttemptedAt, int consecutiveFailures) {
+        return new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
+                new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures));
     }
 
     private Passage passage(Chapter chapter, int sequence, String text) {

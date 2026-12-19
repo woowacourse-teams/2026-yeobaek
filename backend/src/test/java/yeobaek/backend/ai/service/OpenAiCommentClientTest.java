@@ -10,7 +10,11 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +38,7 @@ class OpenAiCommentClientTest {
     private volatile int status;
     private volatile String body;
     private volatile boolean delayed;
+    private volatile Map<String, String> headers = Map.of();
 
     @BeforeEach
     void startProvider() throws IOException {
@@ -107,6 +112,52 @@ class OpenAiCommentClientTest {
             respondWith(429, null);
 
             assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.RATE_LIMITED);
+        }
+
+        @Test
+        @DisplayName("retry-after-ms가 있으면 Retry-After보다 먼저 대기 시간으로 쓴다")
+        void prefersRetryAfterMilliseconds() {
+            headers = Map.of("retry-after-ms", "1500", "Retry-After", "7");
+            respondWith(429, "{}");
+
+            assertThat(retryAfterOfFailure()).isEqualTo(Duration.ofMillis(1_500));
+        }
+
+        @Test
+        @DisplayName("Retry-After의 초 값을 대기 시간으로 쓴다")
+        void readsRetryAfterSeconds() {
+            headers = Map.of("Retry-After", "7");
+            respondWith(503, "{}");
+
+            assertThat(retryAfterOfFailure()).isEqualTo(Duration.ofSeconds(7));
+        }
+
+        @Test
+        @DisplayName("Retry-After가 HTTP 날짜면 지금부터 그 시각까지를 대기 시간으로 쓴다")
+        void readsRetryAfterDate() {
+            ZonedDateTime retryAt = ZonedDateTime.now(ZoneOffset.UTC).plusMinutes(2);
+            headers = Map.of("Retry-After", DateTimeFormatter.RFC_1123_DATE_TIME.format(retryAt));
+            respondWith(503, "{}");
+
+            assertThat(retryAfterOfFailure()).isBetween(Duration.ofSeconds(100), Duration.ofSeconds(120));
+        }
+
+        @Test
+        @DisplayName("대기 시간 헤더가 없거나 읽을 수 없으면 비워 둔다")
+        void ignoresMissingOrMalformedRetryAfter() {
+            headers = Map.of("Retry-After", "soon");
+            respondWith(503, "{}");
+
+            assertThat(retryAfterOfFailure()).isNull();
+        }
+
+        private Duration retryAfterOfFailure() {
+            try {
+                client().generateReply(REPLY_PROMPT);
+            } catch (AiGenerationException exception) {
+                return exception.getRetryAfter();
+            }
+            throw new AssertionError("AI 생성 실패가 발생해야 합니다.");
         }
     }
 
@@ -203,6 +254,7 @@ class OpenAiCommentClientTest {
                 exchange.sendResponseHeaders(status, -1);
                 return;
             }
+            headers.forEach(exchange.getResponseHeaders()::set);
             byte[] response = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, response.length);

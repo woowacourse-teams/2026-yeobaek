@@ -39,6 +39,10 @@ enum AiGenerationFailure {
 
     private final Retry retry;
 
+    boolean isRetryable() {
+        return retry != Retry.NONE;
+    }
+
     static AiGenerationFailure fromStatus(int status, String errorCode, String errorType) {
         if (status == TOO_MANY_REQUESTS_STATUS) {
             boolean quota = QUOTA_ERROR_TYPE.equals(errorType) || QUOTA_ERROR_CODES.contains(errorCode);
