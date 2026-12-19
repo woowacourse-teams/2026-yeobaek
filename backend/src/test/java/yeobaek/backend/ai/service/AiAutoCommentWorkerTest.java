@@ -33,13 +33,13 @@ class AiAutoCommentWorkerTest {
     private AiAutoCommentJobs jobs;
     @Mock
     private AiAutoCommentJobProcessor processor;
-    private AiGenerationDispatcher dispatcher;
+    private AiGenerationDispatcher<AiAutoCommentJobs.Work> dispatcher;
     private AiAutoCommentWorker worker;
 
     @BeforeEach
     void setUp() {
-        dispatcher = AiGenerationDispatcher.create("test-auto-comment-", 1);
-        worker = new AiAutoCommentWorker(jobCreator, jobs, processor, dispatcher);
+        dispatcher = AiGenerationDispatcher.create("test-auto-comment-", 1, jobs::claimPendingJob, processor::process);
+        worker = new AiAutoCommentWorker(jobCreator, dispatcher);
     }
 
     @AfterEach
@@ -109,7 +109,7 @@ class AiAutoCommentWorkerTest {
     @Test
     @DisplayName("선점한 자동 댓글 작업을 처리기에 넘긴다")
     void delegatesClaimedJob() {
-        var work = new AiAutoCommentJobs.Work(1L, 2L, new PassageRange(3, 4),
+        var work = new AiAutoCommentJobs.Work(1L, 1, 2L, new PassageRange(3, 4),
                 new AiGenerationAttempts(LocalDateTime.now(), 0));
         given(jobs.claimPendingJob()).willReturn(Optional.of(work), Optional.empty());
 

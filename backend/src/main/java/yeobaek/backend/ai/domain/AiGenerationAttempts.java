@@ -18,12 +18,16 @@ public record AiGenerationAttempts(LocalDateTime firstAttemptedAt, int consecuti
 
     public Optional<LocalDateTime> nextAttemptAfterFailure(AiRetryBackoff backoff, LocalDateTime failedAt,
                                                            Duration retryAfter, AiRetryJitter jitter) {
-        if (!failedAt.isBefore(firstAttemptedAt.plus(RETRY_PERIOD))) {
+        if (isRetryPeriodOverAt(failedAt)) {
             return Optional.empty();
         }
         if (retryAfter != null) {
             return Optional.of(failedAt.plus(retryAfter));
         }
         return Optional.of(failedAt.plus(jitter.shorten(backoff.delayAfter(consecutiveFailures + 1))));
+    }
+
+    public boolean isRetryPeriodOverAt(LocalDateTime at) {
+        return !at.isBefore(firstAttemptedAt.plus(RETRY_PERIOD));
     }
 }

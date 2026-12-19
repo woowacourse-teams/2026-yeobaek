@@ -8,6 +8,7 @@ import static yeobaek.backend.ai.domain.AiAutoCommentJob.Status.PENDING;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,9 +63,9 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @Test
     @DisplayName("재시도를 예약하면 대기로 되돌리고 연속 실패 수를 늘린다")
     void returnsWorkToPending() {
-        jobs.claimPendingJob().orElseThrow();
+        AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
 
-        assertThat(jobs.scheduleRetry(jobId, LocalDateTime.now().plusMinutes(1))).isTrue();
+        assertThat(jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1))).isTrue();
 
         assertThat(storedJob())
                 .extracting(AiAutoCommentJob::getStatus, AiAutoCommentJob::getConsecutiveFailures)
@@ -79,8 +80,8 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @Test
     @DisplayName("다음 시도 시각이 오지 않은 작업은 선점하지 않는다")
     void skipsWorkBeforeNextAttemptTime() {
-        jobs.claimPendingJob().orElseThrow();
-        jobs.scheduleRetry(jobId, LocalDateTime.now().plusMinutes(1));
+        AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
+        jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1));
         entityManager.clear();
 
         assertThat(jobs.claimPendingJob()).isEmpty();
@@ -90,7 +91,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @DisplayName("다음 시도 시각이 지난 작업은 첫 시도 시각을 유지하고 연속 실패 수를 이어 받아 다시 선점한다")
     void keepsAttemptHistory() {
         AiAutoCommentJobs.Work first = jobs.claimPendingJob().orElseThrow();
-        jobs.scheduleRetry(jobId, LocalDateTime.now().minusSeconds(1));
+        jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1));
         entityManager.clear();
 
         AiAutoCommentJobs.Work retried = jobs.claimPendingJob().orElseThrow();
@@ -103,11 +104,27 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @Test
     @DisplayName("취소된 작업은 재시도를 예약하지 않는다")
     void keepsCancellation() {
-        jobs.claimPendingJob().orElseThrow();
-        jobs.cancel(jobId);
+        AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
+        jobs.cancel(work);
 
-        assertThat(jobs.scheduleRetry(jobId, LocalDateTime.now())).isFalse();
+        assertThat(jobs.scheduleRetry(work, LocalDateTime.now())).isFalse();
         assertThat(storedJob().getStatus()).isEqualTo(CANCELLED);
+    }
+
+    @Test
+    @DisplayName("처리 기한이 지난 작업은 응답을 받지 못한 실패로 세고 다시 선점한다")
+    void reclaimsExpiredWork() {
+        AiAutoCommentJobs.Work stale = jobs.claimPendingJob().orElseThrow();
+        entityManager.createNativeQuery("UPDATE ai_auto_comment_jobs SET lease_until = :expiredAt WHERE id = :jobId")
+                .setParameter("expiredAt", LocalDateTime.now().minusSeconds(1))
+                .setParameter("jobId", jobId)
+                .executeUpdate();
+        entityManager.clear();
+
+        AiAutoCommentJobs.Work recovered = jobs.claimPendingJob().orElseThrow();
+
+        assertThat(recovered.attempts().consecutiveFailures()).isEqualTo(1);
+        assertThat(List.of(jobs.fail(stale), jobs.scheduleRetry(stale, LocalDateTime.now()))).containsOnly(false);
     }
 
     private AiAutoCommentJob storedJob() {

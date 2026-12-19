@@ -26,6 +26,7 @@ import yeobaek.backend.ai.repository.AiReplyJobRepository;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
 import yeobaek.backend.book.domain.vo.SentenceContent;
@@ -38,6 +39,7 @@ import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.support.IntegrationTest;
+import yeobaek.backend.support.LogCapture;
 
 class AiReplyJobsTest extends IntegrationTest {
 
@@ -51,6 +53,8 @@ class AiReplyJobsTest extends IntegrationTest {
     private Club club;
     private Member writer;
     private AiParticipant participant;
+    private ClubMember membership;
+    private Sentence sentence;
     private Comment question;
 
     @BeforeEach
@@ -65,13 +69,14 @@ class AiReplyJobsTest extends IntegrationTest {
         entityManager.persist(club);
         writer = new Member(new Nickname("질문한 회원"));
         entityManager.persist(writer);
-        var membership = new ClubMember(writer, club);
+        membership = new ClubMember(writer, club);
         entityManager.persist(membership);
         var persona = new AiPersona("독서 친구", "book-covers/ai-personas/image", "함께 생각한다");
         entityManager.persist(persona);
         participant = new AiParticipant(club, persona);
         entityManager.persist(participant);
-        question = Comment.question(membership, passage.getSentences().getFirst(), new CommentContent("어떤 의미인가요?"),
+        sentence = passage.getSentences().getFirst();
+        question = Comment.question(membership, sentence, new CommentContent("어떤 의미인가요?"),
                 participant);
         entityManager.persist(question);
     }
@@ -156,7 +161,7 @@ class AiReplyJobsTest extends IntegrationTest {
             enqueueQuestion();
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
 
-            assertThat(jobs.lockProcessing(work.id())).isTrue();
+            assertThat(jobs.lockForPublication(work)).isEqualTo(PROCESSING);
         }
 
         @Test
@@ -164,9 +169,9 @@ class AiReplyJobsTest extends IntegrationTest {
         void rejectsCancelledWork() {
             enqueueQuestion();
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
-            jobs.cancel(work.id());
+            jobs.cancel(work);
 
-            assertThat(jobs.lockProcessing(work.id())).isFalse();
+            assertThat(jobs.lockForPublication(work)).isEqualTo(CANCELLED);
         }
     }
 
@@ -199,10 +204,10 @@ class AiReplyJobsTest extends IntegrationTest {
         @DisplayName("이미 게시를 마친 답변 작업은 질문 ID로 취소해도 완료 상태를 유지한다")
         void retainsSucceededWork() {
             Long jobId = enqueueQuestion();
-            jobs.claimPendingJob().orElseThrow();
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
             Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
             entityManager.persist(reply);
-            jobs.succeed(jobId, reply.getId());
+            jobs.succeed(work, reply.getId());
 
             jobs.cancelForQuestion(question.getId());
 
@@ -219,9 +224,9 @@ class AiReplyJobsTest extends IntegrationTest {
         @DisplayName("처리 중인 작업의 생성 실패를 저장한다")
         void failsProcessingWork() {
             Long jobId = enqueueQuestion();
-            jobs.claimPendingJob().orElseThrow();
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
 
-            jobs.fail(jobId);
+            jobs.fail(work);
 
             assertThat(storedJob(jobId).getStatus()).isEqualTo(FAILED);
         }
@@ -235,10 +240,10 @@ class AiReplyJobsTest extends IntegrationTest {
         @DisplayName("취소 뒤 도착한 생성 실패는 취소 상태를 유지한다")
         void retainsCancellationAfterLateFailure() {
             Long jobId = enqueueQuestion();
-            jobs.claimPendingJob().orElseThrow();
-            jobs.cancel(jobId);
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+            jobs.cancel(work);
 
-            jobs.fail(jobId);
+            jobs.fail(work);
 
             assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
         }
@@ -252,10 +257,10 @@ class AiReplyJobsTest extends IntegrationTest {
         @DisplayName("재시도를 예약하면 대기로 되돌리고 연속 실패 수를 늘린다")
         void returnsWorkToPending() {
             Long jobId = enqueueQuestion();
-            jobs.claimPendingJob().orElseThrow();
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
             LocalDateTime nextAttemptAt = LocalDateTime.now().plusMinutes(1);
 
-            assertThat(jobs.scheduleRetry(jobId, nextAttemptAt)).isTrue();
+            assertThat(jobs.scheduleRetry(work, nextAttemptAt)).isTrue();
 
             assertThat(storedJob(jobId))
                     .extracting(AiReplyJob::getStatus, AiReplyJob::getConsecutiveFailures)
@@ -270,9 +275,9 @@ class AiReplyJobsTest extends IntegrationTest {
         @Test
         @DisplayName("다음 시도 시각이 오지 않은 작업은 선점하지 않는다")
         void skipsWorkBeforeNextAttemptTime() {
-            Long jobId = enqueueQuestion();
-            jobs.claimPendingJob().orElseThrow();
-            jobs.scheduleRetry(jobId, LocalDateTime.now().plusMinutes(1));
+            enqueueQuestion();
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+            jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1));
             entityManager.clear();
 
             assertThat(jobs.claimPendingJob()).isEmpty();
@@ -281,9 +286,9 @@ class AiReplyJobsTest extends IntegrationTest {
         @Test
         @DisplayName("다음 시도 시각이 지난 작업은 첫 시도 시각을 유지하고 연속 실패 수를 이어 받아 다시 선점한다")
         void keepsAttemptHistory() {
-            Long jobId = enqueueQuestion();
+            enqueueQuestion();
             AiReplyJobs.Work first = jobs.claimPendingJob().orElseThrow();
-            jobs.scheduleRetry(jobId, LocalDateTime.now().minusSeconds(1));
+            jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1));
             entityManager.clear();
 
             AiReplyJobs.Work retried = jobs.claimPendingJob().orElseThrow();
@@ -297,17 +302,137 @@ class AiReplyJobsTest extends IntegrationTest {
         @DisplayName("취소된 작업은 재시도를 예약하지 않는다")
         void keepsCancellation() {
             Long jobId = enqueueQuestion();
-            jobs.claimPendingJob().orElseThrow();
-            jobs.cancel(jobId);
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+            jobs.cancel(work);
 
-            assertThat(jobs.scheduleRetry(jobId, LocalDateTime.now())).isFalse();
+            assertThat(jobs.scheduleRetry(work, LocalDateTime.now())).isFalse();
             assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
+        }
+    }
+
+    @Nested
+    @DisplayName("멈춘 처리의 복구")
+    class Recovery {
+
+        @Test
+        @DisplayName("처리 기한이 남은 작업은 다시 선점하지 않는다")
+        void keepsWorkWithinLease() {
+            enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+            entityManager.flush();
+            entityManager.clear();
+
+            assertThat(jobs.claimPendingJob()).isEmpty();
+        }
+
+        /**
+         * 목적: 처리하던 서버가 멈춰도 그 작업을 처리 중으로 영원히 남기지 않고 다른 처리가 이어받게 한다.
+         * 방법: 처리 기한이 지난 처리 중 작업을 다시 선점하고, 응답을 받지 못한 실패로 세는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 중단 복구.
+         */
+        @Test
+        @DisplayName("처리 기한이 지난 작업은 응답을 받지 못한 실패로 세고 다시 선점한다")
+        void reclaimsExpiredWork() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work stopped = jobs.claimPendingJob().orElseThrow();
+            expireLease(jobId);
+
+            try (var logs = new LogCapture(AiReplyJobs.class.getName())) {
+                AiReplyJobs.Work recovered = jobs.claimPendingJob().orElseThrow();
+
+                var event = logs.event("aiReply.recoverExpiredJob", "recovered");
+                assertThat(List.of(logs.field(event, "aiReplyJobId"), logs.field(event, "recoveries"),
+                        logs.field(event, "consecutiveFailures"))).containsExactly(jobId, 1, 1);
+                assertThat(recovered)
+                        .extracting(AiReplyJobs.Work::id, AiReplyJobs.Work::claimCount)
+                        .containsExactly(jobId, stopped.claimCount() + 1);
+                assertThat(recovered.attempts().consecutiveFailures()).isEqualTo(1);
+            }
+        }
+
+        /**
+         * 목적: 멈춘 줄 알았던 처리가 뒤늦게 실패해도, 작업을 이어받은 처리의 진행을 뒤집지 않게 한다.
+         * 방법: 처리 기한이 지나 다른 처리가 선점한 뒤, 먼저 선점한 처리로 실패와 재시도 예약을 기록해 본다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 중단 복구.
+         */
+        @Test
+        @DisplayName("작업을 이어받은 뒤에는 먼저 선점한 처리의 실패를 반영하지 않는다")
+        void ignoresFailureOfStaleWork() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work stale = jobs.claimPendingJob().orElseThrow();
+            expireLease(jobId);
+            jobs.claimPendingJob().orElseThrow();
+
+            assertThat(List.of(jobs.fail(stale), jobs.scheduleRetry(stale, LocalDateTime.now()))).containsOnly(false);
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(PROCESSING);
+        }
+
+        /**
+         * 목적: 두 처리가 같은 작업을 생성했을 때, 이어받은 처리가 실패해도 먼저 선점한 처리가 만든 답변을 버리지 않는다.
+         * 방법: 이어받은 처리가 실패를 기록한 뒤, 먼저 선점한 처리가 답변을 게시할 수 있는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 중단 복구.
+         */
+        @Test
+        @DisplayName("이어받은 처리가 실패해도 먼저 선점한 처리가 성공한 답변은 게시한다")
+        void publishesStaleSuccessAfterCurrentFailure() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work stale = jobs.claimPendingJob().orElseThrow();
+            expireLease(jobId);
+            AiReplyJobs.Work current = jobs.claimPendingJob().orElseThrow();
+            jobs.fail(current);
+
+            assertThat(jobs.lockForPublication(stale)).isEqualTo(FAILED);
+            Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
+            entityManager.persist(reply);
+            jobs.succeed(stale, reply.getId());
+
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(SUCCEEDED);
+        }
+
+        @Test
+        @DisplayName("재시도 기간이 지난 멈춘 작업은 실패로 끝내고 다음 대기 작업을 선점한다")
+        void failsExpiredWorkAfterRetryPeriod() {
+            Long stoppedJobId = enqueueQuestion();
+            jobs.claimPendingJob().orElseThrow();
+            entityManager.createNativeQuery("""
+                    UPDATE ai_reply_jobs SET first_attempted_at = :firstAttemptedAt WHERE id = :jobId
+                    """)
+                    .setParameter("firstAttemptedAt", LocalDateTime.now().minusHours(4))
+                    .setParameter("jobId", stoppedJobId)
+                    .executeUpdate();
+            expireLease(stoppedJobId);
+            Long nextJobId = enqueueAnotherQuestion();
+
+            try (var logs = new LogCapture(AiReplyJobs.class.getName())) {
+                AiReplyJobs.Work claimed = jobs.claimPendingJob().orElseThrow();
+
+                var event = logs.event("aiReply.recoverExpiredJob", "failure");
+                assertThat(List.of(logs.field(event, "aiReplyJobId"), logs.field(event, "jobStatus")))
+                        .containsExactly(stoppedJobId, "FAILED");
+                assertThat(claimed.id()).isEqualTo(nextJobId);
+            }
+            assertThat(storedJob(stoppedJobId).getStatus()).isEqualTo(FAILED);
+        }
+
+        private void expireLease(Long jobId) {
+            entityManager.createNativeQuery("UPDATE ai_reply_jobs SET lease_until = :expiredAt WHERE id = :jobId")
+                    .setParameter("expiredAt", LocalDateTime.now().minusSeconds(1))
+                    .setParameter("jobId", jobId)
+                    .executeUpdate();
+            entityManager.clear();
         }
     }
 
     private Long enqueueQuestion() {
         jobs.enqueue(club.getId(), question.getId(), writer.getId(), participant.getId());
         return repository.findAllByQuestionCommentIdIn(List.of(question.getId())).getFirst().getId();
+    }
+
+    private Long enqueueAnotherQuestion() {
+        var another = Comment.question(membership, sentence, new CommentContent("다른 질문입니다."), participant);
+        entityManager.persist(another);
+        jobs.enqueue(club.getId(), another.getId(), writer.getId(), participant.getId());
+        return repository.findAllByQuestionCommentIdIn(List.of(another.getId())).getFirst().getId();
     }
 
     private AiReplyJob storedJob(Long jobId) {

@@ -27,13 +27,13 @@ class AiReplyWorkerTest {
     private AiReplyJobs jobs;
     @Mock
     private AiReplyJobProcessor processor;
-    private AiGenerationDispatcher dispatcher;
+    private AiGenerationDispatcher<AiReplyJobs.Work> dispatcher;
     private AiReplyWorker worker;
 
     @BeforeEach
     void setUp() {
-        dispatcher = AiGenerationDispatcher.create("test-reply-", 1);
-        worker = new AiReplyWorker(jobs, processor, dispatcher);
+        dispatcher = AiGenerationDispatcher.create("test-reply-", 1, jobs::claimPendingJob, processor::process);
+        worker = new AiReplyWorker(dispatcher);
     }
 
     @AfterEach
@@ -44,7 +44,7 @@ class AiReplyWorkerTest {
     @Test
     @DisplayName("선점한 대기 작업을 처리기에 넘긴다")
     void delegatesClaimedJob() {
-        var work = new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
+        var work = new AiReplyJobs.Work(JOB_ID, 1, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
                 new AiGenerationAttempts(LocalDateTime.now(), 0));
         given(jobs.claimPendingJob()).willReturn(Optional.of(work), Optional.empty());
 

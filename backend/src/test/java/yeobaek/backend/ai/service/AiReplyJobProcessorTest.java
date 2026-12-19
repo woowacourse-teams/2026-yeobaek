@@ -2,6 +2,7 @@ package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -29,6 +30,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.book.domain.Author;
 import yeobaek.backend.book.domain.AuthorBook;
@@ -52,6 +54,7 @@ import yeobaek.backend.support.LogCapture;
 class AiReplyJobProcessorTest {
 
     private static final long JOB_ID = 3L;
+    private static final int CLAIM_COUNT = 1;
     private static final long AI_PARTICIPANT_ID = 4L;
     private static final long QUESTION_COMMENT_ID = 5L;
     private static final long REPLY_COMMENT_ID = 6L;
@@ -98,7 +101,7 @@ class AiReplyJobProcessorTest {
 
             processor.process(WORK);
 
-            verify(jobs).cancel(JOB_ID);
+            verify(jobs).cancel(sameJob());
             verifyNoInteractions(client, commentService);
         }
 
@@ -110,7 +113,7 @@ class AiReplyJobProcessorTest {
 
             processor.process(WORK);
 
-            verify(jobs).cancel(JOB_ID);
+            verify(jobs).cancel(sameJob());
             verifyNoInteractions(client, commentService);
         }
     }
@@ -183,10 +186,11 @@ class AiReplyJobProcessorTest {
         @DisplayName("작업 도중 예외가 발생하면 답변을 게시하지 않고 실패를 기록한다")
         void recordsFailure() {
             given(client.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
+            given(jobs.fail(sameJob())).willReturn(true);
 
             processor.process(WORK);
 
-            verify(jobs).fail(JOB_ID);
+            verify(jobs).fail(sameJob());
             verifyNoInteractions(commentService);
         }
 
@@ -194,7 +198,7 @@ class AiReplyJobProcessorTest {
         @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남긴다")
         void logsFailureAsError() {
             given(client.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
-            given(jobs.fail(JOB_ID)).willReturn(true);
+            given(jobs.fail(sameJob())).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
                 processor.process(WORK);
@@ -211,7 +215,7 @@ class AiReplyJobProcessorTest {
         void logsGenerationFailureType() {
             given(client.generateReply(any())).willThrow(new AiGenerationException(
                     AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
-            given(jobs.fail(JOB_ID)).willReturn(true);
+            given(jobs.fail(sameJob())).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
                 processor.process(WORK);
@@ -236,15 +240,15 @@ class AiReplyJobProcessorTest {
             void schedulesRetryForRetryableFailure() {
                 given(client.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NO_RESPONSE, "응답 없음"));
-                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
+                given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
                 LocalDateTime before = LocalDateTime.now();
 
                 processor.process(WORK);
 
                 ArgumentCaptor<LocalDateTime> nextAttemptAt = ArgumentCaptor.forClass(LocalDateTime.class);
-                verify(jobs).scheduleRetry(eq(JOB_ID), nextAttemptAt.capture());
+                verify(jobs).scheduleRetry(sameJob(), nextAttemptAt.capture());
                 assertThat(nextAttemptAt.getValue()).isAfter(before);
-                verify(jobs, never()).fail(anyLong());
+                verify(jobs, never()).fail(any());
                 verifyNoInteractions(commentService);
             }
 
@@ -253,7 +257,7 @@ class AiReplyJobProcessorTest {
             void logsScheduledRetry() {
                 given(client.generateReply(any())).willThrow(new AiGenerationException(
                         AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
-                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(true);
+                given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
 
                 try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
                     processor.process(workAttempted(LocalDateTime.now(), 1));
@@ -271,11 +275,12 @@ class AiReplyJobProcessorTest {
             void failsImmediatelyForNonRetryableFailure() {
                 given(client.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.UNAUTHORIZED, "인증 실패"));
+                given(jobs.fail(sameJob())).willReturn(true);
 
                 processor.process(WORK);
 
-                verify(jobs).fail(JOB_ID);
-                verify(jobs, never()).scheduleRetry(anyLong(), any());
+                verify(jobs).fail(sameJob());
+                verify(jobs, never()).scheduleRetry(any(), any());
             }
 
             @Test
@@ -283,11 +288,12 @@ class AiReplyJobProcessorTest {
             void failsAfterRetryPeriod() {
                 given(client.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류"));
+                given(jobs.fail(sameJob())).willReturn(true);
 
                 processor.process(workAttempted(LocalDateTime.now().minusHours(4), 20));
 
-                verify(jobs).fail(JOB_ID);
-                verify(jobs, never()).scheduleRetry(anyLong(), any());
+                verify(jobs).fail(sameJob());
+                verify(jobs, never()).scheduleRetry(any(), any());
             }
 
             @Test
@@ -295,7 +301,8 @@ class AiReplyJobProcessorTest {
             void logsCancellationWhenRetryCannotBeScheduled() {
                 given(client.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
-                given(jobs.scheduleRetry(eq(JOB_ID), any())).willReturn(false);
+                given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
+                given(jobs.statusOf(sameJob())).willReturn(AiReplyJob.Status.CANCELLED);
 
                 try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
                     processor.process(WORK);
@@ -304,7 +311,30 @@ class AiReplyJobProcessorTest {
                     assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "cancelReason")))
                             .containsExactly("CANCELLED", "already_cancelled");
                 }
-                verify(jobs, never()).fail(anyLong());
+                verify(jobs, never()).fail(any());
+            }
+
+            /**
+             * 목적: 처리 기한이 지나 다른 처리가 이어받은 작업을, 늦게 끝난 처리의 실패가 재시도 대기로 되돌리지 않게 한다.
+             * 방법: 재시도 예약이 거절된 작업이 아직 처리 중이면, 실패를 기록하지 않고 그 이유를 로그에 남기는지 확인한다.
+             * 근거: backend/docs/비기능_요구사항.md의 AI 생성 중단 복구.
+             */
+            @Test
+            @DisplayName("다른 처리가 이어받은 작업이면 늦게 끝난 처리의 실패를 기록하지 않는다")
+            void ignoresFailureOfSupersededWork() {
+                given(client.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
+                given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
+                given(jobs.statusOf(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
+
+                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiReply.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
+                            .containsExactly("PROCESSING", "superseded");
+                }
+                verify(jobs, never()).fail(any());
             }
         }
 
@@ -325,7 +355,7 @@ class AiReplyJobProcessorTest {
                 processor.process(WORK);
 
                 verify(commentService).publishAiReply(question, participant, ANSWER);
-                verify(jobs).succeed(JOB_ID, REPLY_COMMENT_ID);
+                verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID));
             }
 
             @Test
@@ -350,7 +380,7 @@ class AiReplyJobProcessorTest {
             private void givenPublishableJob(Comment reply) {
                 given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID))
                         .willReturn(Optional.of(participant));
-                given(jobs.lockProcessing(JOB_ID)).willReturn(true);
+                given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
                 given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
                 given(commentService.publishAiReply(question, participant, ANSWER)).willReturn(reply);
                 given(reply.getId()).willReturn(REPLY_COMMENT_ID);
@@ -366,23 +396,41 @@ class AiReplyJobProcessorTest {
             void skipsCancelledWork() {
                 given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID))
                         .willReturn(Optional.of(participant));
-                given(jobs.lockProcessing(JOB_ID)).willReturn(false);
+                given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.CANCELLED);
 
                 processor.process(WORK);
 
                 verifyNoInteractions(commentService);
-                verify(jobs, never()).succeed(anyLong(), anyLong());
+                verify(jobs, never()).succeed(any(), anyLong());
+            }
+
+            @Test
+            @DisplayName("같은 작업을 맡았던 다른 처리가 먼저 게시했으면 생성한 답변을 게시하지 않는다")
+            void skipsWorkPublishedByAnotherClaim() {
+                given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID))
+                        .willReturn(Optional.of(participant));
+                given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.SUCCEEDED);
+
+                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiReply.process", "success");
+                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
+                            .containsExactly("SUCCEEDED", "already_published");
+                }
+                verifyNoInteractions(commentService);
+                verify(jobs, never()).succeed(any(), anyLong());
             }
 
             @Test
             @DisplayName("생성 중 AI가 추방됐으면 답변 대신 취소를 기록한다")
             void cancelsWhenParticipantWasExpelledDuringGeneration() {
                 given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
-                given(jobs.lockProcessing(JOB_ID)).willReturn(true);
+                given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
 
                 processor.process(WORK);
 
-                verify(jobs).cancel(JOB_ID);
+                verify(jobs).cancel(sameJob());
                 verifyNoInteractions(commentService);
             }
 
@@ -391,7 +439,7 @@ class AiReplyJobProcessorTest {
             void cancelsWhenQuestionWasDeletedDuringGeneration() {
                 given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID))
                         .willReturn(Optional.of(participant));
-                given(jobs.lockProcessing(JOB_ID)).willReturn(true);
+                given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
                 given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.empty());
 
                 try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
@@ -401,15 +449,19 @@ class AiReplyJobProcessorTest {
                     assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "cancelReason")))
                             .containsExactly("CANCELLED", "question_deleted");
                 }
-                verify(jobs).cancel(JOB_ID);
+                verify(jobs).cancel(sameJob());
                 verifyNoInteractions(commentService);
             }
         }
     }
 
     private static AiReplyJobs.Work workAttempted(LocalDateTime firstAttemptedAt, int consecutiveFailures) {
-        return new AiReplyJobs.Work(JOB_ID, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
+        return new AiReplyJobs.Work(JOB_ID, CLAIM_COUNT, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
                 new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures));
+    }
+
+    private static AiReplyJobs.Work sameJob() {
+        return argThat(work -> work.id() == JOB_ID && work.claimCount() == CLAIM_COUNT);
     }
 
     private Passage passage(Chapter chapter, int sequence, String text) {

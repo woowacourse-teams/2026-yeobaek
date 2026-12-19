@@ -8,38 +8,45 @@ import java.util.concurrent.Semaphore;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-final class AiGenerationDispatcher implements AutoCloseable {
+final class AiGenerationDispatcher<T> implements AutoCloseable {
 
     private static final int MIN_CONCURRENCY = 1;
 
     private final Semaphore slots;
     private final ExecutorService executor;
+    private final Supplier<Optional<T>> claim;
+    private final Consumer<T> process;
 
-    private AiGenerationDispatcher(int concurrency, ExecutorService executor) {
+    private AiGenerationDispatcher(int concurrency, ExecutorService executor, Supplier<Optional<T>> claim,
+                                   Consumer<T> process) {
         this.slots = new Semaphore(concurrency);
         this.executor = executor;
+        this.claim = claim;
+        this.process = process;
     }
 
-    static AiGenerationDispatcher create(String threadNamePrefix, int concurrency) {
+    static <T> AiGenerationDispatcher<T> create(String threadNamePrefix, int concurrency, Supplier<Optional<T>> claim,
+                                                Consumer<T> process) {
         if (concurrency < MIN_CONCURRENCY) {
             throw new IllegalArgumentException("AI 생성 동시 처리 수는 1 이상이어야 합니다.");
         }
-        return new AiGenerationDispatcher(concurrency,
-                Executors.newFixedThreadPool(concurrency, Thread.ofPlatform().name(threadNamePrefix, 0).factory()));
+        return new AiGenerationDispatcher<>(concurrency,
+                Executors.newFixedThreadPool(concurrency, Thread.ofPlatform().name(threadNamePrefix, 0).factory()),
+                claim, process);
     }
 
-    <T> void dispatch(Supplier<Optional<T>> claim, Consumer<T> process) {
+    void dispatch() {
         while (slots.tryAcquire()) {
-            Optional<T> work = claimHoldingSlot(claim);
+            Optional<T> work = claimHoldingSlot();
             if (work.isEmpty()) {
                 slots.release();
                 return;
             }
-            submit(work.orElseThrow(), process);
+            submit(work.orElseThrow());
         }
     }
 
-    private <T> Optional<T> claimHoldingSlot(Supplier<Optional<T>> claim) {
+    private Optional<T> claimHoldingSlot() {
         try {
             return claim.get();
         } catch (RuntimeException exception) {
@@ -48,7 +55,7 @@ final class AiGenerationDispatcher implements AutoCloseable {
         }
     }
 
-    private <T> void submit(T work, Consumer<T> process) {
+    private void submit(T work) {
         try {
             executor.execute(() -> {
                 try {

@@ -44,6 +44,9 @@ public class AiReplyJobProcessor {
     private static final String QUESTION_DELETED = "question_deleted";
     private static final String AI_EXPELLED = "ai_expelled";
     private static final String ALREADY_CANCELLED = "already_cancelled";
+    private static final String SKIP_REASON = "skipReason";
+    private static final String ALREADY_PUBLISHED = "already_published";
+    private static final String SUPERSEDED = "superseded";
     private static final String RETRY_RESULT = "retry";
 
     private final AiReplyJobs jobs;
@@ -64,7 +67,7 @@ public class AiReplyJobProcessor {
         try {
             Preparation preparation = preparePrompt(work);
             if (preparation.cancelReason() != null) {
-                jobs.cancel(work.id());
+                jobs.cancel(work);
                 logCancelled(work, progress, preparation.cancelReason());
                 return;
             }
@@ -76,6 +79,10 @@ public class AiReplyJobProcessor {
 
             Publication publication = new TransactionTemplate(transactionManager)
                     .execute(status -> publish(work, answer));
+            if (publication == Publication.PUBLISHED_BY_ANOTHER_CLAIM) {
+                logPublishedByAnotherClaim(work, progress);
+                return;
+            }
             if (publication.replyCommentId() == null) {
                 logCancelled(work, progress, publication.cancelReason());
                 return;
@@ -134,24 +141,34 @@ public class AiReplyJobProcessor {
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
 
         // 작업 도중 상태가 바뀌었을 수 있으니 확인 (AI 추방, 질문 삭제 등)
-        if (!jobs.lockProcessing(work.id())) {
+        Status jobStatus = jobs.lockForPublication(work);
+        if (jobStatus == Status.SUCCEEDED) {
+            return Publication.PUBLISHED_BY_ANOTHER_CLAIM;
+        }
+        if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
 
         if (participant.isEmpty()) {
-            jobs.cancel(work.id());
+            jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);
         }
 
         Optional<Comment> question = comments.findByIdForUpdate(work.questionCommentId());
         if (question.isEmpty()) {
-            jobs.cancel(work.id());
+            jobs.cancel(work);
             return Publication.cancelled(QUESTION_DELETED);
         }
 
         Comment reply = commentService.publishAiReply(question.orElseThrow(), participant.orElseThrow(), content);
-        jobs.succeed(work.id(), reply.getId());
+        jobs.succeed(work, reply.getId());
         return new Publication(reply.getId(), null);
+    }
+
+    private void logPublishedByAnotherClaim(Work work, Progress progress) {
+        completionLog(log.atInfo(), work, progress, SUCCESS, Status.SUCCEEDED)
+                .addKeyValue(SKIP_REASON, ALREADY_PUBLISHED)
+                .log("같은 작업을 맡았던 다른 처리가 먼저 게시해 생성한 답변을 게시하지 않았습니다.");
     }
 
     private void logCancelled(Work work, Progress progress, String reason) {
@@ -177,8 +194,8 @@ public class AiReplyJobProcessor {
             retry(work, progress, exception, failedAt, nextAttemptAt.orElseThrow());
             return;
         }
-        if (!jobs.fail(work.id())) {
-            logFailureOfCancelledJob(work, progress, exception);
+        if (!jobs.fail(work)) {
+            logIgnoredFailure(work, progress, exception);
             return;
         }
         failureDetails(completionLog(log.atError(), work, progress, "failure", Status.FAILED), exception)
@@ -195,14 +212,26 @@ public class AiReplyJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        if (!jobs.scheduleRetry(work.id(), nextAttemptAt)) {
-            logFailureOfCancelledJob(work, progress, exception);
+        if (!jobs.scheduleRetry(work, nextAttemptAt)) {
+            logIgnoredFailure(work, progress, exception);
             return;
         }
         failureDetails(completionLog(log.atWarn(), work, progress, RETRY_RESULT, Status.PENDING), exception)
                 .addKeyValue("consecutiveFailures", work.attempts().consecutiveFailures() + 1)
                 .addKeyValue("retryDelayMs", Duration.between(failedAt, nextAttemptAt).toMillis())
                 .log("AI 답변 생성에 실패해 다시 시도합니다.");
+    }
+
+    private void logIgnoredFailure(Work work, Progress progress, RuntimeException exception) {
+        Status jobStatus = jobs.statusOf(work);
+        if (jobStatus == Status.CANCELLED) {
+            logFailureOfCancelledJob(work, progress, exception);
+            return;
+        }
+        completionLog(log.atInfo(), work, progress, SUCCESS, jobStatus)
+                .addKeyValue(SKIP_REASON, jobStatus == Status.SUCCEEDED ? ALREADY_PUBLISHED : SUPERSEDED)
+                .addKeyValue("errorType", exception.getClass().getSimpleName())
+                .log("다른 처리가 이어받은 답변 작업이라 이 처리의 생성 실패는 기록하지 않습니다.");
     }
 
     private void logFailureOfCancelledJob(Work work, Progress progress, RuntimeException exception) {
@@ -266,6 +295,8 @@ public class AiReplyJobProcessor {
     }
 
     private record Publication(Long replyCommentId, String cancelReason) {
+
+        private static final Publication PUBLISHED_BY_ANOTHER_CLAIM = new Publication(null, null);
 
         private static Publication cancelled(String reason) {
             return new Publication(null, reason);

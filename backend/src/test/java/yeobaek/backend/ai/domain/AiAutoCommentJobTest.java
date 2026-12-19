@@ -2,8 +2,10 @@ package yeobaek.backend.ai.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -31,5 +33,30 @@ class AiAutoCommentJobTest {
         ReflectionTestUtils.setField(job, "commentId", hasComment ? COMMENT_ID : null);
 
         assertThat(job.isRangeCovered()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("처리 기한이 지난 자동 댓글 작업도 응답을 받지 못한 실패로 세고 다시 처리한다")
+    void recoversExpiredJobAsFailure() {
+        LocalDateTime startedAt = LocalDateTime.of(2026, 12, 19, 9, 0);
+        AiAutoCommentJob job = new AiAutoCommentJob(PARTICIPANT_ID, new PassageRange(1, 1), startedAt);
+        job.startProcessing(startedAt);
+
+        AiGenerationAttempts attempts = job.recover(startedAt.plus(Duration.ofSeconds(60))).orElseThrow();
+
+        assertThat(attempts).isEqualTo(new AiGenerationAttempts(startedAt, 1));
+        assertThat(job.getClaim().getRecoveries()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("재시도 기간이 지난 자동 댓글 작업은 복구하지 않고 실패로 끝낸다")
+    void failsWhenRetryPeriodIsOver() {
+        LocalDateTime startedAt = LocalDateTime.of(2026, 12, 19, 9, 0);
+        AiAutoCommentJob job = new AiAutoCommentJob(PARTICIPANT_ID, new PassageRange(1, 1), startedAt);
+        job.startProcessing(startedAt);
+
+        assertThat(job.recover(startedAt.plus(Duration.ofHours(4)))).isEmpty();
+
+        assertThat(job.getStatus()).isEqualTo(AiAutoCommentJob.Status.FAILED);
     }
 }

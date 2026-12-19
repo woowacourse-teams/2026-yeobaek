@@ -44,6 +44,9 @@ public class AiAutoCommentJobProcessor {
     private static final String AI_PARTICIPANT_ID = "aiParticipantId";
     private static final String AI_EXPELLED = "ai_expelled";
     private static final String ALREADY_CANCELLED = "already_cancelled";
+    private static final String SKIP_REASON = "skipReason";
+    private static final String ALREADY_PUBLISHED = "already_published";
+    private static final String SUPERSEDED = "superseded";
     private static final String RETRY_RESULT = "retry";
 
     private final AiAutoCommentJobs jobs;
@@ -63,7 +66,7 @@ public class AiAutoCommentJobProcessor {
         try {
             Optional<PreparedComment> prepared = prepare(work);
             if (prepared.isEmpty()) {
-                jobs.cancel(work.id());
+                jobs.cancel(work);
                 logCancelled(work, progress, AI_EXPELLED);
                 return;
             }
@@ -76,6 +79,10 @@ public class AiAutoCommentJobProcessor {
 
             Publication publication = new TransactionTemplate(transactionManager)
                     .execute(status -> publish(work, sentenceId, content));
+            if (publication == Publication.PUBLISHED_BY_ANOTHER_CLAIM) {
+                logPublishedByAnotherClaim(work, progress);
+                return;
+            }
             if (publication.commentId() == null) {
                 logCancelled(work, progress, publication.cancelReason());
                 return;
@@ -134,20 +141,30 @@ public class AiAutoCommentJobProcessor {
         // 교착 상태를 피하기 위해 참여자 행 → 작업 행 순서로 잠금
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
 
-        if (!jobs.lockProcessing(work.id())) {
+        Status jobStatus = jobs.lockForPublication(work);
+        if (jobStatus == Status.SUCCEEDED) {
+            return Publication.PUBLISHED_BY_ANOTHER_CLAIM;
+        }
+        if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
 
         if (participant.isEmpty()) {
-            jobs.cancel(work.id());
+            jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);
         }
 
         Sentence sentence = sentences.findById(sentenceId)
                 .orElseThrow(() -> new IllegalStateException("자동 댓글을 달 문장이 존재하지 않습니다."));
         Comment comment = commentService.publishAiAutoComment(sentence, participant.orElseThrow(), content);
-        jobs.succeed(work.id(), comment.getId());
+        jobs.succeed(work, comment.getId());
         return new Publication(comment.getId(), null);
+    }
+
+    private void logPublishedByAnotherClaim(Work work, Progress progress) {
+        completionLog(log.atInfo(), work, progress, SUCCESS, Status.SUCCEEDED)
+                .addKeyValue(SKIP_REASON, ALREADY_PUBLISHED)
+                .log("같은 작업을 맡았던 다른 처리가 먼저 게시해 생성한 자동 댓글을 게시하지 않았습니다.");
     }
 
     private void logCancelled(Work work, Progress progress, String reason) {
@@ -163,8 +180,8 @@ public class AiAutoCommentJobProcessor {
             retry(work, progress, exception, failedAt, nextAttemptAt.orElseThrow());
             return;
         }
-        if (!jobs.fail(work.id())) {
-            logFailureOfCancelledJob(work, progress, exception);
+        if (!jobs.fail(work)) {
+            logIgnoredFailure(work, progress, exception);
             return;
         }
         failureDetails(completionLog(log.atError(), work, progress, "failure", Status.FAILED), exception)
@@ -181,14 +198,26 @@ public class AiAutoCommentJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        if (!jobs.scheduleRetry(work.id(), nextAttemptAt)) {
-            logFailureOfCancelledJob(work, progress, exception);
+        if (!jobs.scheduleRetry(work, nextAttemptAt)) {
+            logIgnoredFailure(work, progress, exception);
             return;
         }
         failureDetails(completionLog(log.atWarn(), work, progress, RETRY_RESULT, Status.PENDING), exception)
                 .addKeyValue("consecutiveFailures", work.attempts().consecutiveFailures() + 1)
                 .addKeyValue("retryDelayMs", Duration.between(failedAt, nextAttemptAt).toMillis())
                 .log("AI 자동 댓글 생성에 실패해 다시 시도합니다.");
+    }
+
+    private void logIgnoredFailure(Work work, Progress progress, RuntimeException exception) {
+        Status jobStatus = jobs.statusOf(work);
+        if (jobStatus == Status.CANCELLED) {
+            logFailureOfCancelledJob(work, progress, exception);
+            return;
+        }
+        completionLog(log.atInfo(), work, progress, SUCCESS, jobStatus)
+                .addKeyValue(SKIP_REASON, jobStatus == Status.SUCCEEDED ? ALREADY_PUBLISHED : SUPERSEDED)
+                .addKeyValue("errorType", exception.getClass().getSimpleName())
+                .log("다른 처리가 이어받은 자동 댓글 작업이라 이 처리의 생성 실패는 기록하지 않습니다.");
     }
 
     private void logFailureOfCancelledJob(Work work, Progress progress, RuntimeException exception) {
@@ -258,6 +287,8 @@ public class AiAutoCommentJobProcessor {
     }
 
     private record Publication(Long commentId, String cancelReason) {
+
+        private static final Publication PUBLISHED_BY_ANOTHER_CLAIM = new Publication(null, null);
 
         private static Publication cancelled(String reason) {
             return new Publication(null, reason);
