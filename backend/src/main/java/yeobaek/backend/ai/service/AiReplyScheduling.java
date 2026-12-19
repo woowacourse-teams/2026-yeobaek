@@ -20,7 +20,7 @@ class AiReplyScheduling {
 
     @Bean(defaultCandidate = false)
     @Qualifier("aiReplyDispatcher")
-    AiGenerationDispatcher aiReplyDispatcher(@Value("${yeobaek.ai.reply.concurrency:3}") int concurrency) {
+    AiGenerationDispatcher aiReplyDispatcher(@Value("${yeobaek.ai.reply.concurrency:6}") int concurrency) {
         return AiGenerationDispatcher.create("ai-reply-generation-", concurrency);
     }
 }

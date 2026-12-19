@@ -25,7 +25,7 @@ class AiAutoCommentScheduling {
     @Bean(defaultCandidate = false)
     @Qualifier("aiAutoCommentDispatcher")
     AiGenerationDispatcher aiAutoCommentDispatcher(
-            @Value("${yeobaek.ai.auto-comment.concurrency:2}") int concurrency) {
+            @Value("${yeobaek.ai.auto-comment.concurrency:4}") int concurrency) {
         return AiGenerationDispatcher.create("ai-auto-comment-generation-", concurrency);
     }
 }
