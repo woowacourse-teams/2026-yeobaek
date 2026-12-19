@@ -56,7 +56,8 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             where job.id = :jobId
                 and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
                                    yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING,
-                                   yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED)
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED,
+                                   yeobaek.backend.ai.domain.AiReplyJob$Status.REJECTED)
             """)
     int succeed(@Param("jobId") Long jobId, @Param("replyId") Long replyId);
 

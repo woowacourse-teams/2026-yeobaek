@@ -23,8 +23,9 @@ public record CommentResponseV2(
         Long questionTargetAiParticipantId,
         @Schema(description = "질문 대상 페르소나 이름", nullable = true) String questionTargetName,
         @Schema(description = "AI 답변 상태. PENDING이면 이 댓글 ID로 답변을 기다릴 수 있다. "
-                + "FAILED는 생성에 실패했지만 나중에 답변이 달릴 수 있고, REJECTED는 외부 AI가 정책 위반으로 거절해 "
-                + "답변하지 않는다. 연결된 작업이 없으면 null", nullable = true)
+                + "FAILED는 생성에 실패했지만 나중에 답변이 달릴 수 있다. REJECTED는 외부 AI가 정책 위반으로 거절했고 "
+                + "다시 시도하지 않지만, 같은 질문의 다른 처리가 성공하면 답변이 게시될 수 있다. "
+                + "연결된 작업이 없으면 null", nullable = true)
         AiReplyStatus aiReplyStatus
 ) {
 

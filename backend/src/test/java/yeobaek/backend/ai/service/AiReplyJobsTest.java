@@ -300,23 +300,26 @@ class AiReplyJobsTest extends IntegrationTest {
         }
 
         /**
-         * 목적: 답변하지 않는다고 앱에 알린 거절 작업에 뒤늦게 답변이 달리지 않게 한다.
-         * 방법: 이어받은 처리가 거절을 기록한 뒤, 먼저 선점한 처리의 성공 기록이 반영되지 않는지 확인한다.
+         * 목적: 두 처리가 같은 작업을 생성했을 때, 이어받은 처리가 거절돼도 먼저 선점한 처리가 만든 답변을 버리지 않는다.
+         * 방법: 이어받은 처리가 거절을 기록한 뒤, 먼저 선점한 처리가 답변을 게시할 수 있는지 확인한다.
          * 근거: docs/API.md의 AI 답변 기다리기 AI_REPLY_REJECTED.
          */
         @Test
-        @DisplayName("이어받은 처리가 거절하면 먼저 선점한 처리의 성공을 반영하지 않는다")
-        void keepsRejectionAgainstStaleSuccess() {
+        @DisplayName("이어받은 처리가 거절해도 먼저 선점한 처리가 성공한 답변은 게시한다")
+        void publishesStaleSuccessAfterCurrentRejection() {
             Long jobId = enqueueQuestion();
             AiReplyJobs.Work stale = jobs.claimPendingJob().orElseThrow();
             expireLease(jobId);
             jobs.reject(jobs.claimPendingJob().orElseThrow());
 
             assertThat(jobs.lockForPublication(stale)).isEqualTo(REJECTED);
-            jobs.succeed(stale, null);
-            jobs.cancel(stale);
+            Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
+            entityManager.persist(reply);
+            jobs.succeed(stale, reply.getId());
 
-            assertThat(storedJob(jobId).getStatus()).isEqualTo(REJECTED);
+            assertThat(storedJob(jobId))
+                    .extracting(AiReplyJob::getStatus, AiReplyJob::getReplyCommentId)
+                    .containsExactly(SUCCEEDED, reply.getId());
         }
     }
 

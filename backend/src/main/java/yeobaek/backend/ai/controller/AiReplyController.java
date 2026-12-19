@@ -59,7 +59,7 @@ public class AiReplyController {
                     content = @Content),
             @ApiResponse(responseCode = "400",
                     description = "AI_REPLY_JOB_NOT_FOUND, AI_REPLY_FAILED(나중에 답변이 달릴 수 있음), "
-                            + "AI_REPLY_REJECTED(정책 위반으로 거절해 답변하지 않음), AI_REPLY_CANCELLED 또는 접근·도서 오류",
+                            + "AI_REPLY_REJECTED(정책 위반으로 거절함, 다시 시도하지 않음), AI_REPLY_CANCELLED 또는 접근·도서 오류",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ErrorResponse.class)))
     })
