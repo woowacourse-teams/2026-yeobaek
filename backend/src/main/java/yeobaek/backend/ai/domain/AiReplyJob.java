@@ -111,6 +111,7 @@ public class AiReplyJob {
         PROCESSING,
         SUCCEEDED,
         FAILED,
+        REJECTED,
         CANCELLED
     }
 }

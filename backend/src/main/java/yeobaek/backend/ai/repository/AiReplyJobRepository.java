@@ -80,6 +80,14 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
 
     @Modifying(flushAutomatically = true)
     @Query("""
+            update AiReplyJob job set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.REJECTED
+            where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
+                and job.claim.count = :claimCount
+            """)
+    int reject(@Param("jobId") Long jobId, @Param("claimCount") int claimCount);
+
+    @Modifying(flushAutomatically = true)
+    @Query("""
             update AiReplyJob job
             set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
                 job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1

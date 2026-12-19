@@ -39,6 +39,7 @@ import yeobaek.backend.support.analytics.AnalyticsTracker;
 class AiReplyE2eTest extends E2eTest {
 
     private static final String FAILURE_QUESTION = "외부 호출 실패 시나리오";
+    private static final String REFUSED_QUESTION = "정책 거절 시나리오";
     private static final String WAITING_QUESTION = "함께 답변을 기다리는 질문";
     private static final CountDownLatch REPLY_REQUESTED = new CountDownLatch(1);
     private static final CountDownLatch RELEASE_REPLY = new CountDownLatch(1);
@@ -57,6 +58,17 @@ class AiReplyE2eTest extends E2eTest {
                 var prompt = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 if (prompt.contains(FAILURE_QUESTION)) {
                     exchange.sendResponseHeaders(401, -1);
+                    return;
+                }
+                if (prompt.contains(REFUSED_QUESTION)) {
+                    byte[] refusal = """
+                            {"status":"completed","output":[{"type":"message","content":[
+                              {"type":"refusal","refusal":"도와드릴 수 없습니다."}
+                            ]}]}
+                            """.getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, refusal.length);
+                    exchange.getResponseBody().write(refusal);
                     return;
                 }
                 if (prompt.contains(WAITING_QUESTION)) {
@@ -195,6 +207,29 @@ class AiReplyE2eTest extends E2eTest {
                 .then().log().ifValidationFails().statusCode(200)
                 .body("comments.commentId", hasItem(questionId))
                 .body("comments[0].aiReplyStatus", equalTo("FAILED"));
+    }
+
+    @Test
+    @DisplayName("외부 AI가 정책 위반으로 거절하면 질문을 보존하고 답변하지 않는다는 결과를 조회할 수 있다")
+    void reportsRejectionAndKeepsTheQuestion() {
+        long memberId = createMember(port, "거절된 질문자");
+        long bookId = createBook(port, "거절 검증 도서");
+        long clubId = createClub(port, memberId, bookId, "거절 검증 모임").clubId();
+        long sentenceId = findClubReadingIds(port, memberId, clubId).sentenceId();
+        long participantId = invite(memberId, clubId);
+
+        int questionId = ask(memberId, clubId, sentenceId, participantId, REFUSED_QUESTION);
+
+        memberRequest(port, memberId)
+                .get("/api/clubs/{clubId}/comments/{questionId}/ai-reply", clubId, questionId)
+                .then().log().ifValidationFails().statusCode(400)
+                .body("code", equalTo("AI_REPLY_REJECTED"));
+
+        memberRequest(port, memberId)
+                .post("/api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views", clubId, sentenceId)
+                .then().log().ifValidationFails().statusCode(200)
+                .body("comments.commentId", hasItem(questionId))
+                .body("comments[0].aiReplyStatus", equalTo("REJECTED"));
     }
 
     private int ask(long memberId, long clubId, long sentenceId, long participantId, String content) {

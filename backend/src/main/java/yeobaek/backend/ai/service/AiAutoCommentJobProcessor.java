@@ -48,6 +48,7 @@ public class AiAutoCommentJobProcessor {
     private static final String ALREADY_PUBLISHED = "already_published";
     private static final String SUPERSEDED = "superseded";
     private static final String RETRY_RESULT = "retry";
+    private static final String REJECTED_RESULT = "rejected";
 
     private final AiAutoCommentJobs jobs;
     private final AiParticipantRepository participants;
@@ -83,6 +84,10 @@ public class AiAutoCommentJobProcessor {
                 logPublishedByAnotherClaim(work, progress);
                 return;
             }
+            if (publication == Publication.REJECTED_BY_ANOTHER_CLAIM) {
+                logRejectedByAnotherClaim(work, progress);
+                return;
+            }
             if (publication.commentId() == null) {
                 logCancelled(work, progress, publication.cancelReason());
                 return;
@@ -91,7 +96,7 @@ public class AiAutoCommentJobProcessor {
                     .addKeyValue("commentId", publication.commentId())
                     .log("AI 자동 댓글을 게시했습니다.");
         } catch (RuntimeException exception) {
-            // 잡지 않은 예외는 작업을 PROCESSING에 남기므로 모두 실패로 기록한다.
+            // 잡지 않은 예외는 작업을 PROCESSING에 남기므로 모두 실패나 거절로 기록한다.
             fail(work, progress, exception);
         }
     }
@@ -148,6 +153,10 @@ public class AiAutoCommentJobProcessor {
         if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
+        // 거절은 답변하지 않는다고 확정한 상태라, 다른 처리의 생성 결과로 뒤집지 않는다.
+        if (jobStatus == Status.REJECTED) {
+            return Publication.REJECTED_BY_ANOTHER_CLAIM;
+        }
 
         if (participant.isEmpty()) {
             jobs.cancel(work);
@@ -167,6 +176,12 @@ public class AiAutoCommentJobProcessor {
                 .log("같은 작업을 맡았던 다른 처리가 먼저 게시해 생성한 자동 댓글을 게시하지 않았습니다.");
     }
 
+    private void logRejectedByAnotherClaim(Work work, Progress progress) {
+        completionLog(log.atInfo(), work, progress, REJECTED_RESULT, Status.REJECTED)
+                .addKeyValue(SKIP_REASON, "already_rejected")
+                .log("같은 작업을 맡았던 다른 처리가 거절로 끝내 생성한 자동 댓글을 게시하지 않았습니다.");
+    }
+
     private void logCancelled(Work work, Progress progress, String reason) {
         completionLog(log.atInfo(), work, progress, SUCCESS, Status.CANCELLED)
                 .addKeyValue("cancelReason", reason)
@@ -180,12 +195,31 @@ public class AiAutoCommentJobProcessor {
             retry(work, progress, exception, failedAt, nextAttemptAt.orElseThrow());
             return;
         }
+        if (isRefused(exception)) {
+            reject(work, progress, exception);
+            return;
+        }
         if (!jobs.fail(work)) {
             logIgnoredFailure(work, progress, exception);
             return;
         }
         failureDetails(completionLog(log.atError(), work, progress, "failure", Status.FAILED), exception)
                 .log("AI 자동 댓글 생성 작업에 실패했습니다.");
+    }
+
+    // 정책 거절은 사용자의 요청이 부적절해 생긴 결과라 관리자 대응이 필요한 실패와 구분한다.
+    private boolean isRefused(RuntimeException exception) {
+        return exception instanceof AiGenerationException generation
+                && generation.getFailure() == AiGenerationFailure.REFUSED;
+    }
+
+    private void reject(Work work, Progress progress, RuntimeException exception) {
+        if (!jobs.reject(work)) {
+            logIgnoredFailure(work, progress, exception);
+            return;
+        }
+        failureDetails(completionLog(log.atInfo(), work, progress, REJECTED_RESULT, Status.REJECTED), exception)
+                .log("외부 AI가 정책 위반으로 거절해 AI 자동 댓글을 생성하지 않습니다.");
     }
 
     private Optional<LocalDateTime> nextAttemptAt(Work work, RuntimeException exception, LocalDateTime failedAt) {
@@ -289,6 +323,7 @@ public class AiAutoCommentJobProcessor {
     private record Publication(Long commentId, String cancelReason) {
 
         private static final Publication PUBLISHED_BY_ANOTHER_CLAIM = new Publication(null, null);
+        private static final Publication REJECTED_BY_ANOTHER_CLAIM = new Publication(null, null);
 
         private static Publication cancelled(String reason) {
             return new Publication(null, reason);

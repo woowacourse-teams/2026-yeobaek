@@ -74,8 +74,8 @@ class AiReplyLookupServiceTest {
         }
 
         @ParameterizedTest
-        @CsvSource({"FAILED, AI_REPLY_FAILED", "CANCELLED, AI_REPLY_CANCELLED"})
-        @DisplayName("종료된 작업의 실패와 취소를 서로 다른 업무 오류로 알린다")
+        @CsvSource({"FAILED, AI_REPLY_FAILED", "REJECTED, AI_REPLY_REJECTED", "CANCELLED, AI_REPLY_CANCELLED"})
+        @DisplayName("종료된 작업의 실패와 거절, 취소를 서로 다른 업무 오류로 알린다")
         void reportsTerminalFailure(Status status, ErrorCode expectedCode) {
             given(aiReplyJobRepository.findReply(CLUB_ID, QUESTION_COMMENT_ID, REQUESTER_ID))
                     .willReturn(Optional.of(new AiReplyLookup(status, null, QUESTION_COMMENT_ID)));

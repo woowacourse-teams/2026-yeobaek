@@ -22,8 +22,9 @@ public record CommentResponseV2(
         @Schema(description = "질문 대상 AI 참여자 ID. 일반 댓글과 AI 답변이면 null", nullable = true)
         Long questionTargetAiParticipantId,
         @Schema(description = "질문 대상 페르소나 이름", nullable = true) String questionTargetName,
-        @Schema(description = "AI 답변 상태. PENDING이면 이 댓글 ID로 답변을 기다릴 수 있다. 연결된 작업이 없으면 null",
-                nullable = true)
+        @Schema(description = "AI 답변 상태. PENDING이면 이 댓글 ID로 답변을 기다릴 수 있다. "
+                + "FAILED는 생성에 실패했지만 나중에 답변이 달릴 수 있고, REJECTED는 외부 AI가 정책 위반으로 거절해 "
+                + "답변하지 않는다. 연결된 작업이 없으면 null", nullable = true)
         AiReplyStatus aiReplyStatus
 ) {
 
@@ -61,6 +62,7 @@ public record CommentResponseV2(
         PENDING,
         SUCCEEDED,
         FAILED,
+        REJECTED,
         CANCELLED;
 
         public static AiReplyStatus from(AiReplyJob job) {
@@ -68,6 +70,7 @@ public record CommentResponseV2(
                 case PENDING, PROCESSING -> PENDING;
                 case SUCCEEDED -> job.getReplyCommentId() == null ? CANCELLED : SUCCEEDED;
                 case FAILED -> FAILED;
+                case REJECTED -> REJECTED;
                 case CANCELLED -> CANCELLED;
             };
         }
