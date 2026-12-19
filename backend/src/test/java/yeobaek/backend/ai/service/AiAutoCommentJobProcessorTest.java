@@ -384,28 +384,14 @@ class AiAutoCommentJobProcessorTest {
             verify(jobs, never()).fail(sameJob());
         }
 
-        /**
-         * 목적: 같은 거절을 반복하지 않도록 거절로 끝낸 범위에 뒤늦게 댓글이 달리지 않게 한다.
-         * 방법: 이어받은 처리가 거절로 끝낸 작업이면, 늦게 끝난 처리가 생성한 댓글을 게시하지 않는지 확인한다.
-         * 근거: backend/docs/로깅_가이드.md의 AI 답변 작업 로그.
-         */
         @Test
-        @DisplayName("같은 작업을 맡았던 다른 처리가 거절로 끝냈으면 생성한 댓글을 게시하지 않는다")
-        void skipsJobRejectedByAnotherClaim() {
-            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
-            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
-            given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.REJECTED);
+        @DisplayName("같은 작업을 맡았던 다른 처리가 거절로 끝냈어도 생성한 댓글을 게시한다")
+        void publishesCommentOfJobRejectedByAnotherClaim(@Mock Comment comment) {
+            givenPublishable(comment, AiAutoCommentJob.Status.REJECTED);
 
-            try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
-                processor.process(WORK);
+            processor.process(WORK);
 
-                var event = logs.event("aiAutoComment.process", "rejected");
-                assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
-                        .containsExactly("REJECTED", "already_rejected");
-            }
-            verifyNoInteractions(commentService);
-            verify(jobs, never()).succeed(any(), any());
-            verify(jobs, never()).cancel(any());
+            verify(jobs).succeed(sameJob(), eq(COMMENT_ID));
         }
 
         @Test
@@ -427,9 +413,13 @@ class AiAutoCommentJobProcessorTest {
         }
 
         private void givenPublishable(Comment comment) {
+            givenPublishable(comment, AiAutoCommentJob.Status.PROCESSING);
+        }
+
+        private void givenPublishable(Comment comment, AiAutoCommentJob.Status lockedStatus) {
             given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
-            given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.PROCESSING);
+            given(jobs.lockForPublication(sameJob())).willReturn(lockedStatus);
             given(sentences.findById(THIRD_SENTENCE_ID)).willReturn(Optional.of(thirdSentence));
             given(commentService.publishAiAutoComment(thirdSentence, participant, new CommentContent(CONTENT)))
                     .willReturn(comment);

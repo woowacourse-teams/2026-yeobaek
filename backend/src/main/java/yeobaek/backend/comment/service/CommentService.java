@@ -239,7 +239,7 @@ public class CommentService {
         return switch (status) {
             case PENDING, PROCESSING -> Optional.empty();
             case FAILED -> throw new BadRequestException(ErrorCode.AI_REPLY_FAILED, "AI 답변을 생성하지 못했습니다.");
-            case REJECTED -> throw new BadRequestException(ErrorCode.AI_REPLY_REJECTED, "AI가 이 질문에 답변하지 않습니다.");
+            case REJECTED -> throw new BadRequestException(ErrorCode.AI_REPLY_REJECTED, "AI가 이 질문에 대한 답변을 거절했습니다.");
             case CANCELLED -> throw new BadRequestException(ErrorCode.AI_REPLY_CANCELLED, "AI 답변 생성이 취소되었습니다.");
             case SUCCEEDED -> Optional.of(findPublishedAiReply(state.replyCommentId(), memberId));
         };

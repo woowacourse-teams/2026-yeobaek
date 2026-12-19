@@ -49,7 +49,8 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
             where job.id = :jobId
                 and job.status in (yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
                                    yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING,
-                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED)
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED,
+                                   yeobaek.backend.ai.domain.AiAutoCommentJob$Status.REJECTED)
             """)
     int succeed(@Param("jobId") Long jobId, @Param("commentId") Long commentId);
 

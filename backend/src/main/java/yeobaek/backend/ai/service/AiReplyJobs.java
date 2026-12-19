@@ -82,7 +82,7 @@ public class AiReplyJobs {
     }
 
     // 두 처리가 같은 요청을 독립적으로 생성했으므로, 성공한 결과는 지금 작업을 맡은 처리가 아니어도 게시한다.
-    // 다른 처리가 먼저 게시했거나 취소·거절된 작업이 아니면, 실패나 재시도 대기로 바뀐 작업에도 게시할 수 있다.
+    // 다른 처리가 먼저 게시했거나 취소된 작업이 아니면, 실패·거절이나 재시도 대기로 바뀐 작업에도 게시할 수 있다.
     AiReplyJob.Status lockForPublication(Work work) {
         return jobs.findStatusForUpdate(work.id())
                 .map(AiReplyJob.Status::valueOf)

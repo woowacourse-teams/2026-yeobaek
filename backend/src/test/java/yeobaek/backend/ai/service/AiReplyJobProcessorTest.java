@@ -451,9 +451,13 @@ class AiReplyJobProcessorTest {
             }
 
             private void givenPublishableJob(Comment reply) {
+                givenPublishableJob(reply, AiReplyJob.Status.PROCESSING);
+            }
+
+            private void givenPublishableJob(Comment reply, AiReplyJob.Status lockedStatus) {
                 given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID))
                         .willReturn(Optional.of(participant));
-                given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
+                given(jobs.lockForPublication(sameJob())).willReturn(lockedStatus);
                 given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
                 given(commentService.publishAiReply(question, participant, ANSWER)).willReturn(reply);
                 given(reply.getId()).willReturn(REPLY_COMMENT_ID);
@@ -478,27 +482,19 @@ class AiReplyJobProcessorTest {
             }
 
             /**
-             * 목적: 답변하지 않는다고 앱에 알린 거절 작업에 뒤늦게 답변이 달리지 않게 한다.
-             * 방법: 이어받은 처리가 거절로 끝낸 작업이면, 늦게 끝난 처리가 생성한 답변을 게시하지 않는지 확인한다.
+             * 목적: 다른 처리가 정책 거절로 끝낸 작업이라도, 같은 요청에 성공한 답변은 버리지 않는다.
+             * 방법: 이어받은 처리가 거절로 끝낸 작업이면, 늦게 끝난 처리가 생성한 답변을 게시하는지 확인한다.
              * 근거: docs/API.md의 AI 답변 기다리기 AI_REPLY_REJECTED.
              */
             @Test
-            @DisplayName("같은 작업을 맡았던 다른 처리가 거절로 끝냈으면 생성한 답변을 게시하지 않는다")
-            void skipsWorkRejectedByAnotherClaim() {
-                given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID))
-                        .willReturn(Optional.of(participant));
-                given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.REJECTED);
+            @DisplayName("같은 작업을 맡았던 다른 처리가 거절로 끝냈어도 생성한 답변을 게시한다")
+            void publishesAnswerOfWorkRejectedByAnotherClaim(@Mock Comment reply) {
+                givenPublishableJob(reply, AiReplyJob.Status.REJECTED);
 
-                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
-                    processor.process(WORK);
+                processor.process(WORK);
 
-                    var event = logs.event("aiReply.process", "rejected");
-                    assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
-                            .containsExactly("REJECTED", "already_rejected");
-                }
-                verifyNoInteractions(commentService);
-                verify(jobs, never()).succeed(any(), anyLong());
-                verify(jobs, never()).cancel(any());
+                verify(commentService).publishAiReply(question, participant, ANSWER);
+                verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID));
             }
 
             @Test

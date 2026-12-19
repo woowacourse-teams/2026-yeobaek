@@ -84,10 +84,6 @@ public class AiAutoCommentJobProcessor {
                 logPublishedByAnotherClaim(work, progress);
                 return;
             }
-            if (publication == Publication.REJECTED_BY_ANOTHER_CLAIM) {
-                logRejectedByAnotherClaim(work, progress);
-                return;
-            }
             if (publication.commentId() == null) {
                 logCancelled(work, progress, publication.cancelReason());
                 return;
@@ -153,10 +149,6 @@ public class AiAutoCommentJobProcessor {
         if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
-        // 거절은 답변하지 않는다고 확정한 상태라, 다른 처리의 생성 결과로 뒤집지 않는다.
-        if (jobStatus == Status.REJECTED) {
-            return Publication.REJECTED_BY_ANOTHER_CLAIM;
-        }
 
         if (participant.isEmpty()) {
             jobs.cancel(work);
@@ -174,12 +166,6 @@ public class AiAutoCommentJobProcessor {
         completionLog(log.atInfo(), work, progress, SUCCESS, Status.SUCCEEDED)
                 .addKeyValue(SKIP_REASON, ALREADY_PUBLISHED)
                 .log("같은 작업을 맡았던 다른 처리가 먼저 게시해 생성한 자동 댓글을 게시하지 않았습니다.");
-    }
-
-    private void logRejectedByAnotherClaim(Work work, Progress progress) {
-        completionLog(log.atInfo(), work, progress, REJECTED_RESULT, Status.REJECTED)
-                .addKeyValue(SKIP_REASON, "already_rejected")
-                .log("같은 작업을 맡았던 다른 처리가 거절로 끝내 생성한 자동 댓글을 게시하지 않았습니다.");
     }
 
     private void logCancelled(Work work, Progress progress, String reason) {
@@ -323,7 +309,6 @@ public class AiAutoCommentJobProcessor {
     private record Publication(Long commentId, String cancelReason) {
 
         private static final Publication PUBLISHED_BY_ANOTHER_CLAIM = new Publication(null, null);
-        private static final Publication REJECTED_BY_ANOTHER_CLAIM = new Publication(null, null);
 
         private static Publication cancelled(String reason) {
             return new Publication(null, reason);
