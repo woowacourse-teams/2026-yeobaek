@@ -1,6 +1,7 @@
 package yeobaek.backend.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.nio.file.Path;
@@ -9,17 +10,19 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.MySQLContainer;
 
 class LocalDataSqlStartupTest {
 
     private static final String DEFAULT_PROFILE = "default";
-    private static final String DEV_PROFILES = "prod,dev";
 
     private static final String MAIN_CONFIG_LOCATION = Path.of(
             "src", "main", "resources", "application.properties")
@@ -48,9 +51,9 @@ class LocalDataSqlStartupTest {
     }
 
     @Test
-    @DisplayName("기본·prod·prod,dev 프로파일에서는 local 시드를 적용하지 않는다")
+    @DisplayName("기본·dev·prod 프로파일은 로컬 시드를 제외하고 dev에서만 API 문서를 제공한다")
     void otherProfilesDoNotLoadLocalSeed() {
-        for (String profile : List.of(DEFAULT_PROFILE, "prod", DEV_PROFILES)) {
+        for (String profile : List.of(DEFAULT_PROFILE, "dev", "prod")) {
             SpringApplication application = new SpringApplication(ProfileConfiguration.class);
             application.setWebApplicationType(WebApplicationType.NONE);
             List<String> arguments = new ArrayList<>(List.of(
@@ -64,15 +67,43 @@ class LocalDataSqlStartupTest {
                 var environment = context.getEnvironment();
                 assertThat(environment.getProperty("spring.sql.init.mode")).isEqualTo("never");
                 assertThat(environment.getProperty("spring.flyway.locations")).isEqualTo("classpath:db/migration");
-                boolean documentsEnabled = DEV_PROFILES.equals(profile);
+                boolean documentsEnabled = "dev".equals(profile);
                 assertThat(environment.getProperty("springdoc.api-docs.enabled", Boolean.class))
                         .isEqualTo(documentsEnabled);
                 assertThat(environment.getProperty("springdoc.swagger-ui.enabled", Boolean.class))
                         .isEqualTo(documentsEnabled);
-                if (DEFAULT_PROFILE.equals(profile)) {
-                    assertThat(environment.getActiveProfiles()).isEmpty();
-                }
+                List<String> expectedProfiles = DEFAULT_PROFILE.equals(profile) ? List.of() : List.of(profile);
+                assertThat(environment.getActiveProfiles()).containsExactlyElementsOf(expectedProfiles);
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"dev", "prod"})
+    @DisplayName("개발과 운영은 프로필 하나로 DB와 관리자 설정을 읽고 S3 주소에 로컬 기본값을 쓰지 않는다")
+    void serverProfileUsesComposeSettings(String profile) {
+        SpringApplication application = new SpringApplication(ProfileConfiguration.class);
+        application.setWebApplicationType(WebApplicationType.NONE);
+        // 개발 PC의 환경변수와 JVM 옵션에 S3 주소가 있어도 누락 상황을 재현한다.
+        var environment = new StandardEnvironment();
+        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+        application.setEnvironment(environment);
+
+        String url = "jdbc:mysql://mysql:3306/yeobaek_" + profile;
+        try (var context = application.run(
+                "--spring.config.location=" + MAIN_CONFIG_LOCATION,
+                "--spring.profiles.active=" + profile,
+                "--DB_URL=" + url, "--DB_USERNAME=app", "--DB_PASSWORD=test-password",
+                "--ADMIN_TOKEN=test-token", "--spring.main.banner-mode=off", "--logging.level.root=ERROR")) {
+            var settings = context.getEnvironment();
+            assertThat(settings.getProperty("spring.datasource.url")).isEqualTo(url);
+            assertThat(settings.getProperty("spring.datasource.username")).isEqualTo("app");
+            assertThat(settings.getProperty("spring.datasource.password")).isEqualTo("test-password");
+            assertThat(settings.getProperty("admin.token")).isEqualTo("test-token");
+            assertThatThrownBy(() -> settings.getRequiredProperty("storage.s3.public-base-url"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("IMAGE_PUBLIC_BASE_URL");
         }
     }
 
