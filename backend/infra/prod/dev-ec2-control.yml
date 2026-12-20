@@ -1,0 +1,89 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Let the production admin service control a single development instance in Seoul.
+Parameters:
+  DevInstanceRoleName:
+    Type: String
+    Default: yeobaek-dev-ec2-role
+  ProdInstanceRoleName:
+    Type: String
+    Default: yeobaek-prod-ec2-role
+  DevInstanceId:
+    Type: AWS::EC2::Instance::Id
+Rules:
+  DistinctRoles:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DevInstanceRoleName, !Ref ProdInstanceRoleName]]
+Resources:
+  DevSelfStopPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Roles: [!Ref DevInstanceRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ReadInstanceLaunchAndTags
+            Effect: Allow
+            Action: ec2:DescribeInstances
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: ap-northeast-2
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: dev
+              ArnEquals:
+                ec2:SourceInstanceARN: !Sub 'arn:${AWS::Partition}:ec2:ap-northeast-2:${AWS::AccountId}:instance/${DevInstanceId}'
+          - Sid: StopOnlySelf
+            Effect: Allow
+            Action: ec2:StopInstances
+            Resource: !Sub 'arn:${AWS::Partition}:ec2:ap-northeast-2:${AWS::AccountId}:instance/${DevInstanceId}'
+            Condition:
+              StringEquals:
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: dev
+                ec2:ResourceTag/Environment: dev
+              ArnEquals:
+                ec2:SourceInstanceARN: !Sub 'arn:${AWS::Partition}:ec2:ap-northeast-2:${AWS::AccountId}:instance/${DevInstanceId}'
+              'Null':
+                ec2:ResourceTag/YeobaekAutoStop: 'false'
+
+  DevEc2ControlPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Roles: [!Ref ProdInstanceRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ReadSeoulInstanceState
+            Effect: Allow
+            Action: ec2:DescribeInstances
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: ap-northeast-2
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: prod
+          - Sid: ControlOneDevelopmentInstance
+            Effect: Allow
+            Action: [ec2:StartInstances, ec2:StopInstances]
+            Resource: !Sub 'arn:${AWS::Partition}:ec2:ap-northeast-2:${AWS::AccountId}:instance/${DevInstanceId}'
+            Condition:
+              StringEquals:
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: prod
+                ec2:ResourceTag/Environment: dev
+          - Sid: WriteOnlyReservationTag
+            Effect: Allow
+            Action: [ec2:CreateTags, ec2:DeleteTags]
+            Resource: !Sub 'arn:${AWS::Partition}:ec2:ap-northeast-2:${AWS::AccountId}:instance/${DevInstanceId}'
+            Condition:
+              StringEquals:
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: prod
+                ec2:ResourceTag/Environment: dev
+              ForAllValues:StringEquals:
+                aws:TagKeys: [YeobaekAutoStop]
+              'Null':
+                aws:TagKeys: 'false'
+Outputs:
+  DevInstanceId:
+    Value: !Ref DevInstanceId

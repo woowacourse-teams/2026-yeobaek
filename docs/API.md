@@ -27,6 +27,7 @@
 - [5. 댓글](#5-댓글)
 - [6. 알림](#6-알림)
 - [7. 관리자](#7-관리자)
+  - [개발 EC2 제어](#개발-ec2-제어)
   - [관리자 통계](#관리자-통계)
   - [관리자 도서 관리](#관리자-도서-관리)
   - [관리자 AI 페르소나 관리](#관리자-ai-페르소나-관리)
@@ -90,6 +91,8 @@
 | `NOT_CLUB_MEMBER` | 403 | 모임에 참여하지 않은 회원의 접근 |
 | `NOT_COMMENT_OWNER` | 403 | 본인 댓글이 아닌 수정·삭제 시도 |
 | `UNAUTHORIZED` | 401 | 관리자 토큰 누락·불일치 (서버에 토큰 미설정 시 관리자 API 전부 이 응답) |
+| `DEV_EC2_STATE_CONFLICT` | 409 | 현재 상태에서 시작·중지 불가 |
+| `DEV_EC2_UNAVAILABLE` | 502 | AWS 요청 결과 확인 실패 |
 | `INTERNAL_ERROR` | 500 | 서버 내부 처리 중 발생한 예상하지 못한 오류 |
 
 ### 도서 상태
@@ -1438,6 +1441,31 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 모든 `/api/admin/**` API는 `X-Admin-Token: {고정 토큰}` 헤더가 필수다. 앱은 사용하지 않는다.
 토큰 누락·불일치는 `401` (`UNAUTHORIZED`). 서버에 토큰이 설정되지 않은 경우에도 전부 `401`이다 (기동은 정상).
 
+### 개발 EC2 제어
+
+운영에서 기능을 활성화했을 때만 제공한다. 모든 요청에 `X-Admin-Token`이 필요하다.
+인스턴스 ID와 리전은 서버에서 지정한다. 요청 본문은 없다.
+
+| 기능 | 메서드·경로 | 쿼리 | 성공 |
+| --- | --- | --- | --- |
+| 상태 조회 | `GET /api/admin/dev-ec2` | 없음 | `200` |
+| 시작 | `POST /api/admin/dev-ec2/start` | `minutes` 선택, 30·60(기본)·120·240 | `202`, `pending` |
+| 1시간 연장 | `POST /api/admin/dev-ec2/extend` | `expectedStopAt` 필수, 직전 응답의 `stopAt` | `200`, `running` |
+| 중지 | `POST /api/admin/dev-ec2/stop` | 없음 | `202`, `stopping` |
+
+성공 응답은 EC2 상태 `state`, 중지 예정 시각 `stopAt`(UTC ISO 8601), `remainingSeconds`(최소 0)를 반환한다.
+유효한 예약이 없으면 두 시간 필드는 `null`이다. 기동 시각부터 사용 시간을 계산한다.
+
+```json
+{"state":"running","stopAt":"2026-12-21T03:00:00Z","remainingSeconds":600}
+```
+
+`stopped`에서만 시작하고 `running`에서만 중지한다. 연장은 현재 기동의 만료 전 예약과
+`expectedStopAt`이 일치할 때만 기존 시각에 1시간을 더한다. 잘못된 사용 시간·파라미터는 `400`,
+상태 충돌·예약 변경·만료는 `409`다. AWS 요청 결과를 확인할 수 없으면 `502`를 반환한다.
+시작 후 예약 저장만 실패할 수 있으므로 상태와 예약을 다시 조회한다. `202`는 요청 접수이며
+`running`은 앱이나 DNS 준비 여부를 보장하지 않는다. 예약 시각은 실제 중지 완료 시각과 다를 수 있다.
+
 ### 관리자 통계
 
 #### 관리자 통계: 모임 목록과 댓글 수
@@ -2032,6 +2060,10 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 |---|---|---|
 | POST | `/api/admin/book-covers/upload-url` | [(관리자) S3 표지 업로드 URL 발급](#표지-업로드-url-발급) |
 | POST | `/api/admin/books` | [(관리자) 도서 업로드](#도서-업로드-인제스트-규격-json--문장-단위-계약) |
+| GET | `/api/admin/dev-ec2` | [개발 EC2 상태 조회](#개발-ec2-제어) |
+| POST | `/api/admin/dev-ec2/start` | [개발 EC2 시작](#개발-ec2-제어) |
+| POST | `/api/admin/dev-ec2/extend` | [개발 EC2 사용 시간 연장](#개발-ec2-제어) |
+| POST | `/api/admin/dev-ec2/stop` | [개발 EC2 중지](#개발-ec2-제어) |
 | GET | `/api/admin/books` | [(관리자) 업로드된 전체 도서 목록 조회](#업로드된-도서-목록-조회) |
 | PUT | `/api/admin/books/{bookId}/genres` | [(관리자) 장르 목록 전체 교체·빈 값 저장으로 제거](#도서-장르해시태그-교체-및-비우기) |
 | PUT | `/api/admin/books/{bookId}/hashtags` | [(관리자) 해시태그 목록 전체 교체·빈 값 저장으로 제거](#도서-장르해시태그-교체-및-비우기) |
