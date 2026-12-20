@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import yeobaek.backend.admin.dto.AdminAiAutoCommentJobDetailResponse;
 import yeobaek.backend.admin.dto.AdminAiAutoCommentJobResponse;
+import yeobaek.backend.admin.dto.AdminAiGenerationRequestResponse;
 import yeobaek.backend.admin.dto.AdminAiJobSubmissionResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobDetailResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobResponse;
@@ -35,7 +36,7 @@ public class AdminAiJobService {
         AiReplyJob job = replyJobs.get(jobId);
         AiGenerationRequest request = replyProcessor.requestOf(job);
         return new AdminAiReplyJobDetailResponse(AdminAiReplyJobResponse.of(job),
-                request.isCancelled() ? null : request.body(),
+                AdminAiGenerationRequestResponse.of(request),
                 request.cancelReason());
     }
 
@@ -43,7 +44,7 @@ public class AdminAiJobService {
         AiAutoCommentJob job = autoCommentJobs.get(jobId);
         AiGenerationRequest request = autoCommentProcessor.requestOf(job);
         return new AdminAiAutoCommentJobDetailResponse(AdminAiAutoCommentJobResponse.of(job),
-                request.isCancelled() ? null : request.body(),
+                AdminAiGenerationRequestResponse.of(request),
                 request.cancelReason());
     }
 

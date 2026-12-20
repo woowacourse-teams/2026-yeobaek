@@ -24,6 +24,12 @@ class AiAutoCommentPromptTest {
     }
 
     @Test
+    @DisplayName("관리자가 다른 AI 도구에 넣을 출력 형식으로 워커가 해석하는 JSON 필드와 길이 제한을 제공한다")
+    void describesOutputFormat() {
+        assertThat(prompt.outputFormat()).contains("\"sentenceNumber\"", "\"content\"", "300자 이내", "JSON 객체 하나만");
+    }
+
+    @Test
     @DisplayName("앞 문단을 대상이 아닌 문맥으로 구분하고 범위의 문장에 문단을 넘어 이어지는 번호를 붙인다")
     void numbersSentencesAcrossParagraphs() {
         assertThat(prompt.inputText().lines().toList()).containsSubsequence(

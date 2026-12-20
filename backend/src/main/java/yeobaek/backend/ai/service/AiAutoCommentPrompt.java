@@ -22,6 +22,10 @@ record AiAutoCommentPrompt(
 
             페르소나 지침:
             """.replace("{maxLength}", String.valueOf(MAX_CONTENT_LENGTH));
+    private static final String OUTPUT_FORMAT = """
+            다음 형태의 JSON 객체 하나만 출력합니다. 코드 블록이나 다른 설명은 붙이지 않습니다.
+            {"sentenceNumber": 댓글을 달 문장 번호(정수), "content": "댓글 내용({maxLength}자 이내)"}"""
+            .replace("{maxLength}", String.valueOf(MAX_CONTENT_LENGTH));
 
     AiAutoCommentPrompt {
         authors = List.copyOf(authors);
@@ -33,6 +37,10 @@ record AiAutoCommentPrompt(
 
     String instructions() {
         return INSTRUCTIONS + personaInstructions;
+    }
+
+    String outputFormat() {
+        return OUTPUT_FORMAT;
     }
 
     String inputText() {

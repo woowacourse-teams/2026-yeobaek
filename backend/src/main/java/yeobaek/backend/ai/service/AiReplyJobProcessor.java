@@ -105,7 +105,8 @@ public class AiReplyJobProcessor {
         if (preparation.cancelReason() != null) {
             return AiGenerationRequest.cancelled(preparation.cancelReason());
         }
-        return AiGenerationRequest.of(client.replyRequest(preparation.prompt()));
+        AiReplyPrompt prompt = preparation.prompt();
+        return AiGenerationRequest.of(prompt.instructions(), prompt.inputText(), prompt.outputFormat());
     }
 
     public AiGenerationSubmission submit(Long jobId, String responseText) {

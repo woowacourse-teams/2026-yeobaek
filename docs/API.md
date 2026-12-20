@@ -1783,15 +1783,17 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 
 - `GET /api/admin/ai-jobs/failed`는 `FAILED` 작업을 종류별로 ID 순으로 반환한다.
 - `GET /api/admin/ai-reply-jobs/{jobId}`, `GET /api/admin/ai-auto-comment-jobs/{jobId}`는 상태와 관계없이 작업 값과
-  워커가 OpenAI Responses API에 보내는 요청 본문(`openAiRequest`)을 반환한다. 요청 본문은 조회 시점의 데이터로 만든다.
-  질문이 삭제됐거나 AI가 추방돼 생성할 대상이 없으면 `openAiRequest`는 `null`이고 `cancelReason`
+  워커가 AI 서비스에 보내는 요청(`generationRequest`)을 반환한다. 요청은 조회 시점의 데이터로 만든다.
+  어느 AI 도구에나 넣을 수 있도록 특정 제공자의 요청 본문 대신 지시문(`instructions`), 입력(`input`),
+  출력 형식(`outputFormat`)으로 나눠 준다.
+  질문이 삭제됐거나 AI가 추방돼 생성할 대상이 없으면 `generationRequest`는 `null`이고 `cancelReason`
   (`question_deleted`, `ai_expelled`)을 준다. 이 조회는 작업 상태를 바꾸지 않는다.
 - `POST …/{jobId}/retry`는 `FAILED` 작업만 대기 상태(`PENDING`)로 되돌리고 `204`를 반환한다.
   재시도 기한(4시간)은 재처리한 시각부터 다시 세고, 서버 중단 복구 횟수도 처음부터 다시 적용받는다.
-- `POST …/{jobId}/response`는 `FAILED` 작업에만 받는다. 다른 AI 서비스가 같은 요청 본문에 돌려준 응답 원문을
+- `POST …/{jobId}/response`는 `FAILED` 작업에만 받는다. 다른 AI 서비스가 같은 요청에 돌려준 응답 원문을
   워커와 같은 규칙으로 검증해 AI 댓글로 게시하고 작업을 완료한다.
   - 답변은 응답 원문 전체를 댓글 내용으로 쓴다. 앞뒤 공백은 지운다.
-  - 자동 댓글은 `{"sentenceNumber": 2, "content": "..."}` JSON이어야 한다. 문장 번호는 요청 본문에 붙인 번호이며,
+  - 자동 댓글은 `{"sentenceNumber": 2, "content": "..."}` JSON이어야 한다. 문장 번호는 입력에 붙인 번호이며,
     내용은 300자 이내다.
   - 게시하려는 순간 질문이 삭제됐거나 AI가 추방됐으면 게시하지 않고 작업을 취소한다.
 - `FAILED`가 아닌 작업의 재처리·제출은 `400 AI_JOB_NOT_FAILED`, 댓글로 쓸 수 없는 응답 원문은 `400 AI_RESPONSE_INVALID`,

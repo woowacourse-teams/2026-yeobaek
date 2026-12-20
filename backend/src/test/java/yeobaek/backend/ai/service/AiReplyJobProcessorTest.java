@@ -16,7 +16,6 @@ import ch.qos.logback.classic.Level;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -554,30 +553,28 @@ class AiReplyJobProcessorTest {
         }
 
         @Test
-        @DisplayName("관리자에게 워커와 같은 프롬프트로 만든 요청 본문을 준다")
-        void providesWorkerRequestToAdmin() {
+        @DisplayName("관리자에게 워커와 같은 프롬프트를 제공자와 무관한 지시문·입력·출력 형식으로 준다")
+        void providesProviderNeutralRequestToAdmin() {
             AiReplyJob job = new AiReplyJob(1L, QUESTION_COMMENT_ID, 2L, AI_PARTICIPANT_ID, LocalDateTime.now());
-            Map<String, Object> body = Map.of("model", "gpt");
-            given(client.replyRequest(any())).willReturn(body);
 
             AiGenerationRequest request = processor.requestOf(job);
 
-            ArgumentCaptor<AiReplyPrompt> prompt = ArgumentCaptor.forClass(AiReplyPrompt.class);
-            verify(client).replyRequest(prompt.capture());
-            assertThat(prompt.getValue().paragraphs()).containsExactly("앞 문단", "질문 대상 문장", "뒤 문단");
-            assertThat(request).isEqualTo(new AiGenerationRequest(body, null));
-            verifyNoInteractions(jobs);
+            assertThat(request.instructions()).contains("독서 모임의 AI 페르소나로 답하세요");
+            assertThat(request.input()).contains("앞 문단", "질문 대상 문장", "뒤 문단");
+            assertThat(request.outputFormat()).contains("1000자 이내");
+            assertThat(request.isCancelled()).isFalse();
+            verifyNoInteractions(client, jobs);
         }
     }
 
     @Test
-    @DisplayName("질문이 삭제된 작업은 요청 본문 대신 취소 사유를 준다")
+    @DisplayName("질문이 삭제된 작업은 요청 대신 취소 사유를 준다")
     void providesCancelReasonInsteadOfRequest(@Mock AiParticipant participant) {
         AiReplyJob job = new AiReplyJob(1L, QUESTION_COMMENT_ID, 2L, AI_PARTICIPANT_ID, LocalDateTime.now());
         given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
         given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.empty());
 
-        assertThat(processor.requestOf(job)).isEqualTo(new AiGenerationRequest(Map.of(), "question_deleted"));
+        assertThat(processor.requestOf(job)).isEqualTo(new AiGenerationRequest(null, null, null, "question_deleted"));
         verifyNoInteractions(client);
     }
 

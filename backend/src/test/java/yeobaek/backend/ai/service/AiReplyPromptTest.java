@@ -28,6 +28,12 @@ class AiReplyPromptTest {
     }
 
     @Test
+    @DisplayName("관리자가 다른 AI 도구에 넣을 출력 형식으로 답변 길이 제한을 제공한다")
+    void describesOutputFormat() {
+        assertThat(prompt.outputFormat()).contains("1000자 이내", "텍스트");
+    }
+
+    @Test
     @DisplayName("도서 정보와 질문 대상 문장을 제공하고 본문 문맥과 독자의 질문을 구분한다")
     void separatesBookContextFromReaderQuestion() {
         assertThat(prompt.inputText().lines().toList()).containsSubsequence(

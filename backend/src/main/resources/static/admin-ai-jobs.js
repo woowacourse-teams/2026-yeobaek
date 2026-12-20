@@ -4,6 +4,12 @@
     const title = document.getElementById('ai-job-title');
     const warning = document.getElementById('ai-job-warning');
     const request = document.getElementById('ai-job-request');
+    const cancelReason = document.getElementById('ai-job-cancel-reason');
+    const requestFields = {
+        instructions: document.getElementById('ai-job-instructions'),
+        input: document.getElementById('ai-job-input'),
+        outputFormat: document.getElementById('ai-job-output-format')
+    };
     const response = document.getElementById('ai-job-response');
     const result = document.getElementById('ai-job-result');
     const loadButton = document.getElementById('load-ai-jobs');
@@ -68,9 +74,11 @@
             selected = { type, jobId };
             title.textContent = types[type].label + ' 작업 ' + jobId + ' (' + found.job.status + ')';
             warning.hidden = !found.job.recoveryLimitReached;
-            request.value = found.openAiRequest
-                ? JSON.stringify(found.openAiRequest, null, 2)
-                : '생성할 대상이 없습니다: ' + found.cancelReason;
+            const generation = found.generationRequest;
+            Object.entries(requestFields).forEach(([key, field]) => { field.value = generation ? generation[key] : ''; });
+            request.hidden = !generation;
+            cancelReason.hidden = !!generation;
+            cancelReason.textContent = generation ? '' : '생성할 대상이 없습니다: ' + found.cancelReason;
             response.value = '';
             detail.hidden = false;
             showResult('작업을 불러왔습니다.', false);
@@ -104,14 +112,14 @@
         showResult('작업 ' + selected.jobId + '을 재처리 대기열에 넣었습니다.', false);
     }));
 
-    document.getElementById('copy-ai-job-request').addEventListener('click', async () => {
+    request.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
         try {
-            await navigator.clipboard.writeText(request.value);
-            showResult('요청 본문을 복사했습니다.', false);
+            await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).value);
+            showResult('복사했습니다.', false);
         } catch (error) {
             showResult('복사하지 못했습니다: ' + error.message, true);
         }
-    });
+    }));
 
     document.getElementById('ai-job-response-form').addEventListener('submit', event => {
         event.preventDefault();

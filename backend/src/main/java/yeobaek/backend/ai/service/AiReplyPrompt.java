@@ -1,6 +1,7 @@
 package yeobaek.backend.ai.service;
 
 import java.util.List;
+import yeobaek.backend.comment.domain.vo.CommentContent;
 
 record AiReplyPrompt(
         String personaInstructions,
@@ -19,6 +20,8 @@ record AiReplyPrompt(
 
             페르소나 지침:
             """;
+    private static final String OUTPUT_FORMAT =
+            "댓글에 바로 표시할 답변만 " + CommentContent.MAX_LENGTH + "자 이내의 텍스트로 출력합니다.";
 
     AiReplyPrompt {
         authors = List.copyOf(authors);
@@ -27,6 +30,10 @@ record AiReplyPrompt(
 
     String instructions() {
         return INSTRUCTIONS + personaInstructions;
+    }
+
+    String outputFormat() {
+        return OUTPUT_FORMAT;
     }
 
     String inputText() {

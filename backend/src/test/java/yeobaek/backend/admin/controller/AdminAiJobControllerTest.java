@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -24,6 +23,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import yeobaek.backend.admin.dto.AdminAiAutoCommentJobDetailResponse;
 import yeobaek.backend.admin.dto.AdminAiAutoCommentJobResponse;
+import yeobaek.backend.admin.dto.AdminAiGenerationRequestResponse;
 import yeobaek.backend.admin.dto.AdminAiJobSubmissionResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobDetailResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobResponse;
@@ -86,24 +86,25 @@ class AdminAiJobControllerTest extends ControllerTest {
     }
 
     @Test
-    @DisplayName("답변 작업 상세에 OpenAI 요청 본문을 담아 반환한다")
+    @DisplayName("답변 작업 상세에 제공자와 무관한 생성 요청을 담아 반환한다")
     void findReplyJob() throws Exception {
         given(jobService.findReplyJob(JOB_ID)).willReturn(new AdminAiReplyJobDetailResponse(REPLY_JOB,
-                Map.of("model", "gpt-4.1-mini", "max_output_tokens", 800), null));
+                new AdminAiGenerationRequestResponse("지시문", "입력", "출력 형식"), null));
 
         mockMvc.perform(get("/api/admin/ai-reply-jobs/{jobId}", JOB_ID).header("X-Admin-Token", TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.job.jobId").value((int) JOB_ID))
-                .andExpect(jsonPath("$.openAiRequest.model").value("gpt-4.1-mini"))
-                .andExpect(jsonPath("$.openAiRequest.max_output_tokens").value(800))
+                .andExpect(jsonPath("$.generationRequest.instructions").value("지시문"))
+                .andExpect(jsonPath("$.generationRequest.input").value("입력"))
+                .andExpect(jsonPath("$.generationRequest.outputFormat").value("출력 형식"))
                 .andExpect(jsonPath("$.cancelReason").value(nullValue()));
 
         verify(jobService, times(1)).findReplyJob(JOB_ID);
     }
 
     @Test
-    @DisplayName("생성할 대상이 없는 자동 댓글 작업은 요청 본문 대신 취소 사유를 반환한다")
+    @DisplayName("생성할 대상이 없는 자동 댓글 작업은 생성 요청 대신 취소 사유를 반환한다")
     void findAutoCommentJobWithoutTarget() throws Exception {
         given(jobService.findAutoCommentJob(8L)).willReturn(
                 new AdminAiAutoCommentJobDetailResponse(AUTO_COMMENT_JOB, null, "ai_expelled"));
@@ -112,7 +113,7 @@ class AdminAiJobControllerTest extends ControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.job.jobId").value(8))
-                .andExpect(jsonPath("$.openAiRequest").value(nullValue()))
+                .andExpect(jsonPath("$.generationRequest").value(nullValue()))
                 .andExpect(jsonPath("$.cancelReason").value("ai_expelled"));
 
         verify(jobService, times(1)).findAutoCommentJob(8L);
