@@ -81,7 +81,7 @@ class BookCoverUploadServiceTest {
         assertThat(request.putObjectRequest())
                 .extracting(put -> put.bucket(), put -> put.key(), put -> put.contentType(),
                         put -> put.cacheControl(), put -> put.contentLength())
-                .containsExactly("cover-bucket", "yeobaek/book-covers/orgin/" + response.coverImageKey(), "image/webp",
+                .containsExactly("cover-bucket", "yeobaek/book-covers/original/" + response.coverImageKey(), "image/webp",
                         AdminImageUploadService.CACHE_CONTROL, null);
     }
 
@@ -116,7 +116,7 @@ class BookCoverUploadServiceTest {
                     new BookCoverUploadUrlRequest("image/jpeg", AdminImageUploadService.MAX_CONTENT_LENGTH, COMPRESSED_IMAGE_BYTES));
 
             assertThat(response.original().uploadUrl()).startsWith(
-                    "https://cover-bucket.s3.ap-northeast-2.amazonaws.com/custom-prefix/book-covers/orgin/");
+                    "https://cover-bucket.s3.ap-northeast-2.amazonaws.com/custom-prefix/book-covers/original/");
             assertThat(response.original().requiredHeaders()).containsEntry("Content-Type", "image/jpeg")
                     .containsEntry("Cache-Control", AdminImageUploadService.CACHE_CONTROL);
             assertThat(response.original().requiredHeaders()).containsOnlyKeys("Content-Type", "Cache-Control");
@@ -155,7 +155,7 @@ class BookCoverUploadServiceTest {
         var captor = ArgumentCaptor.forClass(PutObjectPresignRequest.class);
         verify(s3Presigner, times(3)).presignPutObject(captor.capture());
         assertThat(captor.getAllValues()).extracting(put -> put.putObjectRequest().key())
-                .containsExactly("yeobaek/book-covers/orgin/" + response.coverImageKey(),
+                .containsExactly("yeobaek/book-covers/original/" + response.coverImageKey(),
                         "yeobaek/book-covers/low/" + response.coverImageKey(),
                         "yeobaek/book-covers/" + response.coverImageKey());
         assertThat(captor.getAllValues()).extracting(put -> put.putObjectRequest().contentType())

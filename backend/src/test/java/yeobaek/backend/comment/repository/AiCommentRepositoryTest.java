@@ -56,7 +56,7 @@ class AiCommentRepositoryTest extends IntegrationTest {
         entityManager.persist(club);
         var membership = new ClubMember(member, club);
         entityManager.persist(membership);
-        var persona = new AiPersona("소크라테스", "book-covers/ai-personas/image", "질문하며 답한다");
+        var persona = new AiPersona("소크라테스", "123e4567-e89b-12d3-a456-426614174000", "질문하며 답한다");
         entityManager.persist(persona);
         participant = new AiParticipant(club, persona);
         entityManager.persist(participant);

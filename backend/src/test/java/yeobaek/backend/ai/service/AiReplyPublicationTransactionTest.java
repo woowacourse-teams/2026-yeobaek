@@ -96,7 +96,7 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
         entityManager.persist(club);
         var membership = new ClubMember(writer, club);
         entityManager.persist(membership);
-        var persona = new AiPersona("독서 친구", "book-covers/ai-personas/reader", "친절하게 답한다");
+        var persona = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "친절하게 답한다");
         entityManager.persist(persona);
         var participant = new AiParticipant(club, persona);
         entityManager.persist(participant);

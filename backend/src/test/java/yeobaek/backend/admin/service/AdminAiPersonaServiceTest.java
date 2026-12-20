@@ -22,19 +22,29 @@ import yeobaek.backend.support.storage.S3StorageProperties;
 class AdminAiPersonaServiceTest {
 
     private static final long PERSONA_ID = 7L;
-    private static final String IMAGE_KEY = "prefix/book-covers/ai-personas/123e4567-e89b-12d3-a456-426614174000";
+    private static final String IMAGE_URL_PREFIX = "https://images.example/prefix/profiles/ai-personas/";
+    private static final String IMAGE_KEY = "123e4567-e89b-12d3-a456-426614174000";
     private static final String REPLACEMENT_IMAGE_KEY =
-            "prefix/book-covers/ai-personas/123e4567-e89b-12d3-a456-426614174001";
+            "123e4567-e89b-12d3-a456-426614174001";
 
     private final AiPersonaRepository repository = mock(AiPersonaRepository.class);
     private final S3StorageProperties storage = new S3StorageProperties(
             "bucket", "ap-northeast-2", "https://images.example", "prefix");
     private final AdminAiPersonaService service = new AdminAiPersonaService(
-            repository, new AiProfileImageUrlResolver(storage), storage);
+            repository, new AiProfileImageUrlResolver(storage));
 
     @Nested
     @DisplayName("페르소나 등록")
     class Registration {
+
+        @Test
+        @DisplayName("이전 표지 하위 경로의 키로 새 AI 프로필을 등록할 수 없다")
+        void rejectsLegacyProfileKeyForRegistration() {
+            String legacyKey = "prefix/book-covers/ai-personas/123e4567-e89b-12d3-a456-426614174000";
+
+            assertThatThrownBy(() -> service.create(new AdminAiPersonaCreateRequest("독서 친구", legacyKey, "질문한다")))
+                    .isInstanceOf(InvalidRequestException.class);
+        }
 
         @Test
         @DisplayName("발급받은 이미지 키로 페르소나를 등록하고 표시용 URL을 반환한다")
@@ -47,7 +57,7 @@ class AdminAiPersonaServiceTest {
             assertThat(response)
                     .extracting(AdminAiPersonaResponse::name, AdminAiPersonaResponse::profileImageKey,
                             AdminAiPersonaResponse::profileImageUrl, AdminAiPersonaResponse::instructions)
-                    .containsExactly("소크라테스", IMAGE_KEY, "https://images.example/" + IMAGE_KEY, "질문한다");
+                    .containsExactly("소크라테스", IMAGE_KEY, IMAGE_URL_PREFIX + IMAGE_KEY, "질문한다");
         }
     }
 
@@ -67,7 +77,7 @@ class AdminAiPersonaServiceTest {
             assertThat(response)
                     .extracting(AdminAiPersonaResponse::name, AdminAiPersonaResponse::instructions,
                             AdminAiPersonaResponse::profileImageKey, AdminAiPersonaResponse::profileImageUrl)
-                    .containsExactly("독서 친구", "친절하게 답한다", IMAGE_KEY, "https://images.example/" + IMAGE_KEY);
+                    .containsExactly("독서 친구", "친절하게 답한다", IMAGE_KEY, IMAGE_URL_PREFIX + IMAGE_KEY);
         }
 
         @Test
@@ -81,7 +91,7 @@ class AdminAiPersonaServiceTest {
 
             assertThat(response)
                     .extracting(AdminAiPersonaResponse::profileImageKey, AdminAiPersonaResponse::profileImageUrl)
-                    .containsExactly(REPLACEMENT_IMAGE_KEY, "https://images.example/" + REPLACEMENT_IMAGE_KEY);
+                    .containsExactly(REPLACEMENT_IMAGE_KEY, IMAGE_URL_PREFIX + REPLACEMENT_IMAGE_KEY);
         }
 
         @Test
@@ -91,6 +101,16 @@ class AdminAiPersonaServiceTest {
 
             assertThatThrownBy(() -> service.update(PERSONA_ID,
                     new AdminAiPersonaUpdateRequest("독서 친구", null, null)))
+                    .isInstanceOf(InvalidRequestException.class);
+        }
+
+        @Test
+        @DisplayName("새 S3 경로도 UUID 대신 전체 경로를 보내면 교체할 수 없다")
+        void rejectsFullPathOnUpdate() {
+            given(repository.findById(PERSONA_ID)).willReturn(Optional.of(existingPersona()));
+            String path = "prefix/profiles/ai-personas/" + REPLACEMENT_IMAGE_KEY;
+
+            assertThatThrownBy(() -> service.update(PERSONA_ID, new AdminAiPersonaUpdateRequest(null, path, null)))
                     .isInstanceOf(InvalidRequestException.class);
         }
 

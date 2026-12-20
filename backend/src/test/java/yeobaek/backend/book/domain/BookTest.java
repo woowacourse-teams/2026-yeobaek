@@ -167,11 +167,11 @@ class BookTest {
     }
 
     @Test
-    @DisplayName("같은 표지 경로 하위에 저장한 AI 프로필 이미지 키는 표지로 허용하지 않는다")
+    @DisplayName("AI 프로필 이미지 키는 표지로 허용하지 않는다")
     void rejectAiProfileImageKeyAsCover() {
         Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);
 
-        assertThatThrownBy(() -> book.replaceCoverImage("yeobaek/book-covers/ai-personas/123e4567-e89b-12d3-a456-426614174000"))
+        assertThatThrownBy(() -> book.replaceCoverImage("yeobaek/profiles/ai-personas/123e4567-e89b-12d3-a456-426614174000"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

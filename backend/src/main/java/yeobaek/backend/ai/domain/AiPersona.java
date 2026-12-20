@@ -6,10 +6,13 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.Map;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.springframework.util.StringUtils;
+import yeobaek.backend.support.InvalidRequestException;
 
 @Entity
 @Table(name = "ai_personas")
@@ -18,6 +21,9 @@ import org.springframework.util.StringUtils;
 public class AiPersona {
 
     public static final int MAX_NAME_LENGTH = 100;
+
+    private static final Pattern PROFILE_IMAGE_ID = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -34,7 +40,7 @@ public class AiPersona {
 
     public AiPersona(String name, String profileImageKey, String instructions) {
         this.name = requireName(name);
-        this.profileImageKey = requireText(profileImageKey);
+        this.profileImageKey = requireProfileImageId(profileImageKey);
         this.instructions = requireText(instructions);
     }
 
@@ -43,11 +49,19 @@ public class AiPersona {
             this.name = requireName(name);
         }
         if (profileImageKey != null) {
-            this.profileImageKey = requireText(profileImageKey);
+            this.profileImageKey = requireProfileImageId(profileImageKey);
         }
         if (instructions != null) {
             this.instructions = requireText(instructions);
         }
+    }
+
+    private String requireProfileImageId(String value) {
+        if (value == null || !PROFILE_IMAGE_ID.matcher(value).matches()) {
+            throw new InvalidRequestException("발급받은 AI 프로필 이미지 UUID를 사용해야 합니다.",
+                    Map.of("reason", "invalid_ai_profile_image_key"));
+        }
+        return value;
     }
 
     private String requireName(String value) {

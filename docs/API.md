@@ -600,7 +600,7 @@
     { "memberId": 1, "nickname": "민서", "mine": true, "blocked": false,
       "type": "MEMBER", "aiParticipantId": null, "profileImageUrl": null },
     { "memberId": null, "nickname": "소크라테스", "mine": false, "blocked": false,
-      "type": "AI", "aiParticipantId": 12, "profileImageUrl": "https://images.example/yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000" }
+      "type": "AI", "aiParticipantId": 12, "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000" }
   ]
 }
 ```
@@ -926,7 +926,7 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
   {
     "personaId": 3,
     "name": "소크라테스",
-    "profileImageUrl": "https://images.example/yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000"
+    "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000"
   }
 ]
 ```
@@ -944,7 +944,7 @@ AI 질문 작성 응답의 `aiReplyStatus`는 `PENDING`이며 `commentId`로 답
   "aiParticipantId": 12,
   "personaId": 3,
   "name": "소크라테스",
-  "profileImageUrl": "https://images.example/yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000"
+  "profileImageUrl": "https://images.example/yeobaek/profiles/ai-personas/550e8400-e29b-41d4-a716-446655440000"
 }
 ```
 
@@ -1515,17 +1515,17 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 - `lowContentLength`: 브라우저에서 생성한 300×450 JPEG(품질 0.8)의 바이트 크기. 필수다.
 - 원본·압축본 모두 1바이트 이상 5 MiB 이하로 제한한다.
 - 서버는 UUID 하나로 아래 세 객체의 서명 URL을 발급한다. 모든 파일명에는 확장자가 없다.
-  - `${BOOK_COVER_S3_PREFIX}/book-covers/orgin/{uuid}`: 원본 바이트와 MIME을 유지한다.
-  - `${BOOK_COVER_S3_PREFIX}/book-covers/low/{uuid}`: JPEG 압축본이다.
-  - `${BOOK_COVER_S3_PREFIX}/book-covers/{uuid}`: 구버전용이며 `low`와 같은 JPEG 바이트다.
-- `orgin`은 합의한 prefix 철자다. 환경변수 prefix의 기본값은 `yeobaek`이다.
+  - `${IMAGE_S3_PREFIX}/book-covers/original/{uuid}`: 원본 바이트와 MIME을 유지한다.
+  - `${IMAGE_S3_PREFIX}/book-covers/low/{uuid}`: JPEG 압축본이다.
+  - `${IMAGE_S3_PREFIX}/book-covers/{uuid}`: 구버전용이며 `low`와 같은 JPEG 바이트다.
+- 기본 prefix는 `yeobaek`이다. 새 버킷에서는 개발에 `yeobaek/dev`, 운영에 `yeobaek/prod`를 사용한다.
 
 응답 `200`:
 ```json
 {
   "coverImageKey": "550e8400-e29b-41d4-a716-446655440000",
   "original": {
-    "uploadUrl": "https://<bucket>.s3.<region>.amazonaws.com/yeobaek/book-covers/orgin/550e8400-e29b-41d4-a716-446655440000?X-Amz-...",
+    "uploadUrl": "https://<bucket>.s3.<region>.amazonaws.com/yeobaek/book-covers/original/550e8400-e29b-41d4-a716-446655440000?X-Amz-...",
     "expiresAt": "2026-10-08T12:10:00Z",
     "requiredHeaders": { "Content-Type": "image/png", "Cache-Control": "public,max-age=31536000,immutable" }
   },
@@ -1549,7 +1549,7 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
   이미 올라간 객체는 기존 정책대로 삭제하지 않는다.
 - 신규·교체 표지는 DB에 UUID만 저장한다. 기존 전체 객체 키 데이터는 유지한다.
 - 기존 `coverImageUrl` 응답 필드는 UUID에 대해 `${publicBaseUrl}/${prefix}/book-covers/{uuid}`를
-  반환한다. 구버전 클라이언트는 이 URL로 JPEG를 읽고, 신규 클라이언트는 같은 UUID의 `orgin` 또는
+  반환한다. 구버전 클라이언트는 이 URL로 JPEG를 읽고, 신규 클라이언트는 같은 UUID의 `original` 또는
   `low` 경로를 선택할 수 있다. 기존 전체 객체 키는 이전 URL 그대로 반환한다.
 - 기존 도서의 이미지 변환·재업로드·DB 일괄 마이그레이션은 수행하지 않는다.
 - URL 발급 API와 관리자 화면에서 형식·크기를 검사한다. 현재 S3 자체의 엄격한 최대 크기 제한은
@@ -1759,7 +1759,7 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 ```json
 {
   "name": "소크라테스",
-  "profileImageKey": "yeobaek/book-covers/ai-personas/550e8400-e29b-41d4-a716-446655440000",
+  "profileImageKey": "550e8400-e29b-41d4-a716-446655440000",
   "instructions": "질문을 통해 함께 생각하도록 돕는다."
 }
 ```
@@ -1773,7 +1773,8 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 응답은 `profileImageKey`, `uploadUrl`, `expiresAt`, `requiredHeaders`를 포함한다. `requiredHeaders`와
 파일 바이트로 `uploadUrl`에 PUT한다. 업로드가 성공하면 URL과 함께 발급받은 `profileImageKey`를 페르소나 저장에 사용한다.
 JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 10분간 유효하다.
-이미지 키는 `{storagePrefix}/book-covers/ai-personas/{UUID}` 형태다. 관리자 페이지는 업로드가 실패하면 저장 요청을 보내지 않는다.
+`profileImageKey`는 소문자 UUID다. 전체 S3 경로나 URL은 등록·교체할 수 없다.
+`profileImageUrl`은 `{publicBaseUrl}/{storagePrefix}/profiles/ai-personas/{UUID}` 형태다. 관리자 페이지는 업로드가 실패하면 저장 요청을 보내지 않는다.
 
 ### 관리자 AI 생성 작업 대응
 

@@ -58,7 +58,7 @@ class AiReplyJobLookupIntegrationTest extends IntegrationTest {
         var membership = new ClubMember(writer, club);
         entityManager.persist(membership);
         entityManager.persist(new ClubMember(reader, club));
-        var persona = new AiPersona("독서 친구", "book-covers/ai-personas/reader", "함께 생각한다");
+        var persona = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "함께 생각한다");
         entityManager.persist(persona);
         var participant = new AiParticipant(club, persona);
         entityManager.persist(participant);

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const PERSONA_ID = 7;
 const PROFILE_IMAGE_BYTES = 120;
-const IMAGE_KEY = 'prefix/book-covers/ai-personas/key';
+const IMAGE_KEY = '123e4567-e89b-12d3-a456-426614174000';
 const UPLOAD_URL = 'https://s3.example/upload';
 
 const script = fs.readFileSync(path.join(__dirname, '../../main/resources/static/admin-ai-personas.js'), 'utf8');

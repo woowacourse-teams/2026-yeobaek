@@ -30,8 +30,6 @@ public class AdminImageUploadService {
 
     public static final long MAX_CONTENT_LENGTH = 5L * 1024 * 1024;
     public static final String CACHE_CONTROL = "public,max-age=31536000,immutable";
-    // 임시 경로: 운영 S3 권한이 book-covers/* 에만 열려 있어 그 하위를 쓴다. 권한을 바꿀 수 있게 되면 /profiles/ai-personas/로 되돌린다.
-    static final String AI_PERSONA_IMAGE_KEY_PATH = "/book-covers/ai-personas/";
     private static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(10);
     private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
 
@@ -55,7 +53,7 @@ public class AdminImageUploadService {
         String id = UUID.randomUUID().toString();
         String baseKey = properties.prefix() + "/book-covers/";
         var response = new BookCoverUploadUrlResponse(id,
-                issueTarget(baseKey + "orgin/" + id, request.contentType()),
+                issueTarget(baseKey + "original/" + id, request.contentType()),
                 issueTarget(baseKey + "low/" + id, "image/jpeg"),
                 issueTarget(baseKey + id, "image/jpeg"));
 
@@ -73,10 +71,11 @@ public class AdminImageUploadService {
                 .log("AI 프로필 이미지 업로드 URL 발급을 시작합니다.");
         validateAiPersonaImage(request);
 
-        String key = properties.prefix() + AI_PERSONA_IMAGE_KEY_PATH + UUID.randomUUID();
+        String imageId = UUID.randomUUID().toString();
+        String key = properties.aiProfileImageKey(imageId);
         PresignedPutObjectRequest signed = presign(key, request.contentType(),
                 "AI 프로필 이미지 업로드 URL 발급에 실패했습니다.");
-        var response = new AiPersonaImageUploadResponse(key, signed.url().toString(), signed.expiration(),
+        var response = new AiPersonaImageUploadResponse(imageId, signed.url().toString(), signed.expiration(),
                 requiredHeaders(signed, request.contentType()));
 
         log.atInfo().addKeyValue(OPERATION, "admin.aiPersona.issueAiPersonaUploadUrl").addKeyValue(RESULT, SUCCESS)

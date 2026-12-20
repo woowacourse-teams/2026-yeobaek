@@ -6,7 +6,7 @@ import java.util.Map;
 
 public record BookCoverUploadUrlResponse(
         @Schema(description = "도서에 저장할 표지 UUID") String coverImageKey,
-        @Schema(description = "orgin/{uuid} 원본 업로드") UploadTarget original,
+        @Schema(description = "original/{uuid} 원본 업로드") UploadTarget original,
         @Schema(description = "low/{uuid} JPEG 압축본 업로드") UploadTarget low,
         @Schema(description = "{uuid} 구버전용 JPEG 압축본 업로드") UploadTarget legacy
 ) {

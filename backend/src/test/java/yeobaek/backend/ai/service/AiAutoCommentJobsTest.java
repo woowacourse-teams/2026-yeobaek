@@ -46,7 +46,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
         entityManager.persist(book);
         var club = new Club(new ClubName("재시도 모임"), book, new JoinCode("RETRY1"));
         entityManager.persist(club);
-        var persona = new AiPersona("독서 친구", "book-covers/ai-personas/image", "함께 생각한다");
+        var persona = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "함께 생각한다");
         entityManager.persist(persona);
         var participant = new AiParticipant(club, persona);
         entityManager.persist(participant);

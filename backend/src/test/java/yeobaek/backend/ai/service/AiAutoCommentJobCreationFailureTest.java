@@ -149,7 +149,7 @@ class AiAutoCommentJobCreationFailureTest extends DatabaseCleaningIntegrationTes
         Club club = clubRepository.save(new Club(new ClubName(name), book, new JoinCode(joinCode)));
         Member member = memberRepository.save(new Member(new Nickname(joinCode)));
         ClubMember clubMember = clubMemberRepository.save(new ClubMember(member, club));
-        AiPersona persona = personaRepository.save(new AiPersona(joinCode, "book-covers/ai-personas/image", "함께 생각한다"));
+        AiPersona persona = personaRepository.save(new AiPersona(joinCode, "123e4567-e89b-12d3-a456-426614174000", "함께 생각한다"));
         AiParticipant participant = participantRepository.save(new AiParticipant(club, persona));
         return new Fixture(clubMember.getId(), participant.getId());
     }

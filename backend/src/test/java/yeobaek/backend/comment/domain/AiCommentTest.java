@@ -31,7 +31,7 @@ class AiCommentTest {
         given(membership.getClub()).willReturn(club);
         Member writer = mock(Member.class);
         given(membership.getMember()).willReturn(writer);
-        AiParticipant participant = new AiParticipant(club, new AiPersona("독서 친구", "ai/image.png", "지침"));
+        AiParticipant participant = new AiParticipant(club, new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "지침"));
 
         Comment question = Comment.question(membership, mock(Sentence.class), new CommentContent("질문"), participant);
 
@@ -46,7 +46,7 @@ class AiCommentTest {
         given(club.getId()).willReturn(CLUB_ID);
         ClubMember membership = mock(ClubMember.class);
         given(membership.getClub()).willReturn(club);
-        AiParticipant participant = new AiParticipant(club, new AiPersona("독서 친구", "ai/image.png", "지침"));
+        AiParticipant participant = new AiParticipant(club, new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "지침"));
         participant.expel();
 
         assertThatThrownBy(() -> Comment.question(membership, mock(Sentence.class), new CommentContent("질문"), participant))
@@ -63,7 +63,7 @@ class AiCommentTest {
         given(membership.getClub()).willReturn(club);
         given(membership.getMember()).willReturn(mock(Member.class));
         Sentence sentence = mock(Sentence.class);
-        AiParticipant participant = new AiParticipant(club, new AiPersona("소크라테스", "ai/image.png", "질문하며 답한다"));
+        AiParticipant participant = new AiParticipant(club, new AiPersona("소크라테스", "123e4567-e89b-12d3-a456-426614174000", "질문하며 답한다"));
         Comment question = Comment.question(membership, sentence, new CommentContent("어떻게 생각하나요?"), participant);
 
         Comment reply = Comment.aiReply(question, participant, new CommentContent("다른 관점에서 생각해 봅시다."));
@@ -94,7 +94,7 @@ class AiCommentTest {
     @DisplayName("추방된 AI는 모임에 답변을 남길 수 없다")
     void expelledParticipantCannotAnswer() {
         Club club = mock(Club.class);
-        AiParticipant participant = new AiParticipant(club, new AiPersona("페르소나", "ai/image.png", "지침"));
+        AiParticipant participant = new AiParticipant(club, new AiPersona("페르소나", "123e4567-e89b-12d3-a456-426614174000", "지침"));
         participant.expel();
         Comment question = mock(Comment.class);
         given(question.getClubId()).willReturn(CLUB_ID);
@@ -106,7 +106,7 @@ class AiCommentTest {
     private Comment aiReply() {
         Club club = mock(Club.class);
         given(club.getId()).willReturn(CLUB_ID);
-        AiParticipant participant = new AiParticipant(club, new AiPersona("소크라테스", "ai/image.png", "지침"));
+        AiParticipant participant = new AiParticipant(club, new AiPersona("소크라테스", "123e4567-e89b-12d3-a456-426614174000", "지침"));
         Comment question = mock(Comment.class);
         given(question.getClubId()).willReturn(CLUB_ID);
         return Comment.aiReply(question, participant, new CommentContent("답변"));
