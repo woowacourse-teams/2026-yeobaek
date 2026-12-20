@@ -1794,7 +1794,6 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
   - 자동 댓글은 `{"sentenceNumber": 2, "content": "..."}` JSON이어야 한다. 문장 번호는 요청 본문에 붙인 번호이며,
     내용은 300자 이내다.
   - 게시하려는 순간 질문이 삭제됐거나 AI가 추방됐으면 게시하지 않고 작업을 취소한다.
-  - 관리자가 제출했다는 사실은 DB에 남기지 않고 로그(`aiReply.submitResponse`, `aiAutoComment.submitResponse`)에만 남긴다.
 - `FAILED`가 아닌 작업의 재처리·제출은 `400 AI_JOB_NOT_FAILED`, 댓글로 쓸 수 없는 응답 원문은 `400 AI_RESPONSE_INVALID`,
   없는 작업은 `400 AI_REPLY_JOB_NOT_FOUND` 또는 `400 AI_AUTO_COMMENT_JOB_NOT_FOUND`다.
 
