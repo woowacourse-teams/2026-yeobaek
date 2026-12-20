@@ -15,7 +15,6 @@ import ch.qos.logback.classic.Level;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -110,13 +109,13 @@ class AiAutoCommentJobProcessorTest {
     }
 
     @Test
-    @DisplayName("AI가 추방된 작업은 요청 본문 대신 취소 사유를 준다")
+    @DisplayName("AI가 추방된 작업은 요청 대신 취소 사유를 준다")
     void providesCancelReasonInsteadOfRequest() {
         given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
 
         assertThat(processor.requestOf(
                 new AiAutoCommentJob(AI_PARTICIPANT_ID, new PassageRange(2, 3), LocalDateTime.now())))
-                .isEqualTo(new AiGenerationRequest(Map.of(), "ai_expelled"));
+                .isEqualTo(new AiGenerationRequest(null, null, null, "ai_expelled"));
         verifyNoInteractions(client);
     }
 
@@ -461,19 +460,16 @@ class AiAutoCommentJobProcessorTest {
         }
 
         @Test
-        @DisplayName("관리자에게 워커와 같은 프롬프트로 만든 요청 본문을 준다")
-        void providesWorkerRequestToAdmin() {
-            Map<String, Object> body = Map.of("model", "gpt");
-            given(client.autoCommentRequest(any())).willReturn(body);
-
+        @DisplayName("관리자에게 워커와 같은 프롬프트를 제공자와 무관한 지시문·입력·출력 형식으로 준다")
+        void providesProviderNeutralRequestToAdmin() {
             AiGenerationRequest request = processor.requestOf(
                     new AiAutoCommentJob(AI_PARTICIPANT_ID, new PassageRange(2, 3), LocalDateTime.now()));
 
-            ArgumentCaptor<AiAutoCommentPrompt> prompt = ArgumentCaptor.forClass(AiAutoCommentPrompt.class);
-            verify(client).autoCommentRequest(prompt.capture());
-            assertThat(prompt.getValue().paragraphs())
-                    .containsExactly(List.of("첫 문장이다."), List.of("둘째 문장이다."));
-            assertThat(request).isEqualTo(new AiGenerationRequest(body, null));
+            assertThat(request.instructions()).contains("독자들이 곧 읽을 본문에 댓글을 하나 남기세요");
+            assertThat(request.input()).contains("[1] 첫 문장이다.", "[2] 둘째 문장이다.");
+            assertThat(request.outputFormat()).contains("\"sentenceNumber\"", "\"content\"");
+            assertThat(request.isCancelled()).isFalse();
+            verifyNoInteractions(client);
         }
 
         /**

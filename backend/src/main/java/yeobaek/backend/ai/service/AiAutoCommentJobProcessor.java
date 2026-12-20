@@ -108,7 +108,8 @@ public class AiAutoCommentJobProcessor {
 
     public AiGenerationRequest requestOf(AiAutoCommentJob job) {
         return prepare(job.getAiParticipantId(), job.range())
-                .map(prepared -> AiGenerationRequest.of(client.autoCommentRequest(prepared.prompt())))
+                .map(PreparedComment::prompt)
+                .map(prompt -> AiGenerationRequest.of(prompt.instructions(), prompt.inputText(), prompt.outputFormat()))
                 .orElseGet(() -> AiGenerationRequest.cancelled(AI_EXPELLED));
     }
 

@@ -1,19 +1,13 @@
 package yeobaek.backend.ai.service;
 
-import java.util.Map;
+public record AiGenerationRequest(String instructions, String input, String outputFormat, String cancelReason) {
 
-public record AiGenerationRequest(Map<String, Object> body, String cancelReason) {
-
-    public AiGenerationRequest {
-        body = Map.copyOf(body);
-    }
-
-    static AiGenerationRequest of(Map<String, Object> body) {
-        return new AiGenerationRequest(body, null);
+    static AiGenerationRequest of(String instructions, String input, String outputFormat) {
+        return new AiGenerationRequest(instructions, input, outputFormat, null);
     }
 
     static AiGenerationRequest cancelled(String reason) {
-        return new AiGenerationRequest(Map.of(), reason);
+        return new AiGenerationRequest(null, null, null, reason);
     }
 
     public boolean isCancelled() {
