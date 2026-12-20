@@ -29,6 +29,10 @@ docker build -f infra/prod/Dockerfile -t yeobaek-backend .
 
 ## 로컬 실행
 
+로컬에서는 `local` 프로필을 지정합니다. 프로필을 생략하면 [공통 설정](src/main/resources/application.properties)이
+DB와 S3 환경변수를 사용합니다. [로컬 설정](src/main/resources/application-local.properties)은 로컬 DB 접속 정보와
+관리자 토큰, S3 설정의 기본값을 제공합니다. 셸에 `ADMIN_TOKEN`이나 `IMAGE_*`가 설정되어 있으면 해당 값이 우선합니다.
+
 Android/API 연동용 서버와 MySQL은 Docker로 실행합니다.
 
 ```bash
