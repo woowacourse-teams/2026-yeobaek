@@ -148,7 +148,7 @@ class AiAutoCommentJobProcessorTest {
             Passage second = passage(chapter, 2, 102L, "첫 문장이다.");
             Passage third = passage(chapter, 3, THIRD_SENTENCE_ID, "둘째 문장이다.");
             thirdSentence = third.getSentences().getFirst();
-            participant = new AiParticipant(club, new AiPersona("독서 친구", "profile-key", "따뜻한 말투로 말한다"));
+            participant = new AiParticipant(club, new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "따뜻한 말투로 말한다"));
 
             given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(passages.findRangeByBookId(BOOK_ID, 1, 3)).willReturn(List.of(previous, second, third));

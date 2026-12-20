@@ -271,7 +271,7 @@ class AiAutoCommentJobCreatorIntegrationTest extends IntegrationTest {
     }
 
     private AiParticipant invite(String name) {
-        AiPersona persona = new AiPersona(name, "book-covers/ai-personas/image", "함께 생각한다");
+        AiPersona persona = new AiPersona(name, "123e4567-e89b-12d3-a456-426614174000", "함께 생각한다");
         entityManager.persist(persona);
         AiParticipant invited = new AiParticipant(club, persona);
         entityManager.persist(invited);

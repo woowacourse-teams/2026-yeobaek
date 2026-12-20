@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,10 +55,11 @@ class AiPersonaImageUploadServiceTest {
         AiPersonaImageUploadResponse response = service.issueAiPersonaUploadUrl(
                 new AiPersonaImageUploadRequest(contentType, contentLength));
 
-        assertThat(response.profileImageKey()).startsWith("prefix/book-covers/ai-personas/");
+        assertThat(response.profileImageKey()).isEqualTo(
+                UUID.fromString(response.profileImageKey()).toString());
         assertThat(requested.get().putObjectRequest())
                 .extracting(value -> value.bucket(), value -> value.key(), value -> value.contentType())
-                .containsExactly("bucket", response.profileImageKey(), contentType);
+                .containsExactly("bucket", "prefix/profiles/ai-personas/" + response.profileImageKey(), contentType);
         assertThat(requested.get().signatureDuration()).isEqualTo(Duration.ofMinutes(10));
         assertThat(response).extracting(value -> value.uploadUrl(), value -> value.expiresAt())
                 .containsExactly("https://s3.example/upload", Instant.parse("2026-12-02T01:00:00Z"));

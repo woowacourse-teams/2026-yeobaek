@@ -51,7 +51,7 @@ import yeobaek.backend.support.NotFoundException;
 
 class AdminBookServiceIntegrationTest extends IntegrationTest {
 
-    private static final String COVER_KEY = "yeobaek/book-covers/123e4567-e89b-12d3-a456-426614174000.jpg";
+    private static final String COVER_KEY = "123e4567-e89b-12d3-a456-426614174000";
 
     @Autowired
     private EntityManager entityManager;
@@ -152,7 +152,7 @@ class AdminBookServiceIntegrationTest extends IntegrationTest {
                 .containsExactly(
                         tuple(first.getId(), "표지 없는 책", null, null, 1, null, BookStatus.ACTIVE, null),
                         tuple(second.getId(), "함께 쓴 책", "여백 출판", 2026, 42,
-                                "https://yeobaek-local-book-covers.s3.ap-northeast-2.amazonaws.com/" + COVER_KEY,
+                                "https://yeobaek-local-book-covers.s3.ap-northeast-2.amazonaws.com/yeobaek/book-covers/" + COVER_KEY,
                                 BookStatus.DELETED, "검수한 소개"));
         assertThat(response.books().getFirst().authors()).isEmpty();
         AdminBookResponse secondResponse = response.books().getLast();

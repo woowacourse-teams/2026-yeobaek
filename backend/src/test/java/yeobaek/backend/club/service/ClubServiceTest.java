@@ -251,7 +251,7 @@ class ClubServiceTest {
     @Test
     @DisplayName("AI를 초대한 모임도 구버전 명단은 회원만 반환하고 v2 명단에는 AI가 포함된다")
     void includesAiOnlyInV2Detail() {
-        var persona = new AiPersona("독서 친구", "book-covers/ai-personas/reader", "친절하게 답한다");
+        var persona = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "친절하게 답한다");
         var participant = new AiParticipant(club, persona);
         ReflectionTestUtils.setField(participant, "id", AI_PARTICIPANT_ID);
         given(clubRepository.findById(CLUB_ID)).willReturn(Optional.of(club));

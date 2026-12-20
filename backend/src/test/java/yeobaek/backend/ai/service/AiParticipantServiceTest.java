@@ -78,7 +78,7 @@ class AiParticipantServiceTest {
 
     @BeforeEach
     void setUp() {
-        var persona = new AiPersona("소크라테스", "dev/book-covers/ai-personas/image", "질문으로 대화를 이끈다.");
+        var persona = new AiPersona("소크라테스", "123e4567-e89b-12d3-a456-426614174000", "질문으로 대화를 이끈다.");
         ReflectionTestUtils.setField(persona, "id", PERSONA_ID);
         participant = new AiParticipant(club, persona);
         ReflectionTestUtils.setField(participant, "id", AI_PARTICIPANT_ID);
@@ -89,7 +89,7 @@ class AiParticipantServiceTest {
     void findPersonasNotAlreadyParticipating() {
         allowMember();
         given(club.getId()).willReturn(CLUB_ID);
-        var available = new AiPersona("독서 친구", "dev/book-covers/ai-personas/available", "친절하게 답한다.");
+        var available = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174001", "친절하게 답한다.");
         ReflectionTestUtils.setField(available, "id", INVITABLE_PERSONA_ID);
         given(participantRepository.findParticipantsByClubId(CLUB_ID)).willReturn(List.of(participant));
         given(personaRepository.findAll(Sort.by("id"))).willReturn(List.of(participant.getPersona(), available));
@@ -111,7 +111,7 @@ class AiParticipantServiceTest {
             ReflectionTestUtils.setField(invited, "id", AI_PARTICIPANT_ID);
             return invited;
         });
-        given(imageUrlResolver.resolve("dev/book-covers/ai-personas/image")).willReturn("https://images.test/image");
+        given(imageUrlResolver.resolve("123e4567-e89b-12d3-a456-426614174000")).willReturn("https://images.test/image");
 
         AiParticipantResponse response = service.invite(MEMBER_ID, CLUB_ID, PERSONA_ID);
 

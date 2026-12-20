@@ -145,7 +145,7 @@ class AiReplyJobProcessorTest {
             Passage previous = passage(chapter, PREVIOUS_PASSAGE_SEQUENCE, "앞 문단");
             Passage current = passage(chapter, QUESTION_PASSAGE_SEQUENCE, "질문 대상 문장");
             Passage next = passage(chapter, NEXT_PASSAGE_SEQUENCE, "뒤 문단");
-            participant = new AiParticipant(club, new AiPersona("독서 친구", "profile-key", "따뜻한 말투로 답한다"));
+            participant = new AiParticipant(club, new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "따뜻한 말투로 답한다"));
 
             given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));

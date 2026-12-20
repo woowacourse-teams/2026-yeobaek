@@ -23,7 +23,7 @@ class ClubAiParticipantsTest {
     void setUp() {
         Club club = mock(Club.class);
         given(club.getId()).willReturn(CLUB_ID);
-        persona = new AiPersona("독서 친구", "book-covers/ai-personas/image", "함께 생각한다");
+        persona = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "함께 생각한다");
         ReflectionTestUtils.setField(persona, "id", PERSONA_ID);
         participants = new ClubAiParticipants(club, List.of(new AiParticipant(club, persona)));
     }

@@ -1,24 +1,34 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Public S3 storage and upload permission for Yeobaek book covers
+Description: Shared Yeobaek image bucket with environment-specific uploads
 
 Parameters:
-  AdminOrigin:
+  DevAdminOrigin:
     Type: String
-    Description: Exact HTTPS origin that serves the admin page
-    AllowedPattern: '^https://[^/]+$'
-    ConstraintDescription: Must be an HTTPS origin without a trailing slash or path
+    Default: https://yeobaekdev.duckdns.org
+    AllowedPattern: '^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$'
+    Description: Development admin HTTPS origin without path or trailing slash
 
-  AppInstanceRoleName:
+  ProdAdminOrigin:
     Type: String
-    Description: Name of the existing EC2 instance role used by the backend
+    Default: https://yeobaek.duckdns.org
+    AllowedPattern: '^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$'
+    Description: Production admin HTTPS origin without path or trailing slash
 
-  StoragePrefix:
+  DevInstanceRoleName:
     Type: String
-    Default: yeobaek
-    MaxLength: 26
-    AllowedPattern: '^[^/]+(?:/[^/]+)*$'
-    Description: Object key prefix used before book-covers
-    ConstraintDescription: Must not start or end with a slash or contain an empty path segment
+    Default: yeobaek-dev-ec2-role
+    Description: Existing EC2 role name tagged Project=yeobaek and Environment=dev
+
+  ProdInstanceRoleName:
+    Type: String
+    Default: yeobaek-prod-ec2-role
+    Description: Existing EC2 role name tagged Project=yeobaek and Environment=prod
+
+Rules:
+  SeparateRoles:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DevInstanceRoleName, !Ref ProdInstanceRoleName]]
+        AssertDescription: Development and production require distinct EC2 roles.
 
 Resources:
   CoverBucket:
@@ -26,6 +36,7 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
+      BucketName: yeobaek-images
       OwnershipControls:
         Rules:
           - ObjectOwnership: BucketOwnerEnforced
@@ -44,7 +55,8 @@ Resources:
         CorsRules:
           - Id: AllowAdminPresignedPut
             AllowedOrigins:
-              - !Ref AdminOrigin
+              - !Ref DevAdminOrigin
+              - !Ref ProdAdminOrigin
             AllowedMethods:
               - PUT
             AllowedHeaders:
@@ -61,38 +73,59 @@ Resources:
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Sid: AllowAnonymousReadOnlyForBookCovers
+          - Sid: AllowAnonymousReadOnlyForImages
             Effect: Allow
             Principal: '*'
             Action: s3:GetObject
-            Resource: !Sub '${CoverBucket.Arn}/${StoragePrefix}/book-covers/*'
+            Resource:
+              - !Sub '${CoverBucket.Arn}/yeobaek/dev/book-covers/*'
+              - !Sub '${CoverBucket.Arn}/yeobaek/dev/profiles/ai-personas/*'
+              - !Sub '${CoverBucket.Arn}/yeobaek/prod/book-covers/*'
+              - !Sub '${CoverBucket.Arn}/yeobaek/prod/profiles/ai-personas/*'
 
-  PresignBookCoverPut:
-    Type: AWS::IAM::RolePolicy
+  ImageUploadPolicy:
+    Type: AWS::IAM::ManagedPolicy
     Properties:
-      PolicyName: presign-book-cover-put
-      RoleName: !Ref AppInstanceRoleName
+      Description: Allow the Yeobaek EC2 roles to upload images in their own environment
+      Roles:
+        - !Ref DevInstanceRoleName
+        - !Ref ProdInstanceRoleName
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Sid: AllowPresignedBookCoverUpload
+          - Sid: UploadEnvironmentImages
             Effect: Allow
             Action: s3:PutObject
-            Resource: !Sub '${CoverBucket.Arn}/${StoragePrefix}/book-covers/*'
+            # CloudFormation은 버킷 ARN만 치환하고 태그 변수는 IAM에서 요청 시 평가한다.
+            Resource:
+              - !Sub '${CoverBucket.Arn}/yeobaek/${!aws:PrincipalTag/Environment}/book-covers/*'
+              - !Sub '${CoverBucket.Arn}/yeobaek/${!aws:PrincipalTag/Environment}/profiles/ai-personas/*'
+            Condition:
+              StringEquals:
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: [dev, prod]
 
 Outputs:
   CoverBucketName:
-    Description: Value for BOOK_COVER_S3_BUCKET
+    Description: Value for IMAGE_S3_BUCKET
     Value: !Ref CoverBucket
 
   CoverBucketRegion:
-    Description: Value for BOOK_COVER_S3_REGION
+    Description: Value for IMAGE_S3_REGION
     Value: !Ref AWS::Region
 
   CoverPublicBaseUrl:
-    Description: Value for BOOK_COVER_PUBLIC_BASE_URL
+    Description: Value for IMAGE_PUBLIC_BASE_URL
     Value: !Sub 'https://${CoverBucket.RegionalDomainName}'
 
-  CoverStoragePrefix:
-    Description: Value for BOOK_COVER_S3_PREFIX
-    Value: !Ref StoragePrefix
+  DevCoverStoragePrefix:
+    Description: Development IMAGE_S3_PREFIX
+    Value: yeobaek/dev
+
+  ProdCoverStoragePrefix:
+    Description: Production IMAGE_S3_PREFIX
+    Value: yeobaek/prod
+
+  ImageUploadPolicyArn:
+    Description: Managed policy shared by both EC2 roles
+    Value: !Ref ImageUploadPolicy

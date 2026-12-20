@@ -7,8 +7,10 @@ import yeobaek.backend.support.storage.S3StorageProperties;
 public class AiProfileImageUrlResolver {
 
     private final String publicBaseUrl;
+    private final S3StorageProperties storage;
 
     public AiProfileImageUrlResolver(S3StorageProperties properties) {
+        this.storage = properties;
         this.publicBaseUrl = properties.publicBaseUrl().replaceAll("/+$", "");
     }
 
@@ -16,6 +18,6 @@ public class AiProfileImageUrlResolver {
         if (profileImageKey == null) {
             return null;
         }
-        return publicBaseUrl + "/" + profileImageKey;
+        return publicBaseUrl + "/" + storage.aiProfileImageKey(profileImageKey);
     }
 }

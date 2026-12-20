@@ -22,7 +22,7 @@ class AiParticipantTest {
     @BeforeEach
     void setUp() {
         club = mock(Club.class);
-        participant = new AiParticipant(club, new AiPersona("소크라테스", "profile", "지침"));
+        participant = new AiParticipant(club, new AiPersona("소크라테스", "123e4567-e89b-12d3-a456-426614174000", "지침"));
     }
 
     @Test

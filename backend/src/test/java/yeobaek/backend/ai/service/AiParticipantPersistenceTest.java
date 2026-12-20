@@ -244,7 +244,7 @@ class AiParticipantPersistenceTest extends IntegrationTest {
     }
 
     private AiParticipant persistParticipant(String name) {
-        var persona = new AiPersona(name, "book-covers/ai-personas/image", "함께 생각한다");
+        var persona = new AiPersona(name, "123e4567-e89b-12d3-a456-426614174000", "함께 생각한다");
         entityManager.persist(persona);
         var ai = new AiParticipant(club, persona);
         entityManager.persist(ai);

@@ -50,7 +50,7 @@ public class AdminAiPersonaController {
         return response;
     }
 
-    @Operation(summary = "AI 페르소나 추가", description = "이름, 프로필 이미지 저장 키, 지침으로 페르소나를 등록한다.")
+    @Operation(summary = "AI 페르소나 추가", description = "이름, 프로필 이미지 UUID, 지침으로 페르소나를 등록한다.")
     @PostMapping("/api/admin/ai-personas")
     @ResponseStatus(HttpStatus.CREATED)
     public AdminAiPersonaResponse create(@Valid @RequestBody AdminAiPersonaCreateRequest request) {
@@ -80,7 +80,7 @@ public class AdminAiPersonaController {
     @Operation(summary = "AI 프로필 이미지 업로드 URL 발급",
             description = "JPEG·PNG·WebP 파일의 메타데이터를 받는다. 1바이트 이상 5 MiB 이하이며 URL은 10분간 유효하다. "
                     + "uploadUrl에 파일 바이트를 PUT할 때 requiredHeaders를 함께 보낸다. "
-                    + "응답에는 AI 프로필 이미지의 저장 키도 포함된다.")
+                    + "응답에는 AI 프로필 이미지 UUID도 포함된다.")
     @PostMapping("/api/admin/ai-persona-images/upload-url")
     public AiPersonaImageUploadResponse issueUploadUrl(@Valid @RequestBody AiPersonaImageUploadRequest request) {
         return imageUploadService.issueAiPersonaUploadUrl(request);

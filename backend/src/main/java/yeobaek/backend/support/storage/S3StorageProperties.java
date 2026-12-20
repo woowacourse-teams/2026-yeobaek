@@ -20,6 +20,10 @@ public record S3StorageProperties(
         requireValidPrefix(prefix);
     }
 
+    public String aiProfileImageKey(String imageId) {
+        return prefix + "/profiles/ai-personas/" + imageId;
+    }
+
     private void requireNonBlank(String value, String propertyName) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(propertyName + " 설정은 필수입니다.");
