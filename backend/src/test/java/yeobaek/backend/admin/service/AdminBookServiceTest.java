@@ -39,7 +39,7 @@ class AdminBookServiceTest {
         given(books.getByIdForUpdate(COVER_BOOK_ID)).willReturn(mock(Book.class));
 
         try (var logs = new LogCapture(AdminBookService.class.getName())) {
-            service.replaceCoverImage(COVER_BOOK_ID, "yeobaek/book-covers/example.jpg");
+            service.replaceCoverImage(COVER_BOOK_ID, "123e4567-e89b-12d3-a456-426614174000");
 
             var event = logs.event("admin.book.replaceCoverImage", "success");
             assertThat(logs.field(event, "bookId")).isEqualTo(COVER_BOOK_ID);

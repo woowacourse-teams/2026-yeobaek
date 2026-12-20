@@ -438,7 +438,7 @@
       "bookId": 1,
       "title": "운수 좋은 날",
       "authors": ["현진건"],
-      "coverImageUrl": "https://<public-base-url>/yeobaek/book-covers/550e8400-e29b-41d4-a716-446655440000.jpg",
+      "coverImageUrl": "https://<public-base-url>/yeobaek/book-covers/550e8400-e29b-41d4-a716-446655440000",
       "publisher": "자체 제작",
       "publishedYear": 1924,
       "passageCount": 312,
@@ -458,7 +458,7 @@
   "bookId": 1,
   "title": "운수 좋은 날",
   "authors": ["현진건"],
-  "coverImageUrl": "https://<public-base-url>/yeobaek/book-covers/550e8400-e29b-41d4-a716-446655440000.jpg",
+  "coverImageUrl": "https://<public-base-url>/yeobaek/book-covers/550e8400-e29b-41d4-a716-446655440000",
   "publisher": "자체 제작",
   "publishedYear": 1924,
   "passageCount": 312,
@@ -1547,11 +1547,9 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 - 세 업로드가 모두 성공한 뒤에만 `coverImageKey` UUID로 도서 생성·표지 교체 API를 호출한다.
 - 압축·서명 발급·S3 업로드가 실패하면 도서 생성·표지 교체 API를 호출하지 않는다.
   이미 올라간 객체는 기존 정책대로 삭제하지 않는다.
-- 신규·교체 표지는 DB에 UUID만 저장한다. 기존 전체 객체 키 데이터는 유지한다.
-- 기존 `coverImageUrl` 응답 필드는 UUID에 대해 `${publicBaseUrl}/${prefix}/book-covers/{uuid}`를
-  반환한다. 구버전 클라이언트는 이 URL로 JPEG를 읽고, 신규 클라이언트는 같은 UUID의 `original` 또는
-  `low` 경로를 선택할 수 있다. 기존 전체 객체 키는 이전 URL 그대로 반환한다.
-- 기존 도서의 이미지 변환·재업로드·DB 일괄 마이그레이션은 수행하지 않는다.
+- 도서 등록과 표지 교체에서 `coverImageKey`는 소문자 UUID만 허용한다. 전체 S3 경로와 URL은 거절한다.
+- `coverImageUrl`은 `${publicBaseUrl}/${prefix}/book-covers/{uuid}`를 반환한다.
+  이 경로의 JPEG는 `low/{uuid}`와 같은 이미지다.
 - URL 발급 API와 관리자 화면에서 형식·크기를 검사한다. 현재 S3 자체의 엄격한 최대 크기 제한은
   적용하지 않는다.
 
@@ -1601,7 +1599,6 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 - `publisher`: 선택(null 허용), 최대 100자
 - `publishedYear`: 선택(null 허용), 정수 (범위 제한 없음)
 - `coverImageKey`: 선택(null 허용). 표지 업로드 URL 발급 API가 반환한 소문자 UUID를 전달한다.
-  기존 `${prefix}/book-covers/{uuid}.(jpg|png|webp)` 키도 호환을 위해 허용한다.
 - `authors`: **최소 1명.** 각 원소는 두 형태 중 하나
   - `{ "name", "isni"? }` — `name` 필수 1~100자. `isni`는 선택: 공백·하이픈 제거 후 16자리(끝자리 `X` 허용) 형식 검증(체크섬 검증 없음). ISNI가 기존 작가와 일치하면 재사용하되 유효한 이름이 다르면 `400` (`AUTHOR_NAME_MISMATCH`). 이름 누락·공백·길이 초과 등 VO 검증 실패는 기존 ISNI 여부와 무관하게 서비스 호출 전에 `400` (`INVALID_REQUEST`)로 거부한다. 일치하는 작가가 없으면 신규 생성. ISNI 없이 이름만 주면 항상 신규 생성
   - `{ "authorId" }` — 기존 작가 참조 (관리자가 작가 조회로 확인 후 기재). 미존재 시 `400` (`AUTHOR_NOT_FOUND`)

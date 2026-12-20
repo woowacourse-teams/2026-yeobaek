@@ -93,11 +93,10 @@ class BookIngestServiceIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("과거 전체 표지 키는 그대로 저장하고 선택 메타데이터 누락은 빈 값으로 유지한다")
-    void persistLegacyUpload() {
-        String coverKey = "yeobaek/book-covers/" + COVER_UUID + ".png";
+    @DisplayName("선택 메타데이터가 없으면 빈 값으로 유지한다")
+    void persistWithoutOptionalMetadata() {
         BookUploadResponse response = bookIngestService.upload(new BookUploadRequest(
-                new BookTitle("과거 인제스트"), null, null, coverKey,
+                new BookTitle("제목"), null, null, null,
                 List.of(new AuthorEntryRequest(null, new AuthorName("작자 미상"), null)),
                 List.of(new ChapterUploadRequest(new ChapterTitle("첫 장"), List.of(passage("본문")))),
                 null, null, null));
@@ -107,8 +106,8 @@ class BookIngestServiceIntegrationTest extends IntegrationTest {
         assertThat(stored.genreValues()).isEmpty();
         assertThat(stored.hashtagValues()).isEmpty();
         assertThat(stored.getDescription()).isNull();
-        assertThat(stored.getCoverImageKey()).isEqualTo(coverKey);
-        assertThat(response.coverImageUrl()).isEqualTo(COVER_BASE_URL + coverKey);
+        assertThat(stored.getCoverImageKey()).isNull();
+        assertThat(response.coverImageUrl()).isNull();
     }
 
     @Test
