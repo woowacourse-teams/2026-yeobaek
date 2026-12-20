@@ -5,6 +5,8 @@ import static yeobaek.backend.support.LogField.RESULT;
 
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.repository.AiReplyJobRepository;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
+import yeobaek.backend.support.NotFoundException;
 
 @Service
 @RequiredArgsConstructor
@@ -79,6 +84,53 @@ public class AiReplyJobs {
     private Work work(AiReplyJob job, AiGenerationAttempts attempts) {
         return new Work(job.getId(), job.getClaim().getCount(), job.getQuestionCommentId(), job.getAiParticipantId(),
                 attempts);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AiReplyJob> findFailed() {
+        return jobs.findAllByStatusOrderByIdAsc(AiReplyJob.Status.FAILED);
+    }
+
+    @Transactional(readOnly = true)
+    public long countFailed() {
+        return jobs.countByStatus(AiReplyJob.Status.FAILED);
+    }
+
+    @Transactional(readOnly = true)
+    public AiReplyJob get(Long jobId) {
+        return jobs.findById(jobId).orElseThrow(() -> notFound(jobId));
+    }
+
+    @Transactional
+    public void reopen(Long jobId) {
+        AiReplyJob job = jobs.findByIdForUpdate(jobId).orElseThrow(() -> notFound(jobId));
+        if (!job.isFailed()) {
+            throw notFailed(job);
+        }
+        job.reopen(LocalDateTime.now().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    @Transactional(readOnly = true)
+    Work failedWork(Long jobId) {
+        AiReplyJob job = get(jobId);
+        if (!job.isFailed()) {
+            throw notFailed(job);
+        }
+        return work(job, new AiGenerationAttempts(job.getFirstAttemptedAt(), job.getConsecutiveFailures()));
+    }
+
+    BadRequestException notFailed(Long jobId, AiReplyJob.Status status) {
+        return new BadRequestException(ErrorCode.AI_JOB_NOT_FAILED, "실패한 AI 답변 작업이 아닙니다: " + status,
+                Map.of("aiReplyJobId", String.valueOf(jobId), "jobStatus", status.name()));
+    }
+
+    private BadRequestException notFailed(AiReplyJob job) {
+        return notFailed(job.getId(), job.getStatus());
+    }
+
+    private NotFoundException notFound(Long jobId) {
+        return new NotFoundException(ErrorCode.AI_REPLY_JOB_NOT_FOUND, "AI 답변 작업을 찾을 수 없습니다.",
+                Map.of("aiReplyJobId", String.valueOf(jobId)));
     }
 
     // 두 처리가 같은 요청을 독립적으로 생성했으므로, 성공한 결과는 지금 작업을 맡은 처리가 아니어도 게시한다.

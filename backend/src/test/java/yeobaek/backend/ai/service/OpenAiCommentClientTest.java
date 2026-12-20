@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import tools.jackson.databind.json.JsonMapper;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 
 class OpenAiCommentClientTest {
@@ -39,6 +40,7 @@ class OpenAiCommentClientTest {
     private volatile String body;
     private volatile boolean delayed;
     private volatile Map<String, String> headers = Map.of();
+    private volatile String receivedBody;
 
     @BeforeEach
     void startProvider() throws IOException {
@@ -212,6 +214,50 @@ class OpenAiCommentClientTest {
         }
     }
 
+    @Nested
+    @DisplayName("관리자 별도 경로 생성")
+    class AdminPath {
+
+        private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+        @Test
+        @DisplayName("관리자에게 주는 답변 요청 본문은 워커가 보내는 본문과 같다")
+        void replyRequestMatchesWorkerRequest() {
+            respondWith(200, completed("""
+                    {"type":"output_text","text":"답변"}"""));
+
+            client().generateReply(REPLY_PROMPT);
+
+            assertThat(jsonMapper.readTree(receivedBody))
+                    .isEqualTo(jsonMapper.valueToTree(client().replyRequest(REPLY_PROMPT)));
+        }
+
+        @Test
+        @DisplayName("관리자에게 주는 자동 댓글 요청 본문은 응답 형식까지 워커가 보내는 본문과 같다")
+        void autoCommentRequestMatchesWorkerRequest() {
+            respondWith(200, completed("""
+                    {"type":"output_text","text":"{\\"sentenceNumber\\":1,\\"content\\":\\"댓글\\"}"}"""));
+
+            client().generateAutoComment(AUTO_COMMENT_PROMPT);
+
+            assertThat(jsonMapper.readTree(receivedBody))
+                    .isEqualTo(jsonMapper.valueToTree(client().autoCommentRequest(AUTO_COMMENT_PROMPT)));
+            assertThat(receivedBody).contains("\"sentenceNumber\"");
+        }
+
+        @Test
+        @DisplayName("붙여 넣은 답변 원문의 앞뒤 공백을 지워 댓글 내용으로 쓴다")
+        void parsesPastedReply() {
+            assertThat(client().parseReply("\n 함께 생각해 봅시다. \n")).isEqualTo(new CommentContent("함께 생각해 봅시다."));
+        }
+
+        @Test
+        @DisplayName("빈 답변 원문은 쓸 수 없는 응답으로 구분한다")
+        void blankPastedReplyIsInvalidResponse() {
+            assertFailure(() -> client().parseReply("  "), AiGenerationFailure.INVALID_RESPONSE);
+        }
+    }
+
     @Test
     @DisplayName("API 키가 없으면 호출하지 않고 설정 오류로 구분한다")
     void missingApiKeyIsUnauthorized() {
@@ -246,7 +292,7 @@ class OpenAiCommentClientTest {
 
     private void respond(HttpExchange exchange) throws IOException {
         try (exchange) {
-            exchange.getRequestBody().readAllBytes();
+            receivedBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             if (delayed && !awaitRelease()) {
                 return;
             }

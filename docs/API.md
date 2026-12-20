@@ -30,6 +30,7 @@
   - [관리자 통계](#관리자-통계)
   - [관리자 도서 관리](#관리자-도서-관리)
   - [관리자 AI 페르소나 관리](#관리자-ai-페르소나-관리)
+  - [관리자 AI 생성 작업 대응](#관리자-ai-생성-작업-대응)
   - [관리자 작가 조회](#관리자-작가-조회)
   - [관리자 화면](#관리자-화면)
 - [8. 엔드포인트 전체 목록](#8-엔드포인트-전체-목록)
@@ -72,10 +73,13 @@
 | `AI_PERSONA_NOT_FOUND` | 400 | 대상 페르소나 없음 |
 | `AI_PARTICIPANT_NOT_FOUND` | 400 | 해당 AI가 모임에 참여 중이지 않음 |
 | `AI_ALREADY_PARTICIPATING` | 400 | 이미 모임에 참여 중인 AI 초대 시도 |
-| `AI_REPLY_JOB_NOT_FOUND` | 400 | 볼 수 있는 질문에 연결된 AI 답변 작업 없음 |
+| `AI_REPLY_JOB_NOT_FOUND` | 400 | 볼 수 있는 질문에 연결된 AI 답변 작업 없음. (관리자) 대상 AI 답변 작업 없음 |
 | `AI_REPLY_FAILED` | 400 | AI 답변 생성 실패. 나중에 답변이 달릴 수 있음 |
 | `AI_REPLY_REJECTED` | 400 | 외부 AI가 정책 위반으로 거절함. 다시 시도하지 않음 |
 | `AI_REPLY_CANCELLED` | 400 | 질문 삭제·AI 추방으로 생성 취소, 또는 답변 삭제 |
+| `AI_AUTO_COMMENT_JOB_NOT_FOUND` | 400 | (관리자) 대상 AI 자동 댓글 작업 없음 |
+| `AI_JOB_NOT_FAILED` | 400 | (관리자) 재처리·응답 제출 대상이 실패(`FAILED`)한 AI 작업이 아님 |
+| `AI_RESPONSE_INVALID` | 400 | (관리자) 제출한 AI 응답 원문을 워커와 같은 규칙으로 댓글로 쓸 수 없음 |
 | `NOTIFICATION_REGISTRATION_NOT_FOUND` | 400 | 현재 회원과 FID에 해당하는 알림 등록 정보가 없어요. |
 | `CANNOT_REPORT_OWN_COMMENT` | 400 | 본인이 작성한 댓글 신고 시도 |
 | `CANNOT_BLOCK_SELF` | 400 | 자기 자신을 차단하려는 시도 |
@@ -1771,6 +1775,52 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 10분간 유효하다.
 이미지 키는 `{storagePrefix}/book-covers/ai-personas/{UUID}` 형태다. 관리자 페이지는 업로드가 실패하면 저장 요청을 보내지 않는다.
 
+### 관리자 AI 생성 작업 대응
+
+재시도와 서버 중단 복구로도 끝나지 않아 실패(`FAILED`)로 남은 AI 답변·자동 댓글 작업을 관리자가 해결한다.
+`FAILED`는 관리자 대응을 기다리는 상태이며, 정책 거절(`REJECTED`)과 취소(`CANCELLED`)는 대상이 아니다.
+세부 실패 원인은 DB에 없으므로 로그에서 작업 ID로 찾는다.
+
+- `GET /api/admin/ai-jobs/failed`는 `FAILED` 작업을 종류별로 ID 순으로 반환한다.
+- `GET /api/admin/ai-reply-jobs/{jobId}`, `GET /api/admin/ai-auto-comment-jobs/{jobId}`는 상태와 관계없이 작업 값과
+  워커가 OpenAI Responses API에 보내는 요청 본문(`openAiRequest`)을 반환한다. 요청 본문은 조회 시점의 데이터로 만든다.
+  질문이 삭제됐거나 AI가 추방돼 생성할 대상이 없으면 `openAiRequest`는 `null`이고 `cancelReason`
+  (`question_deleted`, `ai_expelled`)을 준다. 이 조회는 작업 상태를 바꾸지 않는다.
+- `POST …/{jobId}/retry`는 `FAILED` 작업만 대기 상태(`PENDING`)로 되돌리고 `204`를 반환한다.
+  재시도 기한(4시간)은 재처리한 시각부터 다시 세고, 서버 중단 복구 횟수도 처음부터 다시 적용받는다.
+- `POST …/{jobId}/response`는 `FAILED` 작업에만 받는다. 다른 AI 서비스가 같은 요청 본문에 돌려준 응답 원문을
+  워커와 같은 규칙으로 검증해 AI 댓글로 게시하고 작업을 완료한다.
+  - 답변은 응답 원문 전체를 댓글 내용으로 쓴다. 앞뒤 공백은 지운다.
+  - 자동 댓글은 `{"sentenceNumber": 2, "content": "..."}` JSON이어야 한다. 문장 번호는 요청 본문에 붙인 번호이며,
+    내용은 300자 이내다.
+  - 게시하려는 순간 질문이 삭제됐거나 AI가 추방됐으면 게시하지 않고 작업을 취소한다.
+  - 관리자가 제출했다는 사실은 DB에 남기지 않고 로그(`aiReply.submitResponse`, `aiAutoComment.submitResponse`)에만 남긴다.
+- `FAILED`가 아닌 작업의 재처리·제출은 `400 AI_JOB_NOT_FAILED`, 댓글로 쓸 수 없는 응답 원문은 `400 AI_RESPONSE_INVALID`,
+  없는 작업은 `400 AI_REPLY_JOB_NOT_FOUND` 또는 `400 AI_AUTO_COMMENT_JOB_NOT_FOUND`다.
+
+작업 값
+
+| 필드 | 설명 |
+|---|---|
+| `jobId`, `status` | 작업 ID와 상태 |
+| `clubId`, `questionCommentId`, `aiParticipantId`, `replyCommentId` | (답변) 모임, 질문, AI 참여자, 게시한 답변. 답변이 없으면 `replyCommentId`는 `null` |
+| `aiParticipantId`, `fromPassageSequence`, `toPassageSequence`, `commentId` | (자동 댓글) AI 참여자, 대상 문단 범위, 게시한 댓글. 댓글이 없으면 `commentId`는 `null` |
+| `firstAttemptedAt` | 재시도 기한을 세기 시작한 시각. 첫 시도 시각이며, 재처리하면 재처리한 시각. 시도하지 않았으면 `null` |
+| `consecutiveFailures`, `recoveries`, `claimCount` | 연속 실패 수, 서버 중단 복구 횟수, 선점 횟수 |
+| `recoveryLimitReached` | 처리 중 서버가 멈춰 복구 상한에 이른 작업. 원인을 고치지 않고 재처리하면 서버를 다시 멈출 수 있다 |
+
+응답 제출 요청과 응답 예시
+
+```json
+{ "responseText": "{\"sentenceNumber\":2,\"content\":\"이 장면에서 여러분은 누구 편에 서고 싶나요?\"}" }
+```
+
+```json
+{ "jobStatus": "SUCCEEDED", "commentId": 31, "cancelReason": null }
+```
+
+`jobStatus`는 게시했으면 `SUCCEEDED`, 질문 삭제·AI 추방으로 취소했으면 `CANCELLED`다.
+
 ### 관리자 작가 조회
 
 #### 작가 목록 조회 (업로드 전 기존 작가 확인용)
@@ -1795,7 +1845,7 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 ### 관리자 화면
 
 #### 관리자 페이지
-`GET /admin` — 표지 파일 직접 업로드 + 소개 편집/비우기 + JSON의 소개를 사용하는 도서 인제스트 폼 + 책 목록 조회·CSV 저장·표지 교체·제거·도서 삭제 UI (HTML, Thymeleaf). 페이지 접근 자체는 토큰이 불필요하며, 페이지 안에서 호출하는 관리자 API에 토큰을 입력해 사용한다.
+`GET /admin` — 표지 파일 직접 업로드 + 소개 편집/비우기 + JSON의 소개를 사용하는 도서 인제스트 폼 + 책 목록 조회·CSV 저장·표지 교체·제거·도서 삭제 + AI 페르소나 관리 + 실패한 AI 생성 작업 재처리·응답 제출 UI (HTML, Thymeleaf). 페이지 접근 자체는 토큰이 불필요하며, 페이지 안에서 호출하는 관리자 API에 토큰을 입력해 사용한다.
 
 - 책 목록은 한 권당 한 행이며 제목·작가명/ID·ISNI·출판사·출판연도·문단 수·상태와 표지를 표시한다.
 - CSV는 화면에 조회된 목록으로 브라우저에서 생성한다. 다운로드 시 서버에 다시 조회하지 않는다.
@@ -2000,6 +2050,18 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 | POST | `/api/admin/ai-personas` | [페르소나 추가](#관리자-ai-페르소나-관리) |
 | PATCH | `/api/admin/ai-personas/{personaId}` | [페르소나 수정](#관리자-ai-페르소나-관리) |
 | POST | `/api/admin/ai-persona-images/upload-url` | [프로필 이미지 업로드 URL 발급](#관리자-ai-페르소나-관리) |
+
+#### 관리자 AI 생성 작업 API 목록
+
+| 메서드 | 경로 | 설명·명세 |
+|---|---|---|
+| GET | `/api/admin/ai-jobs/failed` | [실패한 AI 생성 작업 목록](#관리자-ai-생성-작업-대응) |
+| GET | `/api/admin/ai-reply-jobs/{jobId}` | [AI 답변 작업 상세·요청 본문](#관리자-ai-생성-작업-대응) |
+| POST | `/api/admin/ai-reply-jobs/{jobId}/retry` | [AI 답변 작업 재처리](#관리자-ai-생성-작업-대응) |
+| POST | `/api/admin/ai-reply-jobs/{jobId}/response` | [AI 답변 응답 원문 제출](#관리자-ai-생성-작업-대응) |
+| GET | `/api/admin/ai-auto-comment-jobs/{jobId}` | [AI 자동 댓글 작업 상세·요청 본문](#관리자-ai-생성-작업-대응) |
+| POST | `/api/admin/ai-auto-comment-jobs/{jobId}/retry` | [AI 자동 댓글 작업 재처리](#관리자-ai-생성-작업-대응) |
+| POST | `/api/admin/ai-auto-comment-jobs/{jobId}/response` | [AI 자동 댓글 응답 원문 제출](#관리자-ai-생성-작업-대응) |
 
 #### 관리자 작가 조회 API 목록
 

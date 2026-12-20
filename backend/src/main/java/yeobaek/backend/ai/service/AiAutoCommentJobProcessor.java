@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -17,6 +18,7 @@ import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiAutoCommentJob.Status;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiRetryBackoff;
@@ -33,6 +35,8 @@ import yeobaek.backend.book.repository.SentenceRepository;
 import yeobaek.backend.comment.domain.Comment;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.service.CommentService;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 
 @Service
 @RequiredArgsConstructor
@@ -40,6 +44,7 @@ import yeobaek.backend.comment.service.CommentService;
 public class AiAutoCommentJobProcessor {
 
     private static final String PROCESS_OPERATION = "aiAutoComment.process";
+    private static final String SUBMIT_OPERATION = "aiAutoComment.submitResponse";
     private static final String AI_AUTO_COMMENT_JOB_ID = "aiAutoCommentJobId";
     private static final String AI_PARTICIPANT_ID = "aiParticipantId";
     private static final String AI_EXPELLED = "ai_expelled";
@@ -97,12 +102,66 @@ public class AiAutoCommentJobProcessor {
         }
     }
 
+    public AiGenerationRequest requestOf(AiAutoCommentJob job) {
+        return prepare(job.getAiParticipantId(), job.range())
+                .map(prepared -> AiGenerationRequest.of(client.autoCommentRequest(prepared.prompt())))
+                .orElseGet(() -> AiGenerationRequest.cancelled(AI_EXPELLED));
+    }
+
+    // 워커와 경합하지 않도록 실패한 작업에만 받고, 워커와 같은 검증과 게시 경로를 거친다.
+    public AiGenerationSubmission submit(Long jobId, String responseText) {
+        Work work = jobs.failedWork(jobId);
+        Optional<PreparedComment> prepared = prepare(work);
+        if (prepared.isEmpty()) {
+            jobs.cancel(work);
+            return cancelledSubmission(work, AI_EXPELLED);
+        }
+
+        Long sentenceId;
+        CommentContent content;
+        try {
+            AiAutoCommentDraft draft = client.parseDraft(responseText);
+            sentenceId = prepared.orElseThrow().sentenceIdOf(draft.sentenceNumber());
+            content = validContent(draft.content());
+        } catch (AiGenerationException exception) {
+            throw new BadRequestException(ErrorCode.AI_RESPONSE_INVALID, exception.getMessage(), exception,
+                    Map.of(AI_AUTO_COMMENT_JOB_ID, String.valueOf(work.id())));
+        }
+
+        Publication publication = new TransactionTemplate(transactionManager)
+                .execute(status -> publishSubmitted(work, sentenceId, content));
+        if (publication.commentId() == null) {
+            return cancelledSubmission(work, publication.cancelReason());
+        }
+        submissionLog(work).addKeyValue("jobStatus", Status.SUCCEEDED.name())
+                .addKeyValue("commentId", publication.commentId())
+                .log("관리자가 제출한 AI 자동 댓글을 게시했습니다.");
+        return AiGenerationSubmission.published(publication.commentId());
+    }
+
+    private AiGenerationSubmission cancelledSubmission(Work work, String reason) {
+        submissionLog(work).addKeyValue("jobStatus", Status.CANCELLED.name())
+                .addKeyValue("cancelReason", reason)
+                .log("관리자가 제출한 AI 자동 댓글을 작업이 취소되어 게시하지 않았습니다.");
+        return AiGenerationSubmission.cancelled(reason);
+    }
+
+    private LoggingEventBuilder submissionLog(Work work) {
+        return log.atInfo().addKeyValue(OPERATION, SUBMIT_OPERATION).addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(AI_AUTO_COMMENT_JOB_ID, work.id())
+                .addKeyValue(AI_PARTICIPANT_ID, work.aiParticipantId());
+    }
+
     private Optional<PreparedComment> prepare(Work work) {
+        return prepare(work.aiParticipantId(), work.range());
+    }
+
+    private Optional<PreparedComment> prepare(Long aiParticipantId, PassageRange range) {
         var transaction = new TransactionTemplate(transactionManager);
         transaction.setReadOnly(true);
 
-        return transaction.execute(status -> participants.findParticipantById(work.aiParticipantId())
-                .map(participant -> buildPrompt(participant, work.range())));
+        return transaction.execute(status -> participants.findParticipantById(aiParticipantId)
+                .map(participant -> buildPrompt(participant, range)));
     }
 
     private PreparedComment buildPrompt(AiParticipant participant, PassageRange range) {
@@ -149,7 +208,21 @@ public class AiAutoCommentJobProcessor {
         if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
+        return publishIfParticipating(work, participant, sentenceId, content);
+    }
 
+    private Publication publishSubmitted(Work work, Long sentenceId, CommentContent content) {
+        // 교착 상태를 피하기 위해 워커와 같은 참여자 행 → 작업 행 순서로 잠금
+        Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
+        Status jobStatus = jobs.lockForPublication(work);
+        if (jobStatus != Status.FAILED) {
+            throw jobs.notFailed(work.id(), jobStatus);
+        }
+        return publishIfParticipating(work, participant, sentenceId, content);
+    }
+
+    private Publication publishIfParticipating(Work work, Optional<AiParticipant> participant, Long sentenceId,
+                                               CommentContent content) {
         if (participant.isEmpty()) {
             jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);

@@ -99,6 +99,22 @@ public class AiAutoCommentJob {
         return Optional.of(attempts());
     }
 
+    // 재시도 기한을 되돌린 시각부터 다시 세고 복구 상한도 새로 적용받도록 대기 상태로 되돌린다.
+    public void reopen(LocalDateTime reopenedAt) {
+        if (status != Status.FAILED) {
+            throw new IllegalStateException("실패한 자동 댓글 작업만 다시 처리할 수 있습니다.");
+        }
+        status = Status.PENDING;
+        nextAttemptAt = reopenedAt;
+        firstAttemptedAt = reopenedAt;
+        consecutiveFailures = 0;
+        claim = claim.reopen();
+    }
+
+    public boolean isFailed() {
+        return status == Status.FAILED;
+    }
+
     private AiGenerationAttempts attempts() {
         return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures);
     }

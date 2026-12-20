@@ -80,21 +80,31 @@ class OpenAiCommentClient {
     }
 
     CommentContent generateReply(AiReplyPrompt prompt) {
-        Map<String, Object> body = requestBody(prompt.instructions(), prompt.inputText(), REPLY_MAX_OUTPUT_TOKENS);
-        String text = outputText(body);
-        try {
-            return new CommentContent(text);
-        } catch (IllegalArgumentException exception) {
-            throw new AiGenerationException(INVALID_RESPONSE, "AI 답변을 댓글로 쓸 수 없습니다.", null, exception);
-        }
+        return parseReply(outputText(replyRequest(prompt)));
     }
 
     AiAutoCommentDraft generateAutoComment(AiAutoCommentPrompt prompt) {
+        return parseDraft(outputText(autoCommentRequest(prompt)));
+    }
+
+    // 관리자가 다른 AI 서비스에 같은 요청을 보낼 수 있도록, 워커와 관리자 조회가 이 본문을 함께 쓴다.
+    Map<String, Object> replyRequest(AiReplyPrompt prompt) {
+        return requestBody(prompt.instructions(), prompt.inputText(), REPLY_MAX_OUTPUT_TOKENS);
+    }
+
+    Map<String, Object> autoCommentRequest(AiAutoCommentPrompt prompt) {
         Map<String, Object> body = requestBody(
                 prompt.instructions(), prompt.inputText(), AUTO_COMMENT_MAX_OUTPUT_TOKENS);
         body.put("text", Map.of("format", AUTO_COMMENT_FORMAT));
+        return body;
+    }
 
-        return parseDraft(outputText(body));
+    CommentContent parseReply(String text) {
+        try {
+            return new CommentContent(text.strip());
+        } catch (IllegalArgumentException exception) {
+            throw new AiGenerationException(INVALID_RESPONSE, "AI 답변을 댓글로 쓸 수 없습니다.", null, exception);
+        }
     }
 
     private Map<String, Object> requestBody(String instructions, String input, int maxOutputTokens) {
@@ -205,7 +215,7 @@ class OpenAiCommentClient {
         }
     }
 
-    private AiAutoCommentDraft parseDraft(String text) {
+    AiAutoCommentDraft parseDraft(String text) {
         JsonNode draft;
         try {
             draft = jsonMapper.readTree(text);

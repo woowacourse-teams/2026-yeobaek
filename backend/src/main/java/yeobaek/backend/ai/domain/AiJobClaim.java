@@ -44,6 +44,16 @@ public class AiJobClaim {
         return new AiJobClaim(recoveredAt.plus(LEASE), count + 1, recoveries + 1);
     }
 
+    // 선점 횟수는 펜싱 토큰이라 되돌리면 늦게 끝난 이전 처리의 쓰기가 통과하므로 유지한다.
+    AiJobClaim reopen() {
+        return new AiJobClaim(null, count, 0);
+    }
+
+    // 복구 상한까지 멈춘 작업은 원인을 고치지 않고 재처리하면 서버를 다시 멈출 수 있다.
+    public boolean isRecoveryLimitReached() {
+        return !canRecover();
+    }
+
     boolean isExpiredAt(LocalDateTime at) {
         return leaseUntil != null && !at.isBefore(leaseUntil);
     }

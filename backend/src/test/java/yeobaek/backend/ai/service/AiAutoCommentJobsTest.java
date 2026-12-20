@@ -1,6 +1,7 @@
 package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 import static yeobaek.backend.ai.domain.AiAutoCommentJob.Status.CANCELLED;
 import static yeobaek.backend.ai.domain.AiAutoCommentJob.Status.PENDING;
@@ -24,6 +25,8 @@ import yeobaek.backend.book.domain.vo.PassageRange;
 import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.club.domain.vo.ClubName;
 import yeobaek.backend.club.domain.vo.JoinCode;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.IntegrationTest;
 
 class AiAutoCommentJobsTest extends IntegrationTest {
@@ -137,6 +140,31 @@ class AiAutoCommentJobsTest extends IntegrationTest {
 
         assertThat(recovered.attempts().consecutiveFailures()).isEqualTo(1);
         assertThat(List.of(jobs.fail(stale), jobs.scheduleRetry(stale, LocalDateTime.now()))).containsOnly(false);
+    }
+
+    @Test
+    @DisplayName("재처리한 실패 작업은 워커가 다시 선점하고 실패한 작업만 목록에 남는다")
+    void reopensFailedWork() {
+        jobs.fail(jobs.claimPendingJob().orElseThrow());
+        entityManager.clear();
+        assertThat(jobs.findFailed()).extracting(AiAutoCommentJob::getId).containsExactly(jobId);
+        assertThat(jobs.countFailed()).isEqualTo(1);
+
+        jobs.reopen(jobId);
+
+        assertThat(jobs.countFailed()).isZero();
+        assertThat(jobs.claimPendingJob().orElseThrow())
+                .extracting(AiAutoCommentJobs.Work::id, AiAutoCommentJobs.Work::claimCount)
+                .containsExactly(jobId, 2);
+    }
+
+    @Test
+    @DisplayName("실패하지 않은 자동 댓글 작업은 재처리하지 않는다")
+    void rejectsReopeningUnfailedWork() {
+        assertThatThrownBy(() -> jobs.reopen(jobId))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_JOB_NOT_FAILED));
+        assertThat(storedJob().getStatus()).isEqualTo(PENDING);
     }
 
     private AiAutoCommentJob storedJob() {
