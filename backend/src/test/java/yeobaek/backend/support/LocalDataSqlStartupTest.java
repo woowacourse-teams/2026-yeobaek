@@ -1,6 +1,7 @@
 package yeobaek.backend.support;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.nio.file.Path;
@@ -9,17 +10,22 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
-import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.MySQLContainer;
+import yeobaek.backend.support.storage.S3StorageProperties;
 
 class LocalDataSqlStartupTest {
 
     private static final String DEFAULT_PROFILE = "default";
-    private static final String DEV_PROFILES = "prod,dev";
 
     private static final String MAIN_CONFIG_LOCATION = Path.of(
             "src", "main", "resources", "application.properties")
@@ -48,32 +54,93 @@ class LocalDataSqlStartupTest {
     }
 
     @Test
-    @DisplayName("기본·prod·prod,dev 프로파일에서는 local 시드를 적용하지 않는다")
+    @DisplayName("기본·dev·prod 프로파일은 로컬 시드를 제외하고 dev에서만 API 문서를 제공한다")
     void otherProfilesDoNotLoadLocalSeed() {
-        for (String profile : List.of(DEFAULT_PROFILE, "prod", DEV_PROFILES)) {
-            SpringApplication application = new SpringApplication(ProfileConfiguration.class);
-            application.setWebApplicationType(WebApplicationType.NONE);
-            List<String> arguments = new ArrayList<>(List.of(
-                    "--spring.config.location=" + MAIN_CONFIG_LOCATION,
-                    "--spring.main.banner-mode=off",
-                    "--logging.level.root=ERROR"));
-            if (!DEFAULT_PROFILE.equals(profile)) {
-                arguments.add("--spring.profiles.active=" + profile);
-            }
-            try (ConfigurableApplicationContext context = application.run(arguments.toArray(String[]::new))) {
+        for (String profile : List.of(DEFAULT_PROFILE, "dev", "prod")) {
+            try (var context = loadProfileSettings(profile)) {
                 var environment = context.getEnvironment();
                 assertThat(environment.getProperty("spring.sql.init.mode")).isEqualTo("never");
                 assertThat(environment.getProperty("spring.flyway.locations")).isEqualTo("classpath:db/migration");
-                boolean documentsEnabled = DEV_PROFILES.equals(profile);
+                boolean documentsEnabled = "dev".equals(profile);
                 assertThat(environment.getProperty("springdoc.api-docs.enabled", Boolean.class))
                         .isEqualTo(documentsEnabled);
                 assertThat(environment.getProperty("springdoc.swagger-ui.enabled", Boolean.class))
                         .isEqualTo(documentsEnabled);
-                if (DEFAULT_PROFILE.equals(profile)) {
-                    assertThat(environment.getActiveProfiles()).isEmpty();
-                }
+                List<String> expectedProfiles = DEFAULT_PROFILE.equals(profile) ? List.of() : List.of(profile);
+                assertThat(environment.getActiveProfiles()).containsExactlyElementsOf(expectedProfiles);
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {DEFAULT_PROFILE, "dev", "prod"})
+    @DisplayName("기본·dev·prod는 환경변수에서 DB와 관리자 토큰, 이미지 저장소 설정을 읽는다")
+    void nonLocalProfilesUseCommonSettings(String profile) {
+        String url = "jdbc:mysql://mysql:3306/yeobaek_" + profile;
+        try (var context = loadProfileSettings(profile,
+                "--DB_URL=" + url, "--DB_USERNAME=app", "--DB_PASSWORD=test-password",
+                "--ADMIN_TOKEN=test-token", "--IMAGE_S3_BUCKET=test-images",
+                "--IMAGE_S3_REGION=ap-northeast-2", "--IMAGE_PUBLIC_BASE_URL=https://images.example.com",
+                "--IMAGE_S3_PREFIX=yeobaek/" + profile)) {
+            var settings = context.getEnvironment();
+            assertThat(settings.getProperty("spring.datasource.url")).isEqualTo(url);
+            assertThat(settings.getProperty("spring.datasource.username")).isEqualTo("app");
+            assertThat(settings.getProperty("spring.datasource.password")).isEqualTo("test-password");
+            assertThat(settings.getProperty("admin.token")).isEqualTo("test-token");
+            assertThat(Binder.get(settings).bind("storage.s3", S3StorageProperties.class).get())
+                    .isEqualTo(new S3StorageProperties("test-images", "ap-northeast-2",
+                            "https://images.example.com", "yeobaek/" + profile));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"IMAGE_S3_BUCKET", "IMAGE_S3_REGION", "IMAGE_PUBLIC_BASE_URL", "IMAGE_S3_PREFIX"})
+    @DisplayName("공통 설정은 이미지 저장소 환경변수가 하나라도 빠지면 바인딩을 거부한다")
+    void rejectMissingImageStorageSetting(String missing) {
+        List<String> variables = new ArrayList<>(List.of(
+                "--IMAGE_S3_BUCKET=test-images", "--IMAGE_S3_REGION=ap-northeast-2",
+                "--IMAGE_PUBLIC_BASE_URL=https://images.example.com", "--IMAGE_S3_PREFIX=yeobaek/test"));
+        variables.removeIf(variable -> variable.startsWith("--" + missing + "="));
+        try (var context = loadProfileSettings(DEFAULT_PROFILE, variables.toArray(String[]::new))) {
+            var binder = Binder.get(context.getEnvironment());
+            assertThatThrownBy(() -> binder.bind("storage.s3", S3StorageProperties.class))
+                    .isInstanceOf(BindException.class)
+                    .hasRootCauseInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("local은 서버 환경변수 없이 로컬 DB와 관리자 토큰, 이미지 저장소 기본값을 사용한다")
+    void localProfileOverridesCommonSettings() {
+        try (var context = loadProfileSettings("local")) {
+            var settings = context.getEnvironment();
+            assertThat(settings.getProperty("spring.datasource.url"))
+                    .isEqualTo("jdbc:mysql://localhost:13306/yeobaek");
+            assertThat(settings.getProperty("spring.datasource.username")).isEqualTo("root");
+            assertThat(settings.getProperty("spring.datasource.password")).isEqualTo("yeobaek");
+            assertThat(settings.getProperty("admin.token")).isEqualTo("local-admin-token");
+            assertThat(Binder.get(settings).bind("storage.s3", S3StorageProperties.class).get())
+                    .isEqualTo(new S3StorageProperties("yeobaek-local-book-covers", "ap-northeast-2",
+                            "https://yeobaek-local-book-covers.s3.ap-northeast-2.amazonaws.com", "yeobaek"));
+        }
+    }
+
+    private ConfigurableApplicationContext loadProfileSettings(String profile, String... overrides) {
+        SpringApplication application = new SpringApplication(ProfileConfiguration.class);
+        application.setWebApplicationType(WebApplicationType.NONE);
+        // 실행 환경의 DB·S3 설정이 누락된 값이나 로컬 기본값을 가리지 않도록 한다.
+        var environment = new StandardEnvironment();
+        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        environment.getPropertySources().remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+        application.setEnvironment(environment);
+        List<String> arguments = new ArrayList<>(List.of(
+                "--spring.config.location=" + MAIN_CONFIG_LOCATION,
+                "--spring.main.banner-mode=off", "--logging.level.root=ERROR"));
+        if (!DEFAULT_PROFILE.equals(profile)) {
+            arguments.add("--spring.profiles.active=" + profile);
+        }
+        arguments.addAll(List.of(overrides));
+        return application.run(arguments.toArray(String[]::new));
     }
 
     private void verifyLocalContext(ConfigurableApplicationContext context) {
