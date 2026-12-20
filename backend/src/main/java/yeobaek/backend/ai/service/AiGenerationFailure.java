@@ -11,16 +11,22 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 enum AiGenerationFailure {
 
-    NOT_SENT(Retry.SAFE),
-    RATE_LIMITED(Retry.SAFE),
-    NO_RESPONSE(Retry.BILLING_RISK),
+    NOT_SENT(Retry.SAFE, Circuit.COUNT),
+    RATE_LIMITED(Retry.SAFE, Circuit.COUNT),
+    NO_RESPONSE(Retry.BILLING_RISK, Circuit.COUNT),
     // OpenAI 문서에 5XX 요청의 과금 여부가 없어, 요청이 처리됐을 수 있다고 본다.
-    PROVIDER_ERROR(Retry.BILLING_RISK),
-    INVALID_RESPONSE(Retry.BILLED_AGAIN),
-    QUOTA_EXCEEDED(Retry.NONE),
-    UNAUTHORIZED(Retry.NONE),
-    INVALID_REQUEST(Retry.NONE),
-    REFUSED(Retry.NONE);
+    PROVIDER_ERROR(Retry.BILLING_RISK, Circuit.COUNT),
+    // 응답은 받았지만 제공자가 약속한 형태가 아니다(본문 없음·해석 불가·알 수 없는 상태).
+    INVALID_RESPONSE(Retry.BILLED_AGAIN, Circuit.COUNT),
+    // 제공자는 정상 응답했지만 모델 출력이 지침을 어겼다(출력 상한 잘림·길이 초과·없는 문장 번호).
+    // 제공자를 바꿔도 풀리지 않으므로 브레이커에 세지 않고 그 작업만 다시 시도한다.
+    UNUSABLE_OUTPUT(Retry.BILLED_AGAIN, Circuit.IGNORE),
+    // 계정 문제는 같은 제공자로는 풀리지 않지만, 제공자를 끊으면 다음 시도가 다른 제공자로 간다.
+    QUOTA_EXCEEDED(Retry.SAFE, Circuit.OPEN),
+    UNAUTHORIZED(Retry.SAFE, Circuit.OPEN),
+    INVALID_REQUEST(Retry.NONE, Circuit.IGNORE),
+    REFUSED(Retry.NONE, Circuit.IGNORE),
+    NO_PROVIDER(Retry.NONE, Circuit.IGNORE);
 
     private static final int UNAUTHORIZED_STATUS = 401;
     private static final int FORBIDDEN_STATUS = 403;
@@ -38,6 +44,7 @@ enum AiGenerationFailure {
             "organization_usage_limit_exceeded");
 
     private final Retry retry;
+    private final Circuit circuit;
 
     boolean isRetryable() {
         return retry != Retry.NONE;
@@ -73,6 +80,12 @@ enum AiGenerationFailure {
         }
         // 응답 본문 변환 실패처럼 입출력 예외가 없으면 응답은 받았지만 쓸 수 없는 경우다.
         return ioFailed ? NO_RESPONSE : INVALID_RESPONSE;
+    }
+
+    enum Circuit {
+        COUNT,
+        OPEN,
+        IGNORE
     }
 
     enum Retry {

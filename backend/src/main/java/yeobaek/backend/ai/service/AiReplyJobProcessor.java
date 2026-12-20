@@ -17,12 +17,14 @@ import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.domain.AiReplyJob.Status;
 import yeobaek.backend.ai.domain.AiRetryBackoff;
 import yeobaek.backend.ai.domain.AiRetryJitter;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
+import yeobaek.backend.ai.service.AiCommentGenerators.Generated;
 import yeobaek.backend.ai.service.AiReplyJobs.Work;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Passage;
@@ -61,6 +63,7 @@ public class AiReplyJobProcessor {
     private final PassageRepository passages;
     private final AuthorBookRepository authors;
     private final CommentService commentService;
+    private final AiCommentGenerators generators;
     private final OpenAiCommentClient client;
     private final PlatformTransactionManager transactionManager;
 
@@ -80,11 +83,11 @@ public class AiReplyJobProcessor {
             progress.questionCreatedAt = preparation.questionCreatedAt();
 
             long generationStartedAt = System.nanoTime();
-            CommentContent answer = client.generateReply(preparation.prompt());
+            Generated<CommentContent> answer = generators.generateReply(preparation.prompt());
             progress.generationDurationMs = elapsedMs(generationStartedAt);
 
             Publication publication = new TransactionTemplate(transactionManager)
-                    .execute(status -> publish(work, answer));
+                    .execute(status -> publish(work, answer.result(), answer.origin()));
             if (publication == Publication.PUBLISHED_BY_ANOTHER_CLAIM) {
                 logPublishedByAnotherClaim(work, progress);
                 return;
@@ -112,13 +115,13 @@ public class AiReplyJobProcessor {
         Work work = jobs.failedWork(jobId);
         CommentContent answer;
         try {
-            answer = client.parseReply(responseText);
+            answer = AiCommentOutputs.reply(responseText);
         } catch (AiGenerationException exception) {
             throw invalidResponse(work, exception);
         }
 
         Publication publication = new TransactionTemplate(transactionManager)
-                .execute(status -> publishSubmitted(work, answer));
+                .execute(status -> publishSubmitted(work, answer, AiGenerationOrigin.ADMIN));
         if (publication.replyCommentId() == null) {
             submissionLog(work).addKeyValue("jobStatus", Status.CANCELLED.name())
                     .addKeyValue("cancelReason", publication.cancelReason())
@@ -185,7 +188,7 @@ public class AiReplyJobProcessor {
         );
     }
 
-    private Publication publish(AiReplyJobs.Work work, CommentContent content) {
+    private Publication publish(AiReplyJobs.Work work, CommentContent content, AiGenerationOrigin origin) {
         // 교착 상태를 피하기 위해 참여자 행 → 작업 행 순서로 잠금
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
 
@@ -197,20 +200,21 @@ public class AiReplyJobProcessor {
         if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
-        return publishIfAnswerable(work, participant, content);
+        return publishIfAnswerable(work, participant, content, origin);
     }
 
-    private Publication publishSubmitted(Work work, CommentContent content) {
+    private Publication publishSubmitted(Work work, CommentContent content, AiGenerationOrigin origin) {
         // 교착 상태를 피하기 위해 워커와 같은 참여자 행 → 작업 행 순서로 잠금
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
         Status jobStatus = jobs.lockForPublication(work);
         if (jobStatus != Status.FAILED) {
             throw jobs.notFailed(work.id(), jobStatus);
         }
-        return publishIfAnswerable(work, participant, content);
+        return publishIfAnswerable(work, participant, content, origin);
     }
 
-    private Publication publishIfAnswerable(Work work, Optional<AiParticipant> participant, CommentContent content) {
+    private Publication publishIfAnswerable(Work work, Optional<AiParticipant> participant, CommentContent content,
+                                            AiGenerationOrigin origin) {
         if (participant.isEmpty()) {
             jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);
@@ -223,7 +227,7 @@ public class AiReplyJobProcessor {
         }
 
         Comment reply = commentService.publishAiReply(question.orElseThrow(), participant.orElseThrow(), content);
-        jobs.succeed(work, reply.getId());
+        jobs.succeed(work, reply.getId(), origin);
         return new Publication(reply.getId(), null);
     }
 

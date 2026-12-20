@@ -19,6 +19,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.domain.AiReplyJob;
@@ -195,7 +196,7 @@ class AiParticipantPersistenceTest extends IntegrationTest {
             Comment question = saveQuestion(sentence(), participant);
             jobs.enqueue(club.getId(), question.getId(), member.getId(), participant.getId());
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
-            jobs.succeed(work, saveReply(question, participant).getId());
+            jobs.succeed(work, saveReply(question, participant).getId(), AiGenerationOrigin.ADMIN);
 
             expel(false);
 

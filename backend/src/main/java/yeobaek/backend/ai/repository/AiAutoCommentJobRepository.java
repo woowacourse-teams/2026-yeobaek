@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import yeobaek.backend.ai.domain.AiGenerationSource;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
 
 public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJob, Long> {
@@ -55,14 +56,16 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Modifying(flushAutomatically = true)
     @Query("""
             update AiAutoCommentJob job
-            set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.SUCCEEDED, job.commentId = :commentId
+            set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.SUCCEEDED, job.commentId = :commentId,
+                job.generationSource = :source, job.generationModel = :model
             where job.id = :jobId
                 and job.status in (yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
                                    yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING,
                                    yeobaek.backend.ai.domain.AiAutoCommentJob$Status.FAILED,
                                    yeobaek.backend.ai.domain.AiAutoCommentJob$Status.REJECTED)
             """)
-    int succeed(@Param("jobId") Long jobId, @Param("commentId") Long commentId);
+    int succeed(@Param("jobId") Long jobId, @Param("commentId") Long commentId,
+                @Param("source") AiGenerationSource source, @Param("model") String model);
 
     @Modifying(flushAutomatically = true)
     @Query("""

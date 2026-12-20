@@ -64,10 +64,13 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
 | 지표 | 의미 |
 | --- | --- |
 | yeobaek.ai.jobs.failed{type=reply\|auto_comment} | 관리자 대응을 기다리는 실패(`FAILED`) 작업 수(gauge) |
+| yeobaek.ai.generation.duration{kind=reply\|auto_comment, provider, result} | 외부 AI 생성 호출 시간(timer). `result`는 성공이면 `success`, 실패면 실패 분류다 |
 
 서버가 1분마다 DB에서 세어 둔 값이며, 지표를 읽을 때는 DB를 다시 세지 않는다. 정책 거절(`REJECTED`)과
 취소(`CANCELLED`)는 세지 않는다. 관리자가 재처리하거나 응답을 제출해 해결할 때까지 값이 남으므로,
 알림은 두 `type`의 합이 0보다 크면 연다. 세지 못한 주기에는 직전 값을 유지한다.
+
+생성 호출 시간은 서비스 전환 기준(질문 답변 9초)을 정하고 다시 볼 때 쓴다. 이 지표로 알림은 열지 않는다.
 
 ## 환경별 설정
 

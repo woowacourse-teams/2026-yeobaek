@@ -20,11 +20,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiAutoCommentJob.Status;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiRetryBackoff;
 import yeobaek.backend.ai.domain.AiRetryJitter;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.service.AiAutoCommentJobs.Work;
+import yeobaek.backend.ai.service.AiCommentGenerators.Generated;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
@@ -61,6 +63,7 @@ public class AiAutoCommentJobProcessor {
     private final SentenceRepository sentences;
     private final AuthorBookRepository authors;
     private final CommentService commentService;
+    private final AiCommentGenerators generators;
     private final OpenAiCommentClient client;
     private final PlatformTransactionManager transactionManager;
 
@@ -78,13 +81,14 @@ public class AiAutoCommentJobProcessor {
             }
 
             long generationStartedAt = System.nanoTime();
-            AiAutoCommentDraft draft = client.generateAutoComment(prepared.orElseThrow().prompt());
+            Generated<AiAutoCommentDraft> generated = generators.generateAutoComment(prepared.orElseThrow().prompt());
+            AiAutoCommentDraft draft = generated.result();
             progress.generationDurationMs = elapsedMs(generationStartedAt);
             Long sentenceId = prepared.orElseThrow().sentenceIdOf(draft.sentenceNumber());
             CommentContent content = validContent(draft.content());
 
             Publication publication = new TransactionTemplate(transactionManager)
-                    .execute(status -> publish(work, sentenceId, content));
+                    .execute(status -> publish(work, sentenceId, content, generated.origin()));
             if (publication == Publication.PUBLISHED_BY_ANOTHER_CLAIM) {
                 logPublishedByAnotherClaim(work, progress);
                 return;
@@ -119,7 +123,7 @@ public class AiAutoCommentJobProcessor {
         Long sentenceId;
         CommentContent content;
         try {
-            AiAutoCommentDraft draft = client.parseDraft(responseText);
+            AiAutoCommentDraft draft = AiCommentOutputs.draft(responseText);
             sentenceId = prepared.orElseThrow().sentenceIdOf(draft.sentenceNumber());
             content = validContent(draft.content());
         } catch (AiGenerationException exception) {
@@ -128,7 +132,7 @@ public class AiAutoCommentJobProcessor {
         }
 
         Publication publication = new TransactionTemplate(transactionManager)
-                .execute(status -> publishSubmitted(work, sentenceId, content));
+                .execute(status -> publishSubmitted(work, sentenceId, content, AiGenerationOrigin.ADMIN));
         if (publication.commentId() == null) {
             return cancelledSubmission(work, publication.cancelReason());
         }
@@ -190,13 +194,13 @@ public class AiAutoCommentJobProcessor {
 
     private CommentContent validContent(String content) {
         if (content.isBlank() || content.length() > AiAutoCommentPrompt.MAX_CONTENT_LENGTH) {
-            throw new AiGenerationException(AiGenerationFailure.INVALID_RESPONSE,
+            throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT,
                     "AI 자동 댓글이 비었거나 허용 길이를 넘었습니다.");
         }
         return new CommentContent(content);
     }
 
-    private Publication publish(Work work, Long sentenceId, CommentContent content) {
+    private Publication publish(Work work, Long sentenceId, CommentContent content, AiGenerationOrigin origin) {
         // 교착 상태를 피하기 위해 참여자 행 → 작업 행 순서로 잠금
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
 
@@ -207,21 +211,22 @@ public class AiAutoCommentJobProcessor {
         if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
-        return publishIfParticipating(work, participant, sentenceId, content);
+        return publishIfParticipating(work, participant, sentenceId, content, origin);
     }
 
-    private Publication publishSubmitted(Work work, Long sentenceId, CommentContent content) {
+    private Publication publishSubmitted(Work work, Long sentenceId, CommentContent content,
+                                         AiGenerationOrigin origin) {
         // 교착 상태를 피하기 위해 워커와 같은 참여자 행 → 작업 행 순서로 잠금
         Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
         Status jobStatus = jobs.lockForPublication(work);
         if (jobStatus != Status.FAILED) {
             throw jobs.notFailed(work.id(), jobStatus);
         }
-        return publishIfParticipating(work, participant, sentenceId, content);
+        return publishIfParticipating(work, participant, sentenceId, content, origin);
     }
 
     private Publication publishIfParticipating(Work work, Optional<AiParticipant> participant, Long sentenceId,
-                                               CommentContent content) {
+                                               CommentContent content, AiGenerationOrigin origin) {
         if (participant.isEmpty()) {
             jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);
@@ -230,7 +235,7 @@ public class AiAutoCommentJobProcessor {
         Sentence sentence = sentences.findById(sentenceId)
                 .orElseThrow(() -> new IllegalStateException("자동 댓글을 달 문장이 존재하지 않습니다."));
         Comment comment = commentService.publishAiAutoComment(sentence, participant.orElseThrow(), content);
-        jobs.succeed(work, comment.getId());
+        jobs.succeed(work, comment.getId(), origin);
         return new Publication(comment.getId(), null);
     }
 
@@ -371,7 +376,7 @@ public class AiAutoCommentJobProcessor {
 
         Long sentenceIdOf(int sentenceNumber) {
             if (sentenceNumber < 1 || sentenceNumber > sentenceIds.size()) {
-                throw new AiGenerationException(AiGenerationFailure.INVALID_RESPONSE,
+                throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT,
                         "AI가 고른 문장 번호가 범위 밖입니다: " + sentenceNumber);
             }
             return sentenceIds.get(sentenceNumber - 1);

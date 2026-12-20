@@ -31,8 +31,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.domain.AiProvider;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.book.domain.Author;
 import yeobaek.backend.book.domain.AuthorBook;
@@ -66,6 +68,7 @@ class AiAutoCommentJobProcessorTest {
     private static final long BOOK_ID = 20L;
     private static final long THIRD_SENTENCE_ID = 103L;
     private static final AiAutoCommentJobs.Work WORK = workAttempted(LocalDateTime.now(), 0);
+    private static final AiGenerationOrigin ORIGIN = AiGenerationOrigin.of(AiProvider.OPENAI, "gpt-4.1-mini");
     private static final String CONTENT = "이 장면에서 여러분은 누구 편에 서고 싶나요?";
 
     @Mock
@@ -80,6 +83,8 @@ class AiAutoCommentJobProcessorTest {
     private AiAutoCommentJobs jobs;
     @Mock
     private OpenAiCommentClient client;
+    @Mock
+    private AiCommentGenerators generators;
     @Mock
     private CommentService commentService;
     @Mock
@@ -101,7 +106,7 @@ class AiAutoCommentJobProcessorTest {
         processor.process(WORK);
 
         verify(jobs).cancel(sameJob());
-        verifyNoInteractions(client, commentService);
+        verifyNoInteractions(generators, commentService);
     }
 
     @Test
@@ -124,7 +129,7 @@ class AiAutoCommentJobProcessorTest {
         assertThat(processor.submit(JOB_ID, "응답")).isEqualTo(new AiGenerationSubmission(null, "ai_expelled"));
 
         verify(jobs).cancel(sameJob());
-        verifyNoInteractions(client, commentService);
+        verifyNoInteractions(generators, commentService);
     }
 
     @Nested
@@ -160,7 +165,7 @@ class AiAutoCommentJobProcessorTest {
             processor.process(WORK);
 
             ArgumentCaptor<AiAutoCommentPrompt> prompt = ArgumentCaptor.forClass(AiAutoCommentPrompt.class);
-            verify(client).generateAutoComment(prompt.capture());
+            verify(generators).generateAutoComment(prompt.capture());
             assertThat(prompt.getValue())
                     .extracting(AiAutoCommentPrompt::previousParagraph, AiAutoCommentPrompt::paragraphs,
                             AiAutoCommentPrompt::authors, AiAutoCommentPrompt::personaInstructions)
@@ -176,13 +181,13 @@ class AiAutoCommentJobProcessorTest {
             processor.process(WORK);
 
             verify(commentService).publishAiAutoComment(thirdSentence, participant, new CommentContent(CONTENT));
-            verify(jobs).succeed(sameJob(), eq(COMMENT_ID));
+            verify(jobs).succeed(sameJob(), eq(COMMENT_ID), eq(ORIGIN));
         }
 
         @Test
         @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고 다시 시도한다")
         void retriesWhenSentenceNumberIsOutOfRange() {
-            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(3, CONTENT));
+            given(generators.generateAutoComment(any())).willReturn(generated(new AiAutoCommentDraft(3, CONTENT)));
             given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
 
             processor.process(WORK);
@@ -195,7 +200,7 @@ class AiAutoCommentJobProcessorTest {
         @DisplayName("댓글이 허용 길이를 넘으면 게시하지 않고 다시 시도한다")
         void retriesWhenContentIsTooLong() {
             String tooLong = "가".repeat(AiAutoCommentPrompt.MAX_CONTENT_LENGTH + 1);
-            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(1, tooLong));
+            given(generators.generateAutoComment(any())).willReturn(generated(new AiAutoCommentDraft(1, tooLong)));
             given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
 
             processor.process(WORK);
@@ -207,8 +212,8 @@ class AiAutoCommentJobProcessorTest {
         @Test
         @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남기고 댓글 원문은 남기지 않는다")
         void logsFailureAsError() {
-            given(client.generateAutoComment(any())).willThrow(
-                    new AiGenerationException(AiGenerationFailure.UNAUTHORIZED, "인증 실패: " + CONTENT));
+            given(generators.generateAutoComment(any())).willThrow(
+                    new AiGenerationException(AiGenerationFailure.INVALID_REQUEST, "잘못된 요청: " + CONTENT));
             given(jobs.fail(sameJob())).willReturn(true);
 
             try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
@@ -218,7 +223,7 @@ class AiAutoCommentJobProcessorTest {
                 assertThat(event.getLevel()).isEqualTo(Level.ERROR);
                 assertThat(List.of(logs.field(event, "aiAutoCommentJobId"), logs.field(event, "jobStatus"),
                         logs.field(event, "errorType"), logs.field(event, "failureType")))
-                        .containsExactly(JOB_ID, "FAILED", "AiGenerationException", "UNAUTHORIZED");
+                        .containsExactly(JOB_ID, "FAILED", "AiGenerationException", "INVALID_REQUEST");
                 assertThat(logs.structuredText()).doesNotContain(CONTENT);
             }
         }
@@ -235,7 +240,7 @@ class AiAutoCommentJobProcessorTest {
             @Test
             @DisplayName("재시도할 실패면 작업을 실패로 끝내지 않고 다음 시도를 예약한다")
             void schedulesRetryForRetryableFailure() {
-                given(client.generateAutoComment(any())).willThrow(
+                given(generators.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NO_RESPONSE, "응답 없음"));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
                 LocalDateTime before = LocalDateTime.now();
@@ -251,7 +256,7 @@ class AiAutoCommentJobProcessorTest {
             @Test
             @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남긴다")
             void logsScheduledRetry() {
-                given(client.generateAutoComment(any())).willThrow(new AiGenerationException(
+                given(generators.generateAutoComment(any())).willThrow(new AiGenerationException(
                         AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
 
@@ -269,7 +274,7 @@ class AiAutoCommentJobProcessorTest {
             @Test
             @DisplayName("첫 시도부터 재시도 기간이 지났으면 실패로 기록한다")
             void failsAfterRetryPeriod() {
-                given(client.generateAutoComment(any())).willThrow(
+                given(generators.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류"));
                 given(jobs.fail(sameJob())).willReturn(true);
 
@@ -282,7 +287,7 @@ class AiAutoCommentJobProcessorTest {
             @Test
             @DisplayName("재시도를 예약하기 전에 작업이 취소됐으면 취소로 기록한다")
             void logsCancellationWhenRetryCannotBeScheduled() {
-                given(client.generateAutoComment(any())).willThrow(
+                given(generators.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
                 given(jobs.statusOf(sameJob())).willReturn(AiAutoCommentJob.Status.CANCELLED);
@@ -305,7 +310,7 @@ class AiAutoCommentJobProcessorTest {
             @Test
             @DisplayName("다른 처리가 이어받은 작업이면 늦게 끝난 처리의 실패를 기록하지 않는다")
             void ignoresFailureOfSupersededWork() {
-                given(client.generateAutoComment(any())).willThrow(
+                given(generators.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
                 given(jobs.statusOf(sameJob())).willReturn(AiAutoCommentJob.Status.PROCESSING);
@@ -333,7 +338,7 @@ class AiAutoCommentJobProcessorTest {
             @Test
             @DisplayName("외부 AI가 정책 위반으로 거절하면 다시 시도하지 않고 거절로 기록한다")
             void rejectsRefusedGenerationWithoutRetry() {
-                given(client.generateAutoComment(any())).willThrow(
+                given(generators.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.REFUSED, "정책 위반", 403, null));
                 given(jobs.reject(sameJob())).willReturn(true);
 
@@ -348,7 +353,7 @@ class AiAutoCommentJobProcessorTest {
             @Test
             @DisplayName("거절은 실패가 아니므로 INFO 로그에 거절 결과와 실패 분류를 남긴다")
             void logsRejectionAsInfo() {
-                given(client.generateAutoComment(any())).willThrow(
+                given(generators.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.REFUSED, "모델 거절"));
                 given(jobs.reject(sameJob())).willReturn(true);
 
@@ -363,22 +368,36 @@ class AiAutoCommentJobProcessorTest {
             }
 
             @Test
-            @DisplayName("정책 거절이 아닌 재시도 불가 실패는 관리자 대응이 필요하므로 실패로 기록한다")
-            void failsForOtherNonRetryableFailure() {
-                given(client.generateAutoComment(any())).willThrow(
-                        new AiGenerationException(AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
+            @DisplayName("모든 제공자를 쓸 수 없으면 다시 시도하지 않고 관리자 대응을 위해 바로 실패로 기록한다")
+            void failsImmediatelyWhenNoProviderIsAvailable() {
+                given(generators.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NO_PROVIDER, "사용할 수 있는 AI 제공자가 없습니다."));
                 given(jobs.fail(sameJob())).willReturn(true);
 
                 processor.process(WORK);
 
                 verify(jobs).fail(sameJob());
+                verify(jobs, never()).scheduleRetry(any(), any());
                 verify(jobs, never()).reject(any());
+            }
+
+            @Test
+            @DisplayName("한도 소진처럼 제공자 계정 문제면 끊긴 제공자 대신 다음 제공자로 다시 시도한다")
+            void retriesAccountFailureOnNextProvider() {
+                given(generators.generateAutoComment(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
+                given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
+
+                processor.process(WORK);
+
+                verify(jobs).scheduleRetry(sameJob(), any());
+                verify(jobs, never()).fail(any());
             }
 
             @Test
             @DisplayName("다른 처리가 이어받은 작업이면 늦게 끝난 처리의 거절을 기록하지 않는다")
             void ignoresRejectionOfSupersededWork() {
-                given(client.generateAutoComment(any())).willThrow(
+                given(generators.generateAutoComment(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.REFUSED, "모델 거절"));
                 given(jobs.reject(sameJob())).willReturn(false);
                 given(jobs.statusOf(sameJob())).willReturn(AiAutoCommentJob.Status.PROCESSING);
@@ -402,14 +421,14 @@ class AiAutoCommentJobProcessorTest {
         @Test
         @DisplayName("생성 도중 작업이 취소됐으면 댓글을 게시하지 않는다")
         void skipsPublicationOfCancelledJob() {
-            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(generators.generateAutoComment(any())).willReturn(generated(new AiAutoCommentDraft(2, CONTENT)));
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
             given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.CANCELLED);
 
             processor.process(WORK);
 
             verifyNoInteractions(commentService);
-            verify(jobs, never()).succeed(any(), any());
+            verify(jobs, never()).succeed(any(), any(), any());
             verify(jobs, never()).fail(sameJob());
         }
 
@@ -420,13 +439,13 @@ class AiAutoCommentJobProcessorTest {
 
             processor.process(WORK);
 
-            verify(jobs).succeed(sameJob(), eq(COMMENT_ID));
+            verify(jobs).succeed(sameJob(), eq(COMMENT_ID), eq(ORIGIN));
         }
 
         @Test
         @DisplayName("같은 작업을 맡았던 다른 처리가 먼저 게시했으면 생성한 댓글을 게시하지 않는다")
         void skipsJobPublishedByAnotherClaim() {
-            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(generators.generateAutoComment(any())).willReturn(generated(new AiAutoCommentDraft(2, CONTENT)));
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.SUCCEEDED);
 
@@ -438,7 +457,7 @@ class AiAutoCommentJobProcessorTest {
                         .containsExactly("SUCCEEDED", "already_published");
             }
             verifyNoInteractions(commentService);
-            verify(jobs, never()).succeed(any(), any());
+            verify(jobs, never()).succeed(any(), any(), any());
         }
 
         @Test
@@ -467,7 +486,6 @@ class AiAutoCommentJobProcessorTest {
         void publishesSubmittedResponse(@Mock Comment comment) {
             String responseText = "{\"sentenceNumber\":2,\"content\":\"" + CONTENT + "\"}";
             given(jobs.failedWork(JOB_ID)).willReturn(WORK);
-            given(client.parseDraft(responseText)).willReturn(new AiAutoCommentDraft(2, CONTENT));
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.FAILED);
             given(sentences.findById(THIRD_SENTENCE_ID)).willReturn(Optional.of(thirdSentence));
@@ -477,20 +495,20 @@ class AiAutoCommentJobProcessorTest {
 
             assertThat(processor.submit(JOB_ID, responseText)).isEqualTo(new AiGenerationSubmission(COMMENT_ID, null));
 
-            verify(jobs).succeed(sameJob(), eq(COMMENT_ID));
+            verify(jobs).succeed(sameJob(), eq(COMMENT_ID), eq(AiGenerationOrigin.ADMIN));
         }
 
         @Test
         @DisplayName("제출한 응답의 문장 번호가 범위 밖이면 게시하지 않고 요청 오류로 거절한다")
         void rejectsSubmittedSentenceNumberOutOfRange() {
             given(jobs.failedWork(JOB_ID)).willReturn(WORK);
-            given(client.parseDraft("응답")).willReturn(new AiAutoCommentDraft(3, CONTENT));
+            String outOfRange = "{\"sentenceNumber\":3,\"content\":\"" + CONTENT + "\"}";
 
-            assertThatThrownBy(() -> processor.submit(JOB_ID, "응답"))
+            assertThatThrownBy(() -> processor.submit(JOB_ID, outOfRange))
                     .isInstanceOfSatisfying(BadRequestException.class,
                             exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_RESPONSE_INVALID));
             verifyNoInteractions(commentService);
-            verify(jobs, never()).succeed(any(), any());
+            verify(jobs, never()).succeed(any(), any(), any());
         }
 
         private void givenPublishable(Comment comment) {
@@ -498,7 +516,7 @@ class AiAutoCommentJobProcessorTest {
         }
 
         private void givenPublishable(Comment comment, AiAutoCommentJob.Status lockedStatus) {
-            given(client.generateAutoComment(any())).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(generators.generateAutoComment(any())).willReturn(generated(new AiAutoCommentDraft(2, CONTENT)));
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(jobs.lockForPublication(sameJob())).willReturn(lockedStatus);
             given(sentences.findById(THIRD_SENTENCE_ID)).willReturn(Optional.of(thirdSentence));
@@ -511,6 +529,10 @@ class AiAutoCommentJobProcessorTest {
     private static AiAutoCommentJobs.Work workAttempted(LocalDateTime firstAttemptedAt, int failures) {
         return new AiAutoCommentJobs.Work(JOB_ID, CLAIM_COUNT, AI_PARTICIPANT_ID, new PassageRange(2, 3),
                 new AiGenerationAttempts(firstAttemptedAt, failures));
+    }
+
+    private static AiCommentGenerators.Generated<AiAutoCommentDraft> generated(AiAutoCommentDraft draft) {
+        return new AiCommentGenerators.Generated<>(draft, ORIGIN);
     }
 
     private static AiAutoCommentJobs.Work sameJob() {

@@ -16,8 +16,10 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.domain.AiProvider;
 import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.repository.AiReplyJobRepository;
 import yeobaek.backend.book.domain.Book;
@@ -53,7 +55,7 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
     @MockitoSpyBean
     private AiReplyJobRepository jobRepository;
     @MockitoBean
-    private OpenAiCommentClient client;
+    private AiCommentGenerators generators;
 
     /**
      * 목적: 답변 게시 도중 실패하면 완료 기록 없이 답변 댓글만 남는 것을 방지한다.
@@ -65,9 +67,10 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
     void rollsBackReplyWhenCompletionFails() {
         QuestionTarget target = transactionTemplate.execute(status -> saveQuestionAndJob());
         AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
-        given(client.generateReply(any())).willReturn(new CommentContent("생성한 답변"));
+        given(generators.generateReply(any())).willReturn(new AiCommentGenerators.Generated<>(
+                new CommentContent("생성한 답변"), AiGenerationOrigin.of(AiProvider.OPENAI, "gpt-4.1-mini")));
         doThrow(new DataAccessResourceFailureException("작업 완료 기록 실패"))
-                .when(jobRepository).succeed(anyLong(), anyLong());
+                .when(jobRepository).succeed(anyLong(), anyLong(), any(), any());
 
         processor.process(work);
 
