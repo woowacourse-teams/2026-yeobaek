@@ -7,6 +7,7 @@ import static yeobaek.backend.support.LogField.SUCCESS;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import yeobaek.backend.ai.domain.AiParticipant;
+import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.domain.AiReplyJob.Status;
 import yeobaek.backend.ai.domain.AiRetryBackoff;
 import yeobaek.backend.ai.domain.AiRetryJitter;
@@ -31,6 +33,8 @@ import yeobaek.backend.comment.domain.Comment;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.comment.service.CommentService;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 
 @Service
 @RequiredArgsConstructor
@@ -38,6 +42,7 @@ import yeobaek.backend.comment.service.CommentService;
 public class AiReplyJobProcessor {
 
     private static final String PROCESS_OPERATION = "aiReply.process";
+    private static final String SUBMIT_OPERATION = "aiReply.submitResponse";
     private static final String AI_REPLY_JOB_ID = "aiReplyJobId";
     private static final String QUESTION_COMMENT_ID = "questionCommentId";
     private static final String AI_PARTICIPANT_ID = "aiParticipantId";
@@ -66,7 +71,7 @@ public class AiReplyJobProcessor {
                 .addKeyValue(AI_PARTICIPANT_ID, work.aiParticipantId())
                 .log("AI 답변 작업 처리를 시작합니다.");
         try {
-            Preparation preparation = preparePrompt(work);
+            Preparation preparation = preparePrompt(work.questionCommentId(), work.aiParticipantId());
             if (preparation.cancelReason() != null) {
                 jobs.cancel(work);
                 logCancelled(work, progress, preparation.cancelReason());
@@ -95,13 +100,56 @@ public class AiReplyJobProcessor {
         }
     }
 
-    private Preparation preparePrompt(Work work) {
+    public AiGenerationRequest requestOf(AiReplyJob job) {
+        Preparation preparation = preparePrompt(job.getQuestionCommentId(), job.getAiParticipantId());
+        if (preparation.cancelReason() != null) {
+            return AiGenerationRequest.cancelled(preparation.cancelReason());
+        }
+        return AiGenerationRequest.of(client.replyRequest(preparation.prompt()));
+    }
+
+    public AiGenerationSubmission submit(Long jobId, String responseText) {
+        Work work = jobs.failedWork(jobId);
+        CommentContent answer;
+        try {
+            answer = client.parseReply(responseText);
+        } catch (AiGenerationException exception) {
+            throw invalidResponse(work, exception);
+        }
+
+        Publication publication = new TransactionTemplate(transactionManager)
+                .execute(status -> publishSubmitted(work, answer));
+        if (publication.replyCommentId() == null) {
+            submissionLog(work).addKeyValue("jobStatus", Status.CANCELLED.name())
+                    .addKeyValue("cancelReason", publication.cancelReason())
+                    .log("관리자가 제출한 AI 답변을 작업이 취소되어 게시하지 않았습니다.");
+            return AiGenerationSubmission.cancelled(publication.cancelReason());
+        }
+        submissionLog(work).addKeyValue("jobStatus", Status.SUCCEEDED.name())
+                .addKeyValue("replyCommentId", publication.replyCommentId())
+                .log("관리자가 제출한 AI 답변을 게시했습니다.");
+        return AiGenerationSubmission.published(publication.replyCommentId());
+    }
+
+    private BadRequestException invalidResponse(Work work, AiGenerationException exception) {
+        return new BadRequestException(ErrorCode.AI_RESPONSE_INVALID, exception.getMessage(), exception,
+                Map.of(AI_REPLY_JOB_ID, String.valueOf(work.id())));
+    }
+
+    private LoggingEventBuilder submissionLog(Work work) {
+        return log.atInfo().addKeyValue(OPERATION, SUBMIT_OPERATION).addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(AI_REPLY_JOB_ID, work.id())
+                .addKeyValue(QUESTION_COMMENT_ID, work.questionCommentId())
+                .addKeyValue(AI_PARTICIPANT_ID, work.aiParticipantId());
+    }
+
+    private Preparation preparePrompt(Long questionCommentId, Long aiParticipantId) {
         var transaction = new TransactionTemplate(transactionManager);
         transaction.setReadOnly(true);
 
         return transaction.execute(status -> {
-            Optional<AiParticipant> participant = participants.findParticipantById(work.aiParticipantId());
-            Optional<Comment> question = comments.findById(work.questionCommentId());
+            Optional<AiParticipant> participant = participants.findParticipantById(aiParticipantId);
+            Optional<Comment> question = comments.findById(questionCommentId);
             if (question.isEmpty()) {
                 return Preparation.cancelled(QUESTION_DELETED);
             }
@@ -149,7 +197,20 @@ public class AiReplyJobProcessor {
         if (jobStatus == Status.CANCELLED) {
             return Publication.cancelled(ALREADY_CANCELLED);
         }
+        return publishIfAnswerable(work, participant, content);
+    }
 
+    private Publication publishSubmitted(Work work, CommentContent content) {
+        // 교착 상태를 피하기 위해 워커와 같은 참여자 행 → 작업 행 순서로 잠금
+        Optional<AiParticipant> participant = participants.findParticipantByIdForUpdate(work.aiParticipantId());
+        Status jobStatus = jobs.lockForPublication(work);
+        if (jobStatus != Status.FAILED) {
+            throw jobs.notFailed(work.id(), jobStatus);
+        }
+        return publishIfAnswerable(work, participant, content);
+    }
+
+    private Publication publishIfAnswerable(Work work, Optional<AiParticipant> participant, CommentContent content) {
         if (participant.isEmpty()) {
             jobs.cancel(work);
             return Publication.cancelled(AI_EXPELLED);

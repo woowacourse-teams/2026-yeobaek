@@ -102,6 +102,21 @@ public class AiReplyJob {
         return Optional.of(attempts());
     }
 
+    public void reopen(LocalDateTime reopenedAt) {
+        if (status != Status.FAILED) {
+            throw new IllegalStateException("실패한 AI 답변 작업만 다시 처리할 수 있습니다.");
+        }
+        status = Status.PENDING;
+        nextAttemptAt = reopenedAt;
+        firstAttemptedAt = reopenedAt;
+        consecutiveFailures = 0;
+        claim = claim.reopen();
+    }
+
+    public boolean isFailed() {
+        return status == Status.FAILED;
+    }
+
     private AiGenerationAttempts attempts() {
         return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures);
     }

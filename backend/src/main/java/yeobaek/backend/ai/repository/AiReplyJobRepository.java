@@ -1,9 +1,11 @@
 package yeobaek.backend.ai.repository;
 
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -22,6 +24,14 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             ORDER BY lease_until, id LIMIT 1 FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     Optional<AiReplyJob> findNextExpiredForUpdate(@Param("now") LocalDateTime now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select job from AiReplyJob job where job.id = :jobId")
+    Optional<AiReplyJob> findByIdForUpdate(@Param("jobId") Long jobId);
+
+    List<AiReplyJob> findAllByStatusOrderByIdAsc(AiReplyJob.Status status);
+
+    long countByStatus(AiReplyJob.Status status);
 
     @Query(value = "SELECT status FROM ai_reply_jobs WHERE id = :jobId FOR UPDATE", nativeQuery = true)
     Optional<String> findStatusForUpdate(@Param("jobId") Long jobId);

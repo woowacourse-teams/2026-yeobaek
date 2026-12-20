@@ -1,6 +1,7 @@
 package yeobaek.backend.ai.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -59,5 +60,34 @@ class AiAutoCommentJobTest {
         assertThat(job.recover(startedAt.plus(Duration.ofHours(4)))).isEmpty();
 
         assertThat(job.getStatus()).isEqualTo(AiAutoCommentJob.Status.FAILED);
+    }
+
+    @Test
+    @DisplayName("실패한 자동 댓글 작업을 처음 접수된 상태로 되돌려도 그 범위는 계속 다룬 것으로 본다")
+    void reopensFailedJobKeepingRangeCovered() {
+        LocalDateTime startedAt = LocalDateTime.of(2026, 12, 19, 9, 0);
+        AiAutoCommentJob job = new AiAutoCommentJob(PARTICIPANT_ID, new PassageRange(1, 1), startedAt);
+        job.startProcessing(startedAt);
+        job.recover(startedAt.plus(Duration.ofHours(4)));
+        LocalDateTime reopenedAt = startedAt.plus(Duration.ofHours(5));
+
+        job.reopen(reopenedAt);
+
+        assertThat(job)
+                .extracting(AiAutoCommentJob::getStatus, AiAutoCommentJob::getNextAttemptAt,
+                        AiAutoCommentJob::getFirstAttemptedAt, AiAutoCommentJob::getConsecutiveFailures)
+                .containsExactly(AiAutoCommentJob.Status.PENDING, reopenedAt, reopenedAt, 0);
+        assertThat(job.getClaim())
+                .extracting(AiJobClaim::getCount, AiJobClaim::getRecoveries, AiJobClaim::getLeaseUntil)
+                .containsExactly(1, 0, null);
+        assertThat(job.isRangeCovered()).isTrue();
+    }
+
+    @Test
+    @DisplayName("실패하지 않은 자동 댓글 작업은 되돌리지 않는다")
+    void rejectsReopeningUnfailedJob() {
+        AiAutoCommentJob job = new AiAutoCommentJob(PARTICIPANT_ID, new PassageRange(1, 1), LocalDateTime.now());
+
+        assertThatThrownBy(() -> job.reopen(LocalDateTime.now())).isInstanceOf(IllegalStateException.class);
     }
 }

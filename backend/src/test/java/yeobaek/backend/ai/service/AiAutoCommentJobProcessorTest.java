@@ -1,10 +1,12 @@
 package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -13,6 +15,7 @@ import ch.qos.logback.classic.Level;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,6 +52,8 @@ import yeobaek.backend.club.domain.Club;
 import yeobaek.backend.comment.domain.Comment;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.service.CommentService;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.LogCapture;
 
 @ExtendWith(MockitoExtension.class)
@@ -84,7 +89,8 @@ class AiAutoCommentJobProcessorTest {
 
     @BeforeEach
     void setUpTransaction() {
-        given(transactionManager.getTransaction(any())).willAnswer(invocation -> new SimpleTransactionStatus());
+        lenient().when(transactionManager.getTransaction(any()))
+                .thenAnswer(invocation -> new SimpleTransactionStatus());
     }
 
     @Test
@@ -93,6 +99,29 @@ class AiAutoCommentJobProcessorTest {
         given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
 
         processor.process(WORK);
+
+        verify(jobs).cancel(sameJob());
+        verifyNoInteractions(client, commentService);
+    }
+
+    @Test
+    @DisplayName("AI가 추방된 작업은 요청 본문 대신 취소 사유를 준다")
+    void providesCancelReasonInsteadOfRequest() {
+        given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
+
+        assertThat(processor.requestOf(
+                new AiAutoCommentJob(AI_PARTICIPANT_ID, new PassageRange(2, 3), LocalDateTime.now())))
+                .isEqualTo(new AiGenerationRequest(Map.of(), "ai_expelled"));
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("AI가 추방된 작업에 제출한 응답은 게시하지 않고 작업을 취소한다")
+    void cancelsSubmissionWhenParticipantWasExpelled() {
+        given(jobs.failedWork(JOB_ID)).willReturn(WORK);
+        given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
+
+        assertThat(processor.submit(JOB_ID, "응답")).isEqualTo(new AiGenerationSubmission(null, "ai_expelled"));
 
         verify(jobs).cancel(sameJob());
         verifyNoInteractions(client, commentService);
@@ -408,6 +437,58 @@ class AiAutoCommentJobProcessorTest {
                 assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "skipReason")))
                         .containsExactly("SUCCEEDED", "already_published");
             }
+            verifyNoInteractions(commentService);
+            verify(jobs, never()).succeed(any(), any());
+        }
+
+        @Test
+        @DisplayName("관리자에게 워커와 같은 프롬프트로 만든 요청 본문을 준다")
+        void providesWorkerRequestToAdmin() {
+            Map<String, Object> body = Map.of("model", "gpt");
+            given(client.autoCommentRequest(any())).willReturn(body);
+
+            AiGenerationRequest request = processor.requestOf(
+                    new AiAutoCommentJob(AI_PARTICIPANT_ID, new PassageRange(2, 3), LocalDateTime.now()));
+
+            ArgumentCaptor<AiAutoCommentPrompt> prompt = ArgumentCaptor.forClass(AiAutoCommentPrompt.class);
+            verify(client).autoCommentRequest(prompt.capture());
+            assertThat(prompt.getValue().paragraphs())
+                    .containsExactly(List.of("첫 문장이다."), List.of("둘째 문장이다."));
+            assertThat(request).isEqualTo(new AiGenerationRequest(body, null));
+        }
+
+        /**
+         * 목적: 재시도로 풀 수 없는 실패도 관리자가 다른 AI 서비스로 만든 자동 댓글을 게시해 끝낼 수 있게 한다.
+         * 방법: 실패한 작업에 제출한 응답 원문을 워커와 같은 해석·검증·게시 경로로 처리하는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 최종 실패 관리자 대응.
+         */
+        @Test
+        @DisplayName("실패한 작업에 제출한 응답의 문장 번호에 댓글을 게시하고 완료를 기록한다")
+        void publishesSubmittedResponse(@Mock Comment comment) {
+            String responseText = "{\"sentenceNumber\":2,\"content\":\"" + CONTENT + "\"}";
+            given(jobs.failedWork(JOB_ID)).willReturn(WORK);
+            given(client.parseDraft(responseText)).willReturn(new AiAutoCommentDraft(2, CONTENT));
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockForPublication(sameJob())).willReturn(AiAutoCommentJob.Status.FAILED);
+            given(sentences.findById(THIRD_SENTENCE_ID)).willReturn(Optional.of(thirdSentence));
+            given(commentService.publishAiAutoComment(thirdSentence, participant, new CommentContent(CONTENT)))
+                    .willReturn(comment);
+            given(comment.getId()).willReturn(COMMENT_ID);
+
+            assertThat(processor.submit(JOB_ID, responseText)).isEqualTo(new AiGenerationSubmission(COMMENT_ID, null));
+
+            verify(jobs).succeed(sameJob(), eq(COMMENT_ID));
+        }
+
+        @Test
+        @DisplayName("제출한 응답의 문장 번호가 범위 밖이면 게시하지 않고 요청 오류로 거절한다")
+        void rejectsSubmittedSentenceNumberOutOfRange() {
+            given(jobs.failedWork(JOB_ID)).willReturn(WORK);
+            given(client.parseDraft("응답")).willReturn(new AiAutoCommentDraft(3, CONTENT));
+
+            assertThatThrownBy(() -> processor.submit(JOB_ID, "응답"))
+                    .isInstanceOfSatisfying(BadRequestException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_RESPONSE_INVALID));
             verifyNoInteractions(commentService);
             verify(jobs, never()).succeed(any(), any());
         }

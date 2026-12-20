@@ -59,6 +59,16 @@ Java Agent, eBPF 자동 계측, Prometheus 재수집을 이 앱에 별도로 겹
 메트릭 태그에 추가하지 않는다. OTLP backend의 정규화에 따라 지표명이 달라질 수 있다.
 MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석한다.
 
+## AI 생성 작업 지표
+
+| 지표 | 의미 |
+| --- | --- |
+| yeobaek.ai.jobs.failed{type=reply\|auto_comment} | 관리자 대응을 기다리는 실패(`FAILED`) 작업 수(gauge) |
+
+서버가 1분마다 DB에서 세어 둔 값이며, 지표를 읽을 때는 DB를 다시 세지 않는다. 정책 거절(`REJECTED`)과
+취소(`CANCELLED`)는 세지 않는다. 관리자가 재처리하거나 응답을 제출해 해결할 때까지 값이 남으므로,
+알림은 두 `type`의 합이 0보다 크면 연다. 세지 못한 주기에는 직전 값을 유지한다.
+
 ## 환경별 설정
 
 개발은 [개발 Compose](../infra/dev/docker-compose.dev.yml)와

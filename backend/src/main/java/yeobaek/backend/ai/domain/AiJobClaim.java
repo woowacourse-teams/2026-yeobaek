@@ -44,6 +44,14 @@ public class AiJobClaim {
         return new AiJobClaim(recoveredAt.plus(LEASE), count + 1, recoveries + 1);
     }
 
+    AiJobClaim reopen() {
+        return new AiJobClaim(null, count, 0);
+    }
+
+    public boolean isRecoveryLimitReached() {
+        return !canRecover();
+    }
+
     boolean isExpiredAt(LocalDateTime at) {
         return leaseUntil != null && !at.isBefore(leaseUntil);
     }

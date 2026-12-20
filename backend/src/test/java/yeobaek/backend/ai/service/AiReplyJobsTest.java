@@ -39,8 +39,11 @@ import yeobaek.backend.comment.domain.Comment;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.IntegrationTest;
 import yeobaek.backend.support.LogCapture;
+import yeobaek.backend.support.NotFoundException;
 
 class AiReplyJobsTest extends IntegrationTest {
 
@@ -258,6 +261,77 @@ class AiReplyJobsTest extends IntegrationTest {
             jobs.fail(work);
 
             assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
+        }
+    }
+
+    @Nested
+    @DisplayName("관리자 대응")
+    class AdminHandling {
+
+        @Test
+        @DisplayName("실패한 작업만 목록과 지표 수에 포함한다")
+        void findsOnlyFailedWork() {
+            Long failedId = enqueueQuestion();
+            jobs.fail(jobs.claimPendingJob().orElseThrow());
+            enqueueAnotherQuestion();
+            jobs.reject(jobs.claimPendingJob().orElseThrow());
+
+            assertThat(jobs.findFailed()).extracting(AiReplyJob::getId).containsExactly(failedId);
+            assertThat(jobs.countFailed()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("재처리한 실패 작업은 워커가 다시 선점한다")
+        void reopensFailedWorkForWorker() {
+            Long jobId = enqueueQuestion();
+            jobs.fail(jobs.claimPendingJob().orElseThrow());
+            entityManager.clear();
+
+            jobs.reopen(jobId);
+
+            AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+            assertThat(work)
+                    .extracting(AiReplyJobs.Work::id, AiReplyJobs.Work::claimCount,
+                            w -> w.attempts().consecutiveFailures())
+                    .containsExactly(jobId, 2, 0);
+        }
+
+        /**
+         * 목적: 관리자가 재처리한 작업을 늦게 끝난 이전 처리의 실패가 덮어써 다시 실패로 남지 않게 한다.
+         * 방법: 재처리 뒤 새로 선점된 작업에 이전 선점 차례의 실패 기록이 반영되지 않는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 최종 실패 관리자 대응.
+         */
+        @Test
+        @DisplayName("재처리 전 처리의 늦은 실패는 재처리한 작업에 반영하지 않는다")
+        void ignoresLateFailureOfPreviousClaim() {
+            Long jobId = enqueueQuestion();
+            AiReplyJobs.Work previous = jobs.claimPendingJob().orElseThrow();
+            jobs.fail(previous);
+            entityManager.clear();
+            jobs.reopen(jobId);
+            jobs.claimPendingJob().orElseThrow();
+
+            assertThat(jobs.fail(previous)).isFalse();
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(PROCESSING);
+        }
+
+        @Test
+        @DisplayName("실패하지 않은 작업은 재처리하지 않는다")
+        void rejectsReopeningUnfailedWork() {
+            Long jobId = enqueueQuestion();
+
+            assertThatThrownBy(() -> jobs.reopen(jobId))
+                    .isInstanceOfSatisfying(BadRequestException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_JOB_NOT_FAILED));
+            assertThat(storedJob(jobId).getStatus()).isEqualTo(PENDING);
+        }
+
+        @Test
+        @DisplayName("없는 작업은 재처리하지 않는다")
+        void rejectsMissingWork() {
+            assertThatThrownBy(() -> jobs.reopen(Long.MAX_VALUE))
+                    .isInstanceOfSatisfying(NotFoundException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_REPLY_JOB_NOT_FOUND));
         }
     }
 

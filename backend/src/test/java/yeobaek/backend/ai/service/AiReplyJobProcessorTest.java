@@ -1,11 +1,13 @@
 package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -14,6 +16,7 @@ import ch.qos.logback.classic.Level;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,6 +51,8 @@ import yeobaek.backend.comment.domain.Comment;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.comment.service.CommentService;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.LogCapture;
 
 @ExtendWith(MockitoExtension.class)
@@ -86,7 +91,8 @@ class AiReplyJobProcessorTest {
 
     @BeforeEach
     void setUpTransaction() {
-        given(transactionManager.getTransaction(any())).willAnswer(invocation -> new SimpleTransactionStatus());
+        lenient().when(transactionManager.getTransaction(any()))
+                .thenAnswer(invocation -> new SimpleTransactionStatus());
     }
 
     @Nested
@@ -545,6 +551,121 @@ class AiReplyJobProcessorTest {
                 verify(jobs).cancel(sameJob());
                 verifyNoInteractions(commentService);
             }
+        }
+
+        @Test
+        @DisplayName("관리자에게 워커와 같은 프롬프트로 만든 요청 본문을 준다")
+        void providesWorkerRequestToAdmin() {
+            AiReplyJob job = new AiReplyJob(1L, QUESTION_COMMENT_ID, 2L, AI_PARTICIPANT_ID, LocalDateTime.now());
+            Map<String, Object> body = Map.of("model", "gpt");
+            given(client.replyRequest(any())).willReturn(body);
+
+            AiGenerationRequest request = processor.requestOf(job);
+
+            ArgumentCaptor<AiReplyPrompt> prompt = ArgumentCaptor.forClass(AiReplyPrompt.class);
+            verify(client).replyRequest(prompt.capture());
+            assertThat(prompt.getValue().paragraphs()).containsExactly("앞 문단", "질문 대상 문장", "뒤 문단");
+            assertThat(request).isEqualTo(new AiGenerationRequest(body, null));
+            verifyNoInteractions(jobs);
+        }
+    }
+
+    @Test
+    @DisplayName("질문이 삭제된 작업은 요청 본문 대신 취소 사유를 준다")
+    void providesCancelReasonInsteadOfRequest(@Mock AiParticipant participant) {
+        AiReplyJob job = new AiReplyJob(1L, QUESTION_COMMENT_ID, 2L, AI_PARTICIPANT_ID, LocalDateTime.now());
+        given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+        given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.empty());
+
+        assertThat(processor.requestOf(job)).isEqualTo(new AiGenerationRequest(Map.of(), "question_deleted"));
+        verifyNoInteractions(client);
+    }
+
+    @Nested
+    @DisplayName("관리자 응답 제출")
+    class AdminSubmission {
+
+        private static final String RESPONSE_TEXT = "다른 서비스가 만든 답변";
+
+        @Mock
+        private Comment question;
+        @Mock
+        private AiParticipant participant;
+
+        @BeforeEach
+        void givenFailedWork() {
+            given(jobs.failedWork(JOB_ID)).willReturn(WORK);
+        }
+
+        /**
+         * 목적: 재시도로 풀 수 없는 실패도 관리자가 다른 AI 서비스로 만든 답변을 게시해 끝낼 수 있게 한다.
+         * 방법: 실패한 작업에 제출한 응답 원문을 워커와 같은 경로로 게시하고 완료를 기록하는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 최종 실패 관리자 대응.
+         */
+        @Test
+        @DisplayName("실패한 작업에 제출한 응답을 워커와 같은 경로로 게시하고 완료를 기록한다")
+        void publishesSubmittedResponse(@Mock Comment reply) {
+            given(client.parseReply(RESPONSE_TEXT)).willReturn(ANSWER);
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.FAILED);
+            given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
+            given(commentService.publishAiReply(question, participant, ANSWER)).willReturn(reply);
+            given(reply.getId()).willReturn(REPLY_COMMENT_ID);
+
+            try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                assertThat(processor.submit(JOB_ID, RESPONSE_TEXT))
+                        .isEqualTo(new AiGenerationSubmission(REPLY_COMMENT_ID, null));
+
+                var event = logs.event("aiReply.submitResponse", "success");
+                assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "replyCommentId")))
+                        .containsExactly("SUCCEEDED", REPLY_COMMENT_ID);
+                assertThat(logs.structuredText()).doesNotContain(ANSWER.value());
+            }
+            verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID));
+        }
+
+        /**
+         * 목적: 관리자 제출이 워커가 처리 중인 작업과 경합해 답변이 두 번 게시되지 않게 한다.
+         * 방법: 게시하려고 잠근 작업이 실패 상태가 아니면 게시하지 않고 거절하는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 생성 최종 실패 관리자 대응.
+         */
+        @Test
+        @DisplayName("잠근 작업이 실패 상태가 아니면 게시하지 않고 거절한다")
+        void rejectsWorkNoLongerFailed() {
+            var notFailed = new BadRequestException(ErrorCode.AI_JOB_NOT_FAILED, "실패한 작업이 아닙니다.");
+            given(client.parseReply(RESPONSE_TEXT)).willReturn(ANSWER);
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
+            given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
+            given(jobs.notFailed(JOB_ID, AiReplyJob.Status.PROCESSING)).willReturn(notFailed);
+
+            assertThatThrownBy(() -> processor.submit(JOB_ID, RESPONSE_TEXT)).isSameAs(notFailed);
+            verifyNoInteractions(commentService);
+            verify(jobs, never()).succeed(any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("댓글로 쓸 수 없는 응답은 게시하지 않고 요청 오류로 거절한다")
+        void rejectsInvalidResponse() {
+            given(client.parseReply(RESPONSE_TEXT)).willThrow(
+                    new AiGenerationException(AiGenerationFailure.INVALID_RESPONSE, "댓글로 쓸 수 없습니다."));
+
+            assertThatThrownBy(() -> processor.submit(JOB_ID, RESPONSE_TEXT))
+                    .isInstanceOfSatisfying(BadRequestException.class,
+                            exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_RESPONSE_INVALID));
+            verifyNoInteractions(participants, commentService);
+        }
+
+        @Test
+        @DisplayName("AI가 추방됐으면 게시하지 않고 작업을 취소한다")
+        void cancelsWhenParticipantWasExpelled() {
+            given(client.parseReply(RESPONSE_TEXT)).willReturn(ANSWER);
+            given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
+            given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.FAILED);
+
+            assertThat(processor.submit(JOB_ID, RESPONSE_TEXT))
+                    .isEqualTo(new AiGenerationSubmission(null, "ai_expelled"));
+            verify(jobs).cancel(sameJob());
+            verifyNoInteractions(commentService);
         }
     }
 
