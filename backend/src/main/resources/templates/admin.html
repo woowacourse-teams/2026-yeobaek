@@ -176,13 +176,11 @@
             <p>워커가 AI 서비스에 보내는 요청입니다. 조회 시점의 데이터로 만듭니다.</p>
             <label for="ai-job-instructions">지시문 (system)</label>
             <textarea id="ai-job-instructions" readonly></textarea>
-            <button type="button" data-copy="ai-job-instructions">지시문 복사</button>
             <label for="ai-job-input">입력 (user)</label>
             <textarea id="ai-job-input" readonly></textarea>
-            <button type="button" data-copy="ai-job-input">입력 복사</button>
             <label for="ai-job-output-format">출력 형식</label>
             <textarea id="ai-job-output-format" readonly></textarea>
-            <button type="button" data-copy="ai-job-output-format">출력 형식 복사</button>
+            <button type="button" id="copy-ai-job-request">프롬프트 전체 복사</button>
         </div>
         <form id="ai-job-response-form">
             <label for="ai-job-response">다른 AI 서비스의 응답 원문</label>

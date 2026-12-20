@@ -10,6 +10,7 @@
         input: document.getElementById('ai-job-input'),
         outputFormat: document.getElementById('ai-job-output-format')
     };
+    const requestLabels = { instructions: '지시문', input: '입력', outputFormat: '출력 형식' };
     const response = document.getElementById('ai-job-response');
     const result = document.getElementById('ai-job-result');
     const loadButton = document.getElementById('load-ai-jobs');
@@ -112,14 +113,17 @@
         showResult('작업 ' + selected.jobId + '을 재처리 대기열에 넣었습니다.', false);
     }));
 
-    request.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
+    document.getElementById('copy-ai-job-request').addEventListener('click', async () => {
+        const prompt = Object.entries(requestFields)
+            .map(([key, field]) => '## ' + requestLabels[key] + '\n' + field.value)
+            .join('\n\n');
         try {
-            await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).value);
-            showResult('복사했습니다.', false);
+            await navigator.clipboard.writeText(prompt);
+            showResult('프롬프트 전체를 복사했습니다.', false);
         } catch (error) {
             showResult('복사하지 못했습니다: ' + error.message, true);
         }
-    }));
+    });
 
     document.getElementById('ai-job-response-form').addEventListener('submit', event => {
         event.preventDefault();
