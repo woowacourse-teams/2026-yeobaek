@@ -87,7 +87,6 @@ class OpenAiCommentClient {
         return parseDraft(outputText(autoCommentRequest(prompt)));
     }
 
-    // 관리자가 다른 AI 서비스에 같은 요청을 보낼 수 있도록, 워커와 관리자 조회가 이 본문을 함께 쓴다.
     Map<String, Object> replyRequest(AiReplyPrompt prompt) {
         return requestBody(prompt.instructions(), prompt.inputText(), REPLY_MAX_OUTPUT_TOKENS);
     }

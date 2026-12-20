@@ -108,7 +108,6 @@ public class AiReplyJobProcessor {
         return AiGenerationRequest.of(client.replyRequest(preparation.prompt()));
     }
 
-    // 워커와 경합하지 않도록 실패한 작업에만 받고, 워커와 같은 검증과 게시 경로를 거친다.
     public AiGenerationSubmission submit(Long jobId, String responseText) {
         Work work = jobs.failedWork(jobId);
         CommentContent answer;
