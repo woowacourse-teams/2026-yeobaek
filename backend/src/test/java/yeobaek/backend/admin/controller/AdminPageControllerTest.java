@@ -1,6 +1,7 @@
 package yeobaek.backend.admin.controller;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -36,6 +37,8 @@ class AdminPageControllerTest extends IntegrationTest {
         mockMvc.perform(get("/admin"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("href=\"/admin/dashboard\"")))
+                .andExpect(content().string(not(containsString("dev-ec2-refresh"))))
+                .andExpect(content().string(not(containsString("admin-dev-ec2.js"))))
                 .andExpect(content().string(containsString("id=\"load-books\"")))
                 .andExpect(content().string(containsString("id=\"download-books-csv\" disabled")))
                 .andExpect(content().string(containsString("id=\"books-table\" hidden")))

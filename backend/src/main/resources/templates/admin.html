@@ -67,6 +67,16 @@
         .metadata-editor + .metadata-editor { margin-top: .5rem; }
         .inventory-table-scroll { overflow-x: auto; }
         .book-title { min-width: 100px; }
+        .dev-ec2 { background: #f7faf9; border-color: #ceded6; }
+        .dev-ec2 h2 { margin: 0; font-size: 1.1rem; }
+        .dev-ec2 header, .dev-ec2 footer { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+        .dev-ec2 output { border-radius: 1rem; padding: .25rem .75rem; background: #e5e9ed; font-size: .9rem; }
+        .dev-ec2 output[data-state="running"] { background: #d5f3df; color: #09582d; }
+        .dev-ec2 p { margin: .8rem 0; font-size: .9rem; line-height: 1.5; }
+        .dev-ec2 button { border-radius: .35rem; border: 1px solid #adb8b2; background: white; }
+        .dev-ec2 button:disabled { cursor: not-allowed; opacity: .5; }
+        #dev-ec2-start:enabled { background: #146643; border-color: #146643; color: white; }
+        #dev-ec2-stop:enabled { border-color: #b52a32; color: #a51f28; }
     </style>
 </head>
 <body>
@@ -76,6 +86,20 @@
 <section>
     <label for="admin-token">관리자 토큰 (X-Admin-Token)</label>
     <input type="password" id="admin-token" autocomplete="off" placeholder="관리자 토큰을 입력하세요">
+</section>
+
+<section class="dev-ec2" th:if="${devEc2Enabled}" aria-labelledby="dev-ec2-title">
+    <header>
+        <h2 id="dev-ec2-title">개발 서버 · EC2</h2>
+        <output id="dev-ec2-state" aria-live="polite">조회 전</output>
+    </header>
+    <p id="dev-ec2-info" aria-live="polite">관리자 토큰을 입력하고 개발 서버 상태를 조회하세요.</p>
+    <footer>
+        <button type="button" id="dev-ec2-refresh">상태 조회</button>
+        <button type="button" id="dev-ec2-start" disabled>서버 시작</button>
+        <button type="button" id="dev-ec2-stop" disabled>서버 중지</button>
+    </footer>
+    <script src="/admin-dev-ec2.js" defer></script>
 </section>
 
 <section>

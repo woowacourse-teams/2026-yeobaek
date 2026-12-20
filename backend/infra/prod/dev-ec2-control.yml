@@ -1,0 +1,37 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Let the production admin service control a single development instance in Seoul.
+Parameters:
+  ProdInstanceRoleName:
+    Type: String
+    Default: yeobaek-prod-ec2-role
+  DevInstanceId:
+    Type: AWS::EC2::Instance::Id
+Resources:
+  DevEc2ControlPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Roles: [!Ref ProdInstanceRoleName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ReadSeoulInstanceState
+            Effect: Allow
+            Action: ec2:DescribeInstances
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: ap-northeast-2
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: prod
+          - Sid: ControlOneDevelopmentInstance
+            Effect: Allow
+            Action: [ec2:StartInstances, ec2:StopInstances]
+            Resource: !Sub 'arn:${AWS::Partition}:ec2:ap-northeast-2:${AWS::AccountId}:instance/${DevInstanceId}'
+            Condition:
+              StringEquals:
+                aws:PrincipalTag/Project: yeobaek
+                aws:PrincipalTag/Environment: prod
+                ec2:ResourceTag/Environment: dev
+Outputs:
+  DevInstanceId:
+    Value: !Ref DevInstanceId
