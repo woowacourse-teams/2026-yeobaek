@@ -2,6 +2,7 @@ package yeobaek.backend.ai.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 record AiAutoCommentPrompt(
         String personaInstructions,
@@ -12,6 +13,13 @@ record AiAutoCommentPrompt(
 ) {
 
     static final int MAX_CONTENT_LENGTH = 300;
+    static final Map<String, Object> JSON_SCHEMA = Map.of(
+            "type", "object",
+            "properties", Map.of(
+                    "sentenceNumber", Map.of("type", "integer"),
+                    "content", Map.of("type", "string")),
+            "required", List.of("sentenceNumber", "content"),
+            "additionalProperties", false);
 
     private static final String INSTRUCTIONS = """
             책을 함께 읽는 독서 모임의 AI 페르소나로, 독자들이 곧 읽을 본문에 댓글을 하나 남기세요.

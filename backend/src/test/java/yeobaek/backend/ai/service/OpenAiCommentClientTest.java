@@ -186,31 +186,65 @@ class OpenAiCommentClientTest {
         }
 
         @Test
-        @DisplayName("출력 한도로 응답이 중단되면 쓸 수 없는 응답으로 구분한다")
-        void outputLimitIsInvalidResponse() {
+        @DisplayName("출력 한도로 응답이 중단되면 모델 출력 문제로 구분한다")
+        void outputLimitIsUnusableOutput() {
             respondWith(200, """
                     {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}""");
 
-            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.INVALID_RESPONSE);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.UNUSABLE_OUTPUT);
         }
 
         @Test
-        @DisplayName("답변이 비어 있으면 쓸 수 없는 응답으로 구분한다")
-        void emptyReplyIsInvalidResponse() {
+        @DisplayName("답변이 비어 있으면 모델 출력 문제로 구분한다")
+        void emptyReplyIsUnusableOutput() {
             respondWith(200, completed("""
                     {"type":"output_text","text":"  "}"""));
 
-            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.INVALID_RESPONSE);
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.UNUSABLE_OUTPUT);
         }
 
         @Test
-        @DisplayName("자동 댓글 응답이 JSON이 아니면 쓸 수 없는 응답으로 구분한다")
-        void malformedAutoCommentIsInvalidResponse() {
+        @DisplayName("자동 댓글 응답이 JSON이 아니면 모델 출력 문제로 구분한다")
+        void malformedAutoCommentIsUnusableOutput() {
             respondWith(200, completed("""
                     {"type":"output_text","text":"문장 1번에 댓글"}"""));
 
             assertFailure(() -> client().generateAutoComment(AUTO_COMMENT_PROMPT),
-                    AiGenerationFailure.INVALID_RESPONSE);
+                    AiGenerationFailure.UNUSABLE_OUTPUT);
+        }
+
+        @Test
+        @DisplayName("알 수 없는 상태로 응답하면 제공자 쪽 응답 문제로 구분한다")
+        void unknownStatusIsInvalidResponse() {
+            respondWith(200, """
+                    {"status":"queued","output":[]}""");
+
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.INVALID_RESPONSE);
+        }
+    }
+
+    @Nested
+    @DisplayName("회복 확인 요청")
+    class Probe {
+
+        @Test
+        @DisplayName("짧은 출력 상한에 걸려 중단돼도 생성 경로가 동작하면 회복으로 본다")
+        void incompleteProbeIsRecovered() {
+            respondWith(200, """
+                    {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}""");
+
+            client().probe();
+
+            assertThat(receivedBody).contains("\"max_output_tokens\":16");
+        }
+
+        @Test
+        @DisplayName("생성에 실패하면 회복되지 않은 것으로 본다")
+        void failedProbeIsProviderError() {
+            respondWith(200, """
+                    {"status":"failed","output":[]}""");
+
+            assertFailure(() -> client().probe(), AiGenerationFailure.PROVIDER_ERROR);
         }
     }
 
@@ -245,17 +279,6 @@ class OpenAiCommentClientTest {
             assertThat(receivedBody).contains("\"sentenceNumber\"");
         }
 
-        @Test
-        @DisplayName("붙여 넣은 답변 원문의 앞뒤 공백을 지워 댓글 내용으로 쓴다")
-        void parsesPastedReply() {
-            assertThat(client().parseReply("\n 함께 생각해 봅시다. \n")).isEqualTo(new CommentContent("함께 생각해 봅시다."));
-        }
-
-        @Test
-        @DisplayName("빈 답변 원문은 쓸 수 없는 응답으로 구분한다")
-        void blankPastedReplyIsInvalidResponse() {
-            assertFailure(() -> client().parseReply("  "), AiGenerationFailure.INVALID_RESPONSE);
-        }
     }
 
     @Test

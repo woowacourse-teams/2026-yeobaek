@@ -18,7 +18,7 @@ public record AiRetryJitter(double sample) {
         return new AiRetryJitter(ThreadLocalRandom.current().nextDouble());
     }
 
-    Duration shorten(Duration delay) {
+    public Duration shorten(Duration delay) {
         return Duration.ofMillis(Math.round(delay.toMillis() * (1 - MAX_REDUCTION_RATIO * sample)));
     }
 }

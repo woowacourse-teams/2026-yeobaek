@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import yeobaek.backend.ai.domain.AiGenerationSource;
 import yeobaek.backend.ai.domain.AiReplyJob;
 
 public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
@@ -62,14 +63,16 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
     @Modifying(flushAutomatically = true)
     @Query("""
             update AiReplyJob job
-            set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.SUCCEEDED, job.replyCommentId = :replyId
+            set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.SUCCEEDED, job.replyCommentId = :replyId,
+                job.generationSource = :source, job.generationModel = :model
             where job.id = :jobId
                 and job.status in (yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
                                    yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING,
                                    yeobaek.backend.ai.domain.AiReplyJob$Status.FAILED,
                                    yeobaek.backend.ai.domain.AiReplyJob$Status.REJECTED)
             """)
-    int succeed(@Param("jobId") Long jobId, @Param("replyId") Long replyId);
+    int succeed(@Param("jobId") Long jobId, @Param("replyId") Long replyId,
+                @Param("source") AiGenerationSource source, @Param("model") String model);
 
     @Modifying(flushAutomatically = true)
     @Query("""

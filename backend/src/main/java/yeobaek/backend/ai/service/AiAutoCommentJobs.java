@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.repository.AiAutoCommentJobRepository;
 import yeobaek.backend.book.domain.vo.PassageRange;
 import yeobaek.backend.support.BadRequestException;
@@ -133,8 +134,8 @@ public class AiAutoCommentJobs {
     }
 
     @Transactional
-    void succeed(Work work, Long commentId) {
-        jobs.succeed(work.id(), commentId);
+    void succeed(Work work, Long commentId, AiGenerationOrigin origin) {
+        jobs.succeed(work.id(), commentId, origin.source(), origin.model());
     }
 
     // 실패와 재시도 예약은 지금 작업을 맡은 처리만 기록한다. 늦은 실패가 이어받은 처리의 진행을 뒤집지 않게 한다.

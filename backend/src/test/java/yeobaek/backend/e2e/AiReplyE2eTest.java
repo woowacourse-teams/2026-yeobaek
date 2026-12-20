@@ -57,7 +57,7 @@ class AiReplyE2eTest extends E2eTest {
             try (exchange) {
                 var prompt = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 if (prompt.contains(FAILURE_QUESTION)) {
-                    exchange.sendResponseHeaders(401, -1);
+                    exchange.sendResponseHeaders(400, -1);
                     return;
                 }
                 if (prompt.contains(REFUSED_QUESTION)) {
