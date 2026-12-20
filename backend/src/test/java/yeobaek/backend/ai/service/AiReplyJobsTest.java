@@ -20,8 +20,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.domain.AiProvider;
 import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.repository.AiReplyJobRepository;
 import yeobaek.backend.book.domain.Book;
@@ -46,6 +48,8 @@ import yeobaek.backend.support.LogCapture;
 import yeobaek.backend.support.NotFoundException;
 
 class AiReplyJobsTest extends IntegrationTest {
+
+    private static final AiGenerationOrigin ORIGIN = AiGenerationOrigin.of(AiProvider.OPENAI, "gpt-4.1-mini");
 
     @Autowired
     private EntityManager entityManager;
@@ -222,7 +226,7 @@ class AiReplyJobsTest extends IntegrationTest {
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
             Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
             entityManager.persist(reply);
-            jobs.succeed(work, reply.getId());
+            jobs.succeed(work, reply.getId(), ORIGIN);
 
             jobs.cancelForQuestion(question.getId());
 
@@ -389,7 +393,7 @@ class AiReplyJobsTest extends IntegrationTest {
             assertThat(jobs.lockForPublication(stale)).isEqualTo(REJECTED);
             Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
             entityManager.persist(reply);
-            jobs.succeed(stale, reply.getId());
+            jobs.succeed(stale, reply.getId(), ORIGIN);
 
             assertThat(storedJob(jobId))
                     .extracting(AiReplyJob::getStatus, AiReplyJob::getReplyCommentId)
@@ -532,7 +536,7 @@ class AiReplyJobsTest extends IntegrationTest {
             assertThat(jobs.lockForPublication(stale)).isEqualTo(FAILED);
             Comment reply = Comment.aiReply(question, participant, new CommentContent("함께 생각해 봅시다."));
             entityManager.persist(reply);
-            jobs.succeed(stale, reply.getId());
+            jobs.succeed(stale, reply.getId(), ORIGIN);
 
             assertThat(storedJob(jobId).getStatus()).isEqualTo(SUCCEEDED);
         }

@@ -31,8 +31,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
+import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.domain.AiProvider;
 import yeobaek.backend.ai.domain.AiReplyJob;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.book.domain.Author;
@@ -69,6 +71,8 @@ class AiReplyJobProcessorTest {
     private static final int NEXT_PASSAGE_SEQUENCE = 3;
     private static final AiReplyJobs.Work WORK = workAttempted(LocalDateTime.now(), 0);
     private static final CommentContent ANSWER = new CommentContent("함께 생각해 봅시다.");
+    private static final AiCommentGenerators.Generated<CommentContent> GENERATED = new AiCommentGenerators.Generated<>(
+            ANSWER, AiGenerationOrigin.of(AiProvider.OPENAI, "gpt-4.1-mini"));
 
     @Mock
     private AiParticipantRepository participants;
@@ -82,6 +86,8 @@ class AiReplyJobProcessorTest {
     private AiReplyJobs jobs;
     @Mock
     private OpenAiCommentClient client;
+    @Mock
+    private AiCommentGenerators generators;
     @Mock
     private CommentService commentService;
     @Mock
@@ -108,7 +114,7 @@ class AiReplyJobProcessorTest {
             processor.process(WORK);
 
             verify(jobs).cancel(sameJob());
-            verifyNoInteractions(client, commentService);
+            verifyNoInteractions(generators, commentService);
         }
 
         @Test
@@ -120,7 +126,7 @@ class AiReplyJobProcessorTest {
             processor.process(WORK);
 
             verify(jobs).cancel(sameJob());
-            verifyNoInteractions(client, commentService);
+            verifyNoInteractions(generators, commentService);
         }
     }
 
@@ -178,12 +184,12 @@ class AiReplyJobProcessorTest {
             }
 
             private AiReplyPrompt generateAndCapturePrompt() {
-                given(client.generateReply(any())).willReturn(ANSWER);
+                given(generators.generateReply(any())).willReturn(GENERATED);
 
                 processor.process(WORK);
 
                 ArgumentCaptor<AiReplyPrompt> prompt = ArgumentCaptor.forClass(AiReplyPrompt.class);
-                verify(client).generateReply(prompt.capture());
+                verify(generators).generateReply(prompt.capture());
                 return prompt.getValue();
             }
         }
@@ -191,7 +197,7 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("작업 도중 예외가 발생하면 답변을 게시하지 않고 실패를 기록한다")
         void recordsFailure() {
-            given(client.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
+            given(generators.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
             given(jobs.fail(sameJob())).willReturn(true);
 
             processor.process(WORK);
@@ -203,7 +209,7 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남긴다")
         void logsFailureAsError() {
-            given(client.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
+            given(generators.generateReply(any())).willThrow(new RuntimeException("작업 실패"));
             given(jobs.fail(sameJob())).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
@@ -219,8 +225,8 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("외부 AI 호출이 실패하면 실패 분류와 외부 응답 상태 코드를 로그에 남긴다")
         void logsGenerationFailureType() {
-            given(client.generateReply(any())).willThrow(new AiGenerationException(
-                    AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
+            given(generators.generateReply(any())).willThrow(new AiGenerationException(
+                    AiGenerationFailure.INVALID_REQUEST, "잘못된 요청", 400, null));
             given(jobs.fail(sameJob())).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
@@ -228,7 +234,7 @@ class AiReplyJobProcessorTest {
 
                 var event = logs.event("aiReply.process", "failure");
                 assertThat(List.of(logs.field(event, "failureType"), logs.field(event, "providerStatus")))
-                        .containsExactly("QUOTA_EXCEEDED", 429);
+                        .containsExactly("INVALID_REQUEST", 400);
             }
         }
 
@@ -244,7 +250,7 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("재시도할 실패면 작업을 실패로 끝내지 않고 다음 시도를 예약한다")
             void schedulesRetryForRetryableFailure() {
-                given(client.generateReply(any())).willThrow(
+                given(generators.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NO_RESPONSE, "응답 없음"));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
                 LocalDateTime before = LocalDateTime.now();
@@ -261,7 +267,7 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남긴다")
             void logsScheduledRetry() {
-                given(client.generateReply(any())).willThrow(new AiGenerationException(
+                given(generators.generateReply(any())).willThrow(new AiGenerationException(
                         AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
 
@@ -279,8 +285,8 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("재시도하지 않는 실패는 바로 실패로 기록한다")
             void failsImmediatelyForNonRetryableFailure() {
-                given(client.generateReply(any())).willThrow(
-                        new AiGenerationException(AiGenerationFailure.UNAUTHORIZED, "인증 실패"));
+                given(generators.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.INVALID_REQUEST, "잘못된 요청"));
                 given(jobs.fail(sameJob())).willReturn(true);
 
                 processor.process(WORK);
@@ -292,7 +298,7 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("첫 시도부터 재시도 기간이 지났으면 실패로 기록한다")
             void failsAfterRetryPeriod() {
-                given(client.generateReply(any())).willThrow(
+                given(generators.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류"));
                 given(jobs.fail(sameJob())).willReturn(true);
 
@@ -305,7 +311,7 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("재시도를 예약하기 전에 작업이 취소됐으면 취소로 기록한다")
             void logsCancellationWhenRetryCannotBeScheduled() {
-                given(client.generateReply(any())).willThrow(
+                given(generators.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
                 given(jobs.statusOf(sameJob())).willReturn(AiReplyJob.Status.CANCELLED);
@@ -328,7 +334,7 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("다른 처리가 이어받은 작업이면 늦게 끝난 처리의 실패를 기록하지 않는다")
             void ignoresFailureOfSupersededWork() {
-                given(client.generateReply(any())).willThrow(
+                given(generators.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.NOT_SENT, "연결 실패"));
                 given(jobs.scheduleRetry(sameJob(), any())).willReturn(false);
                 given(jobs.statusOf(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
@@ -356,7 +362,7 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("외부 AI가 정책 위반으로 거절하면 다시 시도하지 않고 거절로 기록한다")
             void rejectsRefusedGenerationWithoutRetry() {
-                given(client.generateReply(any())).willThrow(
+                given(generators.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.REFUSED, "정책 위반", 403, null));
                 given(jobs.reject(sameJob())).willReturn(true);
 
@@ -371,7 +377,7 @@ class AiReplyJobProcessorTest {
             @Test
             @DisplayName("거절은 실패가 아니므로 INFO 로그에 거절 결과와 실패 분류를 남긴다")
             void logsRejectionAsInfo() {
-                given(client.generateReply(any())).willThrow(
+                given(generators.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.REFUSED, "모델 거절"));
                 given(jobs.reject(sameJob())).willReturn(true);
 
@@ -386,22 +392,36 @@ class AiReplyJobProcessorTest {
             }
 
             @Test
-            @DisplayName("정책 거절이 아닌 재시도 불가 실패는 관리자 대응이 필요하므로 실패로 기록한다")
-            void failsForOtherNonRetryableFailure() {
-                given(client.generateReply(any())).willThrow(
-                        new AiGenerationException(AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
+            @DisplayName("모든 제공자를 쓸 수 없으면 다시 시도하지 않고 관리자 대응을 위해 바로 실패로 기록한다")
+            void failsImmediatelyWhenNoProviderIsAvailable() {
+                given(generators.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.NO_PROVIDER, "사용할 수 있는 AI 제공자가 없습니다."));
                 given(jobs.fail(sameJob())).willReturn(true);
 
                 processor.process(WORK);
 
                 verify(jobs).fail(sameJob());
+                verify(jobs, never()).scheduleRetry(any(), any());
                 verify(jobs, never()).reject(any());
+            }
+
+            @Test
+            @DisplayName("한도 소진처럼 제공자 계정 문제면 끊긴 제공자 대신 다음 제공자로 다시 시도한다")
+            void retriesAccountFailureOnNextProvider() {
+                given(generators.generateReply(any())).willThrow(
+                        new AiGenerationException(AiGenerationFailure.QUOTA_EXCEEDED, "크레딧 소진", 429, null));
+                given(jobs.scheduleRetry(sameJob(), any())).willReturn(true);
+
+                processor.process(WORK);
+
+                verify(jobs).scheduleRetry(sameJob(), any());
+                verify(jobs, never()).fail(any());
             }
 
             @Test
             @DisplayName("다른 처리가 이어받은 작업이면 늦게 끝난 처리의 거절을 기록하지 않는다")
             void ignoresRejectionOfSupersededWork() {
-                given(client.generateReply(any())).willThrow(
+                given(generators.generateReply(any())).willThrow(
                         new AiGenerationException(AiGenerationFailure.REFUSED, "모델 거절"));
                 given(jobs.reject(sameJob())).willReturn(false);
                 given(jobs.statusOf(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
@@ -423,7 +443,7 @@ class AiReplyJobProcessorTest {
 
             @BeforeEach
             void generateAnswer() {
-                given(client.generateReply(any())).willReturn(ANSWER);
+                given(generators.generateReply(any())).willReturn(GENERATED);
             }
 
             @Test
@@ -434,7 +454,7 @@ class AiReplyJobProcessorTest {
                 processor.process(WORK);
 
                 verify(commentService).publishAiReply(question, participant, ANSWER);
-                verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID));
+                verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID), eq(GENERATED.origin()));
             }
 
             @Test
@@ -484,7 +504,7 @@ class AiReplyJobProcessorTest {
                 processor.process(WORK);
 
                 verifyNoInteractions(commentService);
-                verify(jobs, never()).succeed(any(), anyLong());
+                verify(jobs, never()).succeed(any(), anyLong(), any());
             }
 
             /**
@@ -500,7 +520,7 @@ class AiReplyJobProcessorTest {
                 processor.process(WORK);
 
                 verify(commentService).publishAiReply(question, participant, ANSWER);
-                verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID));
+                verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID), eq(GENERATED.origin()));
             }
 
             @Test
@@ -518,7 +538,7 @@ class AiReplyJobProcessorTest {
                             .containsExactly("SUCCEEDED", "already_published");
                 }
                 verifyNoInteractions(commentService);
-                verify(jobs, never()).succeed(any(), anyLong());
+                verify(jobs, never()).succeed(any(), anyLong(), any());
             }
 
             @Test
@@ -585,7 +605,7 @@ class AiReplyJobProcessorTest {
     @DisplayName("관리자 응답 제출")
     class AdminSubmission {
 
-        private static final String RESPONSE_TEXT = "다른 서비스가 만든 답변";
+        private static final String RESPONSE_TEXT = ANSWER.value();
 
         @Mock
         private Comment question;
@@ -605,7 +625,6 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("실패한 작업에 제출한 응답을 워커와 같은 경로로 게시하고 완료를 기록한다")
         void publishesSubmittedResponse(@Mock Comment reply) {
-            given(client.parseReply(RESPONSE_TEXT)).willReturn(ANSWER);
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.FAILED);
             given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
@@ -621,7 +640,7 @@ class AiReplyJobProcessorTest {
                         .containsExactly("SUCCEEDED", REPLY_COMMENT_ID);
                 assertThat(logs.structuredText()).doesNotContain(ANSWER.value());
             }
-            verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID));
+            verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID), eq(AiGenerationOrigin.ADMIN));
         }
 
         /**
@@ -633,23 +652,19 @@ class AiReplyJobProcessorTest {
         @DisplayName("잠근 작업이 실패 상태가 아니면 게시하지 않고 거절한다")
         void rejectsWorkNoLongerFailed() {
             var notFailed = new BadRequestException(ErrorCode.AI_JOB_NOT_FAILED, "실패한 작업이 아닙니다.");
-            given(client.parseReply(RESPONSE_TEXT)).willReturn(ANSWER);
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.PROCESSING);
             given(jobs.notFailed(JOB_ID, AiReplyJob.Status.PROCESSING)).willReturn(notFailed);
 
             assertThatThrownBy(() -> processor.submit(JOB_ID, RESPONSE_TEXT)).isSameAs(notFailed);
             verifyNoInteractions(commentService);
-            verify(jobs, never()).succeed(any(), anyLong());
+            verify(jobs, never()).succeed(any(), anyLong(), any());
         }
 
         @Test
         @DisplayName("댓글로 쓸 수 없는 응답은 게시하지 않고 요청 오류로 거절한다")
         void rejectsInvalidResponse() {
-            given(client.parseReply(RESPONSE_TEXT)).willThrow(
-                    new AiGenerationException(AiGenerationFailure.INVALID_RESPONSE, "댓글로 쓸 수 없습니다."));
-
-            assertThatThrownBy(() -> processor.submit(JOB_ID, RESPONSE_TEXT))
+            assertThatThrownBy(() -> processor.submit(JOB_ID, " "))
                     .isInstanceOfSatisfying(BadRequestException.class,
                             exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_RESPONSE_INVALID));
             verifyNoInteractions(participants, commentService);
@@ -658,7 +673,6 @@ class AiReplyJobProcessorTest {
         @Test
         @DisplayName("AI가 추방됐으면 게시하지 않고 작업을 취소한다")
         void cancelsWhenParticipantWasExpelled() {
-            given(client.parseReply(RESPONSE_TEXT)).willReturn(ANSWER);
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.empty());
             given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.FAILED);
 

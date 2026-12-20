@@ -54,6 +54,15 @@ public class AiAutoCommentJob {
     @Column(name = "consecutive_failures", nullable = false)
     private int consecutiveFailures;
 
+    // 댓글이 아니라 작업에 남긴다. 어느 제공자가 만들었는지는 운영 분석용이라 댓글 조회와 무관하다.
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "generation_source", length = 16)
+    private AiGenerationSource generationSource;
+
+    @Column(name = "generation_model", length = 64)
+    private String generationModel;
+
     @Embedded
     private AiJobClaim claim;
 

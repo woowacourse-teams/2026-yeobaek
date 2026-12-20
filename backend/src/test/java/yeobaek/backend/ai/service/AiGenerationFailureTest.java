@@ -26,14 +26,45 @@ class AiGenerationFailureTest {
                 "NO_RESPONSE, BILLING_RISK",
                 "PROVIDER_ERROR, BILLING_RISK",
                 "INVALID_RESPONSE, BILLED_AGAIN",
-                "QUOTA_EXCEEDED, NONE",
-                "UNAUTHORIZED, NONE",
+                "UNUSABLE_OUTPUT, BILLED_AGAIN",
+                "QUOTA_EXCEEDED, SAFE",
+                "UNAUTHORIZED, SAFE",
                 "INVALID_REQUEST, NONE",
-                "REFUSED, NONE"
+                "REFUSED, NONE",
+                "NO_PROVIDER, NONE"
         })
         @DisplayName("요청이 처리됐을 가능성과 재시도로 해결될 가능성에 따라 재시도 성격을 정한다")
         void belongsToRetryKind(AiGenerationFailure failure, AiGenerationFailure.Retry expected) {
             assertThat(failure.getRetry()).isEqualTo(expected);
+        }
+    }
+
+    @Nested
+    @DisplayName("제공자 차단 판단")
+    class CircuitKind {
+
+        /**
+         * 목적: 제공자 장애만 제공자를 끊는 근거로 삼아, 모델 출력이나 사용자 요청 문제로 멀쩡한 제공자를 끊지 않는다.
+         * 방법: 실패 분류마다 연속 실패로 세는지, 바로 끊는지, 세지 않는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 서비스 장애 전환.
+         */
+        @ParameterizedTest(name = "{0} → {1}")
+        @CsvSource({
+                "NOT_SENT, COUNT",
+                "RATE_LIMITED, COUNT",
+                "NO_RESPONSE, COUNT",
+                "PROVIDER_ERROR, COUNT",
+                "INVALID_RESPONSE, COUNT",
+                "UNUSABLE_OUTPUT, IGNORE",
+                "QUOTA_EXCEEDED, OPEN",
+                "UNAUTHORIZED, OPEN",
+                "INVALID_REQUEST, IGNORE",
+                "REFUSED, IGNORE",
+                "NO_PROVIDER, IGNORE"
+        })
+        @DisplayName("제공자 쪽 장애만 세고, 계정 문제는 바로 끊으며, 모델 출력·요청·거절은 세지 않는다")
+        void belongsToCircuitKind(AiGenerationFailure failure, AiGenerationFailure.Circuit expected) {
+            assertThat(failure.getCircuit()).isEqualTo(expected);
         }
     }
 

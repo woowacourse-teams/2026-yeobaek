@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import yeobaek.backend.ai.domain.AiGenerationSource;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.domain.AiReplyJob;
@@ -112,7 +113,7 @@ class AiQuestionCommentServiceTest extends IntegrationTest {
         job.startProcessing(LocalDateTime.now());
         entityManager.persist(job);
         entityManager.flush();
-        jobs.succeed(job.getId(), reply.getId());
+        jobs.succeed(job.getId(), reply.getId(), AiGenerationSource.OPENAI, "gpt-4.1-mini");
         flushAndClear();
 
         commentService.delete(writer.getId(), question.getId());

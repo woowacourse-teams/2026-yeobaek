@@ -5,7 +5,8 @@ import java.time.Duration;
 public enum AiRetryBackoff {
 
     REPLY(Duration.ofMillis(500), Duration.ofMinutes(1)),
-    AUTO_COMMENT(Duration.ofMillis(500), Duration.ofMinutes(1));
+    AUTO_COMMENT(Duration.ofMillis(500), Duration.ofMinutes(1)),
+    PROVIDER_PROBE(Duration.ofMillis(500), Duration.ofMinutes(1));
 
     private final Duration initialDelay;
     private final Duration maxDelay;
@@ -15,7 +16,7 @@ public enum AiRetryBackoff {
         this.maxDelay = maxDelay;
     }
 
-    Duration delayAfter(int consecutiveFailures) {
+    public Duration delayAfter(int consecutiveFailures) {
         Duration delay = initialDelay;
         for (int failure = 1; failure < consecutiveFailures && delay.compareTo(maxDelay) < 0; failure++) {
             delay = delay.multipliedBy(2);
