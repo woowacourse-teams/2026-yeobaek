@@ -70,7 +70,7 @@
     refresh.addEventListener('click', () => request());
     start.addEventListener('click', () => request('/start'));
     stop.addEventListener('click', () => {
-        if (window.confirm('개발 서버를 중지할까요? 팀원의 접속과 진행 중인 배포가 끊길 수 있습니다.')) {
+        if (window.confirm('개발 서버를 중지하시겠습니까?\n\n다른 팀원이 사용 중이거나 배포 및 모니터링이 진행 중일 수 있습니다.\n중지하기 전에 팀원에게 확인해 주세요.')) {
             return request('/stop');
         }
     });
