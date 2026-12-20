@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import yeobaek.backend.admin.dto.AdminDashboardClubCountDistributionResponse;
 import yeobaek.backend.admin.dto.AdminDashboardMemberResponse;
 import yeobaek.backend.admin.dto.AdminDashboardMembersResponse;
+import yeobaek.backend.admin.service.AdminAiProviderDashboardService;
 import yeobaek.backend.admin.service.AdminBookDashboardService;
 import yeobaek.backend.admin.service.AdminClubDashboardService;
 import yeobaek.backend.admin.service.AdminMemberDashboardService;
@@ -22,8 +23,9 @@ class AdminDashboardLoggingTest {
     private final AdminClubDashboardService clubService = mock(AdminClubDashboardService.class);
     private final AdminBookDashboardService bookService = mock(AdminBookDashboardService.class);
     private final AdminMemberDashboardService memberService = mock(AdminMemberDashboardService.class);
+    private final AdminAiProviderDashboardService aiProviderService = mock(AdminAiProviderDashboardService.class);
     private final AdminDashboardController controller =
-            new AdminDashboardController(clubService, bookService, memberService);
+            new AdminDashboardController(clubService, bookService, memberService, aiProviderService);
 
     @Test
     @DisplayName("회원 대시보드 완료 로그는 회원 ID와 참여 수를 포함하고 닉네임을 제외한다")

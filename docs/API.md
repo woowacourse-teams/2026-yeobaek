@@ -1498,6 +1498,71 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 - `averageClubCount`는 총 참여 수 / 전체 회원 수를 소수 둘째 자리까지 반올림한 숫자다.
 - `distribution`은 모임 수 오름차순이며 해당 회원이 없는 구간은 생략한다.
 - 회원이 없으면 `{ "members": [], "averageClubCount": 0.00, "distribution": [] }`다.
+
+#### 관리자 통계: AI 제공자 차단 현황
+`GET /api/admin/dashboard/ai-providers`
+
+응답 `200` — 제공자는 `OPENAI`, `ANTHROPIC`, `GEMINI` 순서, 달은 이번 달을 포함한 최근 12개월을 오래된 달부터:
+```json
+{
+  "providers": [
+    { "provider": "OPENAI", "blocked": true, "openedAt": "2026-12-20T09:30:15.123456",
+      "cause": "SERVER_ERROR", "nextProbeAt": "2026-12-20T09:31:15.123456" },
+    { "provider": "ANTHROPIC", "blocked": false, "openedAt": null, "cause": null, "nextProbeAt": null }
+  ],
+  "months": [
+    { "month": "2026-12", "elapsedMillis": 1677600000,
+      "providers": [
+        { "provider": "OPENAI", "openingCount": 2, "blockedMillis": 3723000, "availability": 0.997780 }
+      ],
+      "concurrent": [
+        { "minimumBlockedProviders": 1, "blockedMillis": 3723000, "ratio": 0.002220 },
+        { "minimumBlockedProviders": 2, "blockedMillis": 0, "ratio": 0.000000 },
+        { "minimumBlockedProviders": 3, "blockedMillis": 0, "ratio": 0.000000 }
+      ] }
+  ]
+}
+```
+
+- `providers`는 모든 제공자의 현재 상태다. 실패 기록이 없는 제공자는 `blocked: false`이고 나머지 필드는 `null`이다.
+  막힌 제공자는 막힌 시각, 원인, 다음 회복 확인 시각을 준다.
+- 시각은 서버 시간대의 날짜·시각이며, 달은 그 시간대의 달력 기준이다.
+- `elapsedMillis`는 그 달의 경과 시간이다. 이번 달은 조회 시각까지다.
+- `openingCount`는 그 달에 조금이라도 걸친 차단 수다. 여러 달에 걸친 차단은 걸친 달마다 센다.
+- `blockedMillis`는 그 달 안의 차단 시간만 더한다. 아직 막혀 있는 차단은 조회 시각까지로 계산한다.
+  같은 제공자의 겹친 차단은 한 번만 센다.
+- `availability`는 `1 - blockedMillis / elapsedMillis`를 소수 여섯째 자리로 내림한 값이다. 차단이 있으면 1이 되지 않는다.
+- `concurrent`는 k = 1부터 제공자 수까지, k곳 이상 동시에 막힌 누적 시간이다. 마지막 원소는 모두 막힌 시간이다.
+  `ratio`는 `blockedMillis / elapsedMillis`를 소수 여섯째 자리로 올림한 값이다. 차단이 있으면 0이 되지 않는다.
+- API 키가 없는 제공자는 막힌 것으로 기록되지 않는다. 동시 차단 수는 막힌 것으로 기록된 제공자 수다.
+
+#### 관리자 통계: AI 제공자 월별 차단 이력
+`GET /api/admin/dashboard/ai-providers/months/{month}`
+
+- `month`는 `yyyy-MM` 형식이다. 형식이 맞지 않으면 `400 INVALID_REQUEST`를 반환한다.
+
+응답 `200`:
+```json
+{
+  "month": "2026-12",
+  "openings": [
+    { "provider": "GEMINI", "cause": "SLOW_RESPONSE", "openedAt": "2026-12-03T01:02:03",
+      "closedAt": null, "durationMillis": 500 }
+  ],
+  "concurrent": [
+    { "minimumBlockedProviders": 1, "segmentCount": 1, "longestMillis": 500,
+      "longestStartedAt": "2026-12-03T01:02:03" },
+    { "minimumBlockedProviders": 2, "segmentCount": 0, "longestMillis": null, "longestStartedAt": null }
+  ]
+}
+```
+
+- `openings`는 그 달에 걸친 차단을 시작 시각 최근순으로 준다. `closedAt`이 `null`이면 아직 막혀 있고,
+  `durationMillis`는 조회 시각까지의 전체 지속 시간이다.
+- `concurrent`는 k별로 그 달 안에서 k곳 이상 동시에 막힌 구간 수와 가장 긴 구간의 길이·시작 시각이다.
+  달 경계에 걸친 구간은 그 달 안의 부분만 본다. 구간이 없으면 `longestMillis`와 `longestStartedAt`은 `null`이다.
+- 한 곳이 풀리는 순간 다른 곳이 막히면 1곳 이상 차단은 끊기지 않은 한 구간이다.
+- 차단이 없거나 아직 오지 않은 달이면 `openings`는 빈 배열이고 `concurrent`의 구간 수는 모두 0이다.
 - 세 통계 API는 서로 독립된 조회다. 공통 시점의 스냅샷을 보장하지 않는다. 검색·페이징·기간 입력은 없다.
 
 ### 관리자 도서 관리
@@ -1867,8 +1932,9 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 `GET /admin/dashboard`
 
 - 별도 통계 페이지를 반환하고 기존 `/admin`과 이동 링크를 제공한다.
-- HTML 페이지는 토큰 없이 열리지만 데이터는 기존 `X-Admin-Token` 인증을 거친 세 API에서만 조회한다.
-- 전체 새로고침은 세 API를 각각 호출하며, 영역별 새로고침은 해당 API만 호출한다.
+- HTML 페이지는 토큰 없이 열리지만 데이터는 기존 `X-Admin-Token` 인증을 거친 관리자 통계 API에서만 조회한다.
+- 전체 새로고침은 모임·도서·회원·AI 제공자 차단 현황 API를 각각 호출하며, 영역별 새로고침은 해당 API만 호출한다.
+- AI 제공자 영역에서 달을 고르면 월별 차단 이력 API를 호출한다.
 - 조회 중·실패한 영역의 이전 결과는 숨긴다. 실패해도 성공한 다른 영역의 결과는 유지한다.
 - 각 영역은 완료 시각을 표시한다. 빈 데이터는 오류와 구분해 표시하며, 토큰 변경 시 기존 결과를 지운다.
 - 입력 토큰은 페이지 메모리에서만 사용하고 브라우저 저장소에 보관하지 않는다.
@@ -2027,6 +2093,8 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 | GET | `/api/admin/dashboard/clubs` | [(관리자) 모임 목록·댓글 수](#관리자-통계-모임-목록과-댓글-수) |
 | GET | `/api/admin/dashboard/books` | [(관리자) 책별 모임 수](#관리자-통계-책별-모임-수) |
 | GET | `/api/admin/dashboard/members` | [(관리자) 회원별 참여 수·평균·분포](#관리자-통계-회원별-참여-수평균분포) |
+| GET | `/api/admin/dashboard/ai-providers` | [(관리자) AI 제공자 차단 현황](#관리자-통계-ai-제공자-차단-현황) |
+| GET | `/api/admin/dashboard/ai-providers/months/{month}` | [(관리자) AI 제공자 월별 차단 이력](#관리자-통계-ai-제공자-월별-차단-이력) |
 
 #### 관리자 도서 관리 API 목록
 

@@ -1,6 +1,7 @@
 package yeobaek.backend.admin.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -11,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import yeobaek.backend.admin.dto.AdminDashboardAiProviderConcurrentOutageResponse;
+import yeobaek.backend.admin.dto.AdminDashboardAiProviderConcurrentSegmentsResponse;
+import yeobaek.backend.admin.dto.AdminDashboardAiProviderMonthDetailResponse;
+import yeobaek.backend.admin.dto.AdminDashboardAiProviderMonthResponse;
+import yeobaek.backend.admin.dto.AdminDashboardAiProviderMonthlyOutageResponse;
+import yeobaek.backend.admin.dto.AdminDashboardAiProviderOpeningResponse;
+import yeobaek.backend.admin.dto.AdminDashboardAiProviderStateResponse;
+import yeobaek.backend.admin.dto.AdminDashboardAiProvidersResponse;
 import yeobaek.backend.admin.dto.AdminDashboardBookResponse;
 import yeobaek.backend.admin.dto.AdminDashboardBooksResponse;
 import yeobaek.backend.admin.dto.AdminDashboardClubCountDistributionResponse;
@@ -25,9 +36,11 @@ import yeobaek.backend.admin.dto.AdminDashboardClubResponse;
 import yeobaek.backend.admin.dto.AdminDashboardClubsResponse;
 import yeobaek.backend.admin.dto.AdminDashboardMemberResponse;
 import yeobaek.backend.admin.dto.AdminDashboardMembersResponse;
+import yeobaek.backend.admin.service.AdminAiProviderDashboardService;
 import yeobaek.backend.admin.service.AdminBookDashboardService;
 import yeobaek.backend.admin.service.AdminClubDashboardService;
 import yeobaek.backend.admin.service.AdminMemberDashboardService;
+import yeobaek.backend.ai.domain.AiProvider;
 import yeobaek.backend.book.domain.BookStatus;
 import yeobaek.backend.support.ControllerTest;
 
@@ -43,6 +56,9 @@ class AdminDashboardControllerTest extends ControllerTest {
 
     @MockitoBean
     private AdminMemberDashboardService adminMemberDashboardService;
+
+    @MockitoBean
+    private AdminAiProviderDashboardService adminAiProviderDashboardService;
 
     @Test
     @DisplayName("모임 대시보드의 전체 응답 계약을 반환한다")
@@ -160,7 +176,8 @@ class AdminDashboardControllerTest extends ControllerTest {
         verifyNoInteractions(
                 adminClubDashboardService,
                 adminBookDashboardService,
-                adminMemberDashboardService);
+                adminMemberDashboardService,
+                adminAiProviderDashboardService);
     }
 
     @Test
@@ -175,5 +192,102 @@ class AdminDashboardControllerTest extends ControllerTest {
 
         assertThat(result.getResolvedException()).isSameAs(serviceException);
         verify(adminClubDashboardService, times(1)).findClubsWithMemberAndCommentCounts();
+    }
+
+    @Test
+    @DisplayName("AI 제공자 차단 현황의 전체 응답 계약을 반환한다")
+    void findAiProviderOutages() throws Exception {
+        LocalDateTime openedAt = LocalDateTime.of(2026, 12, 20, 9, 30, 15);
+        var response = new AdminDashboardAiProvidersResponse(
+                List.of(
+                        new AdminDashboardAiProviderStateResponse(AiProvider.OPENAI, true, openedAt,
+                                "SERVER_ERROR", openedAt.plusMinutes(1)),
+                        new AdminDashboardAiProviderStateResponse(AiProvider.GEMINI, false, null, null, null)),
+                List.of(new AdminDashboardAiProviderMonthResponse(YearMonth.of(2026, 12), 1_000L,
+                        List.of(new AdminDashboardAiProviderMonthlyOutageResponse(AiProvider.OPENAI, 2L, 100L,
+                                new BigDecimal("0.900000"))),
+                        List.of(new AdminDashboardAiProviderConcurrentOutageResponse(1, 100L,
+                                new BigDecimal("0.100000"))))));
+        given(adminAiProviderDashboardService.findProviderOutages()).willReturn(response);
+
+        mockMvc.perform(get("/api/admin/dashboard/ai-providers")
+                        .header("X-Admin-Token", "controller-test-token"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.providers.length()").value(2))
+                .andExpect(jsonPath("$.providers[0].provider").value("OPENAI"))
+                .andExpect(jsonPath("$.providers[0].blocked").value(true))
+                .andExpect(jsonPath("$.providers[0].openedAt").value("2026-12-20T09:30:15"))
+                .andExpect(jsonPath("$.providers[0].cause").value("SERVER_ERROR"))
+                .andExpect(jsonPath("$.providers[0].nextProbeAt").value("2026-12-20T09:31:15"))
+                .andExpect(jsonPath("$.providers[1].provider").value("GEMINI"))
+                .andExpect(jsonPath("$.providers[1].blocked").value(false))
+                .andExpect(jsonPath("$.providers[1].openedAt").value(nullValue()))
+                .andExpect(jsonPath("$.providers[1].cause").value(nullValue()))
+                .andExpect(jsonPath("$.providers[1].nextProbeAt").value(nullValue()))
+                .andExpect(jsonPath("$.months.length()").value(1))
+                .andExpect(jsonPath("$.months[0].month").value("2026-12"))
+                .andExpect(jsonPath("$.months[0].elapsedMillis").value(1000))
+                .andExpect(jsonPath("$.months[0].providers.length()").value(1))
+                .andExpect(jsonPath("$.months[0].providers[0].provider").value("OPENAI"))
+                .andExpect(jsonPath("$.months[0].providers[0].openingCount").value(2))
+                .andExpect(jsonPath("$.months[0].providers[0].blockedMillis").value(100))
+                .andExpect(jsonPath("$.months[0].providers[0].availability").value(0.9))
+                .andExpect(jsonPath("$.months[0].concurrent.length()").value(1))
+                .andExpect(jsonPath("$.months[0].concurrent[0].minimumBlockedProviders").value(1))
+                .andExpect(jsonPath("$.months[0].concurrent[0].blockedMillis").value(100))
+                .andExpect(jsonPath("$.months[0].concurrent[0].ratio").value(0.1));
+
+        verify(adminAiProviderDashboardService, times(1)).findProviderOutages();
+    }
+
+    @Test
+    @DisplayName("고른 달의 AI 제공자 차단 이력 응답 계약을 반환한다")
+    void findAiProviderMonthOutages() throws Exception {
+        LocalDateTime openedAt = LocalDateTime.of(2026, 11, 3, 4, 5, 6);
+        var response = new AdminDashboardAiProviderMonthDetailResponse(YearMonth.of(2026, 11),
+                List.of(
+                        new AdminDashboardAiProviderOpeningResponse(AiProvider.ANTHROPIC, "SLOW_RESPONSE", openedAt,
+                                openedAt.plusSeconds(3), 3_000L),
+                        new AdminDashboardAiProviderOpeningResponse(AiProvider.GEMINI, "SERVER_ERROR", openedAt,
+                                null, 5_000L)),
+                List.of(
+                        new AdminDashboardAiProviderConcurrentSegmentsResponse(1, 2, 5_000L, openedAt),
+                        new AdminDashboardAiProviderConcurrentSegmentsResponse(2, 0, null, null)));
+        given(adminAiProviderDashboardService.findMonthOutages(YearMonth.of(2026, 11))).willReturn(response);
+
+        mockMvc.perform(get("/api/admin/dashboard/ai-providers/months/2026-11")
+                        .header("X-Admin-Token", "controller-test-token"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.month").value("2026-11"))
+                .andExpect(jsonPath("$.openings.length()").value(2))
+                .andExpect(jsonPath("$.openings[0].provider").value("ANTHROPIC"))
+                .andExpect(jsonPath("$.openings[0].cause").value("SLOW_RESPONSE"))
+                .andExpect(jsonPath("$.openings[0].openedAt").value("2026-11-03T04:05:06"))
+                .andExpect(jsonPath("$.openings[0].closedAt").value("2026-11-03T04:05:09"))
+                .andExpect(jsonPath("$.openings[0].durationMillis").value(3000))
+                .andExpect(jsonPath("$.openings[1].closedAt").value(nullValue()))
+                .andExpect(jsonPath("$.openings[1].durationMillis").value(5000))
+                .andExpect(jsonPath("$.concurrent.length()").value(2))
+                .andExpect(jsonPath("$.concurrent[0].minimumBlockedProviders").value(1))
+                .andExpect(jsonPath("$.concurrent[0].segmentCount").value(2))
+                .andExpect(jsonPath("$.concurrent[0].longestMillis").value(5000))
+                .andExpect(jsonPath("$.concurrent[0].longestStartedAt").value("2026-11-03T04:05:06"))
+                .andExpect(jsonPath("$.concurrent[1].segmentCount").value(0))
+                .andExpect(jsonPath("$.concurrent[1].longestMillis").value(nullValue()))
+                .andExpect(jsonPath("$.concurrent[1].longestStartedAt").value(nullValue()));
+
+        verify(adminAiProviderDashboardService, times(1)).findMonthOutages(YearMonth.of(2026, 11));
+    }
+
+    @Test
+    @DisplayName("연월 형식이 아닌 달은 조회하지 않고 거부한다")
+    void rejectInvalidMonth() throws Exception {
+        mockMvc.perform(get("/api/admin/dashboard/ai-providers/months/2026-13")
+                        .header("X-Admin-Token", "controller-test-token"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(adminAiProviderDashboardService);
     }
 }

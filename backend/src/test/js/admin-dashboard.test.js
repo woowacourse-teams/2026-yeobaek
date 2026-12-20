@@ -47,26 +47,55 @@ function deferred() {
 }
 
 const emptyMembers = { members: [], averageClubCount: 0, distribution: [] };
+const concurrent = (one, all) => [
+    { minimumBlockedProviders: 1, blockedMillis: one, ratio: 0.000001 },
+    { minimumBlockedProviders: 2, blockedMillis: 0, ratio: 0 },
+    { minimumBlockedProviders: 3, blockedMillis: all, ratio: 0 }
+];
+const aiProviders = {
+    providers: [
+        { provider: 'OPENAI', blocked: true, openedAt: '2026-12-20T09:30:15.123456', cause: 'SERVER_ERROR',
+            nextProbeAt: '2026-12-20T09:31:15' },
+        { provider: 'GEMINI', blocked: false, openedAt: null, cause: null, nextProbeAt: null }
+    ],
+    months: [
+        { month: '2026-11', elapsedMillis: 2592000000, concurrent: concurrent(0, 0), providers: [
+            { provider: 'OPENAI', openingCount: 0, blockedMillis: 0, availability: 1 },
+            { provider: 'GEMINI', openingCount: 0, blockedMillis: 0, availability: 1 }] },
+        { month: '2026-12', elapsedMillis: 1000000, concurrent: concurrent(3723000, 0), providers: [
+            { provider: 'OPENAI', openingCount: 2, blockedMillis: 3723000, availability: 0.996277 },
+            { provider: 'GEMINI', openingCount: 0, blockedMillis: 0, availability: 1 }] }
+    ]
+};
 
-test('전체 조회는 세 API를 독립 호출하며 실패한 영역만 숨긴다', async () => {
+function routeStatistics(url) {
+    if (url.endsWith('/clubs')) return response({ clubs: [] });
+    if (url.endsWith('/books')) return response({ books: [] });
+    if (url.endsWith('/ai-providers')) return response(aiProviders);
+    return response(emptyMembers);
+}
+
+test('전체 조회는 네 API를 독립 호출하며 실패한 영역만 숨긴다', async () => {
     const calls = [];
     const { dashboard, get } = setup(async (url, options) => {
         calls.push({ url, options });
         if (url.endsWith('/books')) return response({}, 500);
-        return response(url.endsWith('/clubs') ? { clubs: [] } : emptyMembers);
+        return routeStatistics(url);
     });
 
     await dashboard.refreshAllStatistics();
 
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 4);
     assert.deepEqual(calls.map(call => call.url), [
-        '/api/admin/dashboard/clubs', '/api/admin/dashboard/books', '/api/admin/dashboard/members'
+        '/api/admin/dashboard/clubs', '/api/admin/dashboard/books', '/api/admin/dashboard/members',
+        '/api/admin/dashboard/ai-providers'
     ]);
     assert.ok(calls.every(call => call.options.headers['X-Admin-Token'] === 'test-admin'
         && call.options.cache === 'no-store'));
     assert.equal(get('clubs-content').hidden, false);
     assert.equal(get('books-content').hidden, true);
     assert.equal(get('members-content').hidden, false);
+    assert.equal(get('ai-providers-content').hidden, false);
     assert.match(get('books-status').textContent, /조회에 실패/);
 });
 
@@ -99,8 +128,7 @@ test('평균은 소수 둘째 자리까지 표시하고 0개 참여 분포도 �
 });
 
 test('데이터가 없는 경우 각 영역의 빈 상태와 0 평균을 표시한다', async () => {
-    const { dashboard, get } = setup(async url => response(url.endsWith('/members')
-        ? emptyMembers : url.endsWith('/clubs') ? { clubs: [] } : { books: [] }));
+    const { dashboard, get } = setup(async url => routeStatistics(url));
     await dashboard.refreshAllStatistics();
     assert.match(get('clubs-body').textContent, /모임이 없습니다/);
     assert.match(get('books-body').textContent, /책이 없습니다/);
@@ -196,4 +224,76 @@ test('네트워크 오류 후 로딩을 해제하며 다른 영역은 계속 조
     assert.equal(get('refresh-clubs').disabled, false);
     assert.equal(get('clubs-panel').attributes['aria-busy'], 'false');
     assert.equal(get('books-content').hidden, false);
+});
+
+test('AI 제공자 현재 상태와 월별 집계를 제공자·k별 행과 월별 열로 표시한다', async () => {
+    const { dashboard, get } = setup(async url => routeStatistics(url));
+    await dashboard.refreshStatisticsSection('ai-providers');
+
+    const states = get('ai-providers-body').children;
+    assert.equal(states[0].textContent, 'OPENAI막힘2026-12-20 09:30:15SERVER_ERROR2026-12-20 09:31:15');
+    assert.equal(states[1].textContent, 'GEMINI정상———');
+    assert.equal(get('ai-monthly-head').textContent, '제공자2026-112026-12');
+    assert.equal(get('ai-monthly-body').children[0].children[2].textContent, '2회1시간 2분 3초99.6277%');
+    assert.equal(get('ai-monthly-body').children[1].children[1].textContent, '0회0초100.0000%');
+    const levels = get('ai-concurrent-body').children;
+    assert.deepEqual(levels.map(row => row.children[0].textContent), ['1곳 이상', '2곳 이상', '모두 막힘']);
+    assert.equal(levels[0].children[2].textContent, '1시간 2분 3초0.0001%');
+    assert.deepEqual(get('ai-month').children.map(option => option.value), ['', '2026-12', '2026-11']);
+});
+
+test('달을 고르면 그 달의 차단 이력과 동시 차단 구간을 조회해 표시한다', async () => {
+    const calls = [];
+    const { dashboard, get } = setup(async url => {
+        calls.push(url);
+        return response({ month: '2026-12', openings: [
+            { provider: 'GEMINI', cause: 'SLOW_RESPONSE', openedAt: '2026-12-03T01:02:03', closedAt: null,
+                durationMillis: 500 },
+            { provider: 'OPENAI', cause: 'SERVER_ERROR', openedAt: '2026-12-01T00:00:00',
+                closedAt: '2026-12-01T00:00:02', durationMillis: 2000 }
+        ], concurrent: [
+            { minimumBlockedProviders: 1, segmentCount: 2, longestMillis: 2000, longestStartedAt: '2026-12-01T00:00:00' },
+            { minimumBlockedProviders: 2, segmentCount: 0, longestMillis: null, longestStartedAt: null },
+            { minimumBlockedProviders: 3, segmentCount: 0, longestMillis: null, longestStartedAt: null }
+        ] });
+    });
+    get('ai-month').value = '2026-12';
+    await get('ai-month').listeners.change();
+
+    assert.deepEqual(calls, ['/api/admin/dashboard/ai-providers/months/2026-12']);
+    assert.equal(get('ai-month-content').hidden, false);
+    const openings = get('ai-openings-body').children;
+    assert.equal(openings[0].textContent, 'GEMINISLOW_RESPONSE2026-12-03 01:02:03막혀 있음1초 미만');
+    assert.equal(openings[1].textContent, 'OPENAISERVER_ERROR2026-12-01 00:00:002026-12-01 00:00:022초');
+    const segments = get('ai-segments-body').children;
+    assert.equal(segments[0].textContent, '1곳 이상22초2026-12-01 00:00:00');
+    assert.equal(segments[2].textContent, '모두 막힘0——');
+});
+
+test('월별 상세 조회에 실패하면 이전 상세를 숨기고 오류를 표시한다', async () => {
+    let status = 200;
+    const { dashboard, get } = setup(async () => response({ month: '2026-12', openings: [], concurrent: [] }, status));
+    await dashboard.loadMonthDetail('2026-12');
+    assert.equal(get('ai-month-content').hidden, false);
+    assert.match(get('ai-openings-body').textContent, /차단 이력이 없습니다/);
+
+    status = 401;
+    await dashboard.loadMonthDetail('2026-12');
+    assert.equal(get('ai-month-content').hidden, true);
+    assert.match(get('ai-month-status').textContent, /토큰을 확인/);
+});
+
+test('토큰을 바꾸면 AI 제공자 집계와 월별 상세를 지운다', async () => {
+    const { dashboard, get } = setup(async url => url.includes('/months/')
+        ? response({ month: '2026-12', openings: [], concurrent: [] }) : routeStatistics(url));
+    await dashboard.refreshStatisticsSection('ai-providers');
+    await dashboard.loadMonthDetail('2026-12');
+
+    get('admin-token').value = 'different-token';
+    get('admin-token').listeners.input();
+
+    assert.equal(get('ai-providers-content').hidden, true);
+    assert.equal(get('ai-month-content').hidden, true);
+    assert.equal(get('ai-monthly-body').children.length, 0);
+    assert.equal(get('ai-month').children.length, 0);
 });
