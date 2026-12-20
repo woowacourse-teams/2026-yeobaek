@@ -1,0 +1,16 @@
+[Unit]
+Description=Check the manual development EC2 reservation
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+Environment=HOME=/tmp
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 /usr/local/lib/yeobaek/auto_stop.py
+TimeoutStartSec=75
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes

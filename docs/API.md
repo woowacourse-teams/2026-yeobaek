@@ -1446,16 +1446,25 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 운영에서 기능을 활성화했을 때만 제공한다. 모든 요청에 `X-Admin-Token`이 필요하다.
 인스턴스 ID와 리전은 서버에서 지정한다. 요청 본문은 없다.
 
-| 기능 | 메서드·경로 | 성공 응답 |
-| --- | --- | --- |
-| 상태 조회 | `GET /api/admin/dev-ec2` | `200`과 현재 상태. 예시 `{"state":"running"}` |
-| 시작 | `POST /api/admin/dev-ec2/start` | `202`와 `{"state":"pending"}` |
-| 중지 | `POST /api/admin/dev-ec2/stop` | `202`와 `{"state":"stopping"}` |
+| 기능 | 메서드·경로 | 쿼리 | 성공 |
+| --- | --- | --- | --- |
+| 상태 조회 | `GET /api/admin/dev-ec2` | 없음 | `200` |
+| 시작 | `POST /api/admin/dev-ec2/start` | `minutes` 선택, 30·60(기본)·120·240 | `202`, `pending` |
+| 1시간 연장 | `POST /api/admin/dev-ec2/extend` | `expectedStopAt` 필수, 직전 응답의 `stopAt` | `200`, `running` |
+| 중지 | `POST /api/admin/dev-ec2/stop` | 없음 | `202`, `stopping` |
 
-`stopped`에서만 시작하고 `running`에서만 중지한다. 전환 중이거나 요청에 맞지 않는 상태이면
-`409`를 반환한다. AWS 요청 결과를 확인할 수 없으면 `502`를 반환한다. 이때 변경 요청을 반복하기 전에
-상태를 다시 조회한다. `202`는 요청 접수를 의미하고, 완료 여부는 상태 조회로 확인한다.
-`running`은 앱이나 DNS 준비 여부를 보장하지 않는다.
+성공 응답은 EC2 상태 `state`, 중지 예정 시각 `stopAt`(UTC ISO 8601), `remainingSeconds`(최소 0)를 반환한다.
+유효한 예약이 없으면 두 시간 필드는 `null`이다. 기동 시각부터 사용 시간을 계산한다.
+
+```json
+{"state":"running","stopAt":"2026-12-21T03:00:00Z","remainingSeconds":600}
+```
+
+`stopped`에서만 시작하고 `running`에서만 중지한다. 연장은 현재 기동의 만료 전 예약과
+`expectedStopAt`이 일치할 때만 기존 시각에 1시간을 더한다. 잘못된 사용 시간·파라미터는 `400`,
+상태 충돌·예약 변경·만료는 `409`다. AWS 요청 결과를 확인할 수 없으면 `502`를 반환한다.
+시작 후 예약 저장만 실패할 수 있으므로 상태와 예약을 다시 조회한다. `202`는 요청 접수이며
+`running`은 앱이나 DNS 준비 여부를 보장하지 않는다. 예약 시각은 실제 중지 완료 시각과 다를 수 있다.
 
 ### 관리자 통계
 
@@ -2053,6 +2062,7 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 | POST | `/api/admin/books` | [(관리자) 도서 업로드](#도서-업로드-인제스트-규격-json--문장-단위-계약) |
 | GET | `/api/admin/dev-ec2` | [개발 EC2 상태 조회](#개발-ec2-제어) |
 | POST | `/api/admin/dev-ec2/start` | [개발 EC2 시작](#개발-ec2-제어) |
+| POST | `/api/admin/dev-ec2/extend` | [개발 EC2 사용 시간 연장](#개발-ec2-제어) |
 | POST | `/api/admin/dev-ec2/stop` | [개발 EC2 중지](#개발-ec2-제어) |
 | GET | `/api/admin/books` | [(관리자) 업로드된 전체 도서 목록 조회](#업로드된-도서-목록-조회) |
 | PUT | `/api/admin/books/{bookId}/genres` | [(관리자) 장르 목록 전체 교체·빈 값 저장으로 제거](#도서-장르해시태그-교체-및-비우기) |
