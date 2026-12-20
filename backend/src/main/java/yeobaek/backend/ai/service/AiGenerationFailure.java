@@ -12,7 +12,8 @@ import lombok.RequiredArgsConstructor;
 enum AiGenerationFailure {
 
     NOT_SENT(Retry.SAFE, Circuit.COUNT),
-    RATE_LIMITED(Retry.SAFE, Circuit.COUNT),
+    // 속도 제한은 계정 전체에 걸리므로, 한 번만 나도 그 제공자의 상태로 본다.
+    RATE_LIMITED(Retry.SAFE, Circuit.OPEN),
     NO_RESPONSE(Retry.BILLING_RISK, Circuit.COUNT),
     // OpenAI 문서에 5XX 요청의 과금 여부가 없어, 요청이 처리됐을 수 있다고 본다.
     PROVIDER_ERROR(Retry.BILLING_RISK, Circuit.COUNT),

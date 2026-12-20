@@ -293,7 +293,7 @@ public class AiReplyJobProcessor {
             return Optional.empty();
         }
         return work.attempts().nextAttemptAfterFailure(
-                AiRetryBackoff.REPLY, failedAt, generation.getRetryAfter(), AiRetryJitter.random());
+                AiRetryBackoff.REPLY, failedAt, AiRetryJitter.random());
     }
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,

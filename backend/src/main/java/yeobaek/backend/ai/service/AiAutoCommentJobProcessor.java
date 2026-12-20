@@ -291,7 +291,7 @@ public class AiAutoCommentJobProcessor {
             return Optional.empty();
         }
         return work.attempts().nextAttemptAfterFailure(AiRetryBackoff.AUTO_COMMENT, failedAt,
-                generation.getRetryAfter(), AiRetryJitter.random());
+                AiRetryJitter.random());
     }
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,

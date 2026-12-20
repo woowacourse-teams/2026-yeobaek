@@ -56,8 +56,9 @@ class AiProviderCircuits {
         if (failure.getCircuit() == AiGenerationFailure.Circuit.IGNORE) {
             return;
         }
-        recordFailure(provider, failure.name(), failure.getCircuit() == AiGenerationFailure.Circuit.OPEN,
-                retryAfter);
+        // 기다릴 시간을 알려 준 제공자는 그때까지 쓸 수 없다고 보고, 그 시각에 회복을 확인한다.
+        boolean opensImmediately = failure.getCircuit() == AiGenerationFailure.Circuit.OPEN || retryAfter != null;
+        recordFailure(provider, failure.name(), opensImmediately, retryAfter);
     }
 
     @Transactional

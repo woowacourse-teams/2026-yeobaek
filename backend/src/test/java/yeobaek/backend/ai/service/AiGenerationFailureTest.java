@@ -51,7 +51,7 @@ class AiGenerationFailureTest {
         @ParameterizedTest(name = "{0} → {1}")
         @CsvSource({
                 "NOT_SENT, COUNT",
-                "RATE_LIMITED, COUNT",
+                "RATE_LIMITED, OPEN",
                 "NO_RESPONSE, COUNT",
                 "PROVIDER_ERROR, COUNT",
                 "INVALID_RESPONSE, COUNT",
