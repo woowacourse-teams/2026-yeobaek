@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 public record AiGenerationAttempts(LocalDateTime firstAttemptedAt, int consecutiveFailures,
-                                   int unusableOutputFailures) {
+                                   AiUnusableOutputs unusableOutputs) {
 
     private static final Duration RETRY_PERIOD = Duration.ofHours(4);
 
@@ -15,9 +15,7 @@ public record AiGenerationAttempts(LocalDateTime firstAttemptedAt, int consecuti
         if (consecutiveFailures < 0) {
             throw new IllegalArgumentException("연속 실패 수는 0 이상이어야 합니다.");
         }
-        if (unusableOutputFailures < 0) {
-            throw new IllegalArgumentException("모델 출력 실패 수는 0 이상이어야 합니다.");
-        }
+        Objects.requireNonNull(unusableOutputs, "모델 출력 실패 기록이 필요합니다.");
     }
 
     public Optional<LocalDateTime> nextAttemptAfterFailure(AiRetryBackoff backoff, LocalDateTime failedAt,

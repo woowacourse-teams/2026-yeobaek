@@ -19,7 +19,7 @@ class AiGenerationAttemptsTest {
     @CsvSource({"1, 500", "2, 1000", "7, 32000", "8, 60000", "40, 60000"})
     @DisplayName("답변은 지터가 없으면 0.5초에서 실패마다 2배로 늘리고 1분에서 멈춘다")
     void doublesReplyDelayUpToOneMinute(int failures, long expectedMillis) {
-        var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, failures - 1, 0);
+        var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, failures - 1, AiUnusableOutputs.NONE);
 
         assertThat(nextAttemptAt(attempts, FAILED_AT, AiRetryJitter.NONE))
                 .contains(FAILED_AT.plus(Duration.ofMillis(expectedMillis)));
@@ -28,7 +28,7 @@ class AiGenerationAttemptsTest {
     @Test
     @DisplayName("지터만큼 대기 시간을 줄인다")
     void shortensDelayByJitter() {
-        var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, 10, 0);
+        var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, 10, AiUnusableOutputs.NONE);
 
         assertThat(nextAttemptAt(attempts, FAILED_AT, new AiRetryJitter(0.4)))
                 .contains(FAILED_AT.plusSeconds(54));
@@ -37,7 +37,7 @@ class AiGenerationAttemptsTest {
     @Test
     @DisplayName("첫 시도부터 4시간이 지나면 더 재시도하지 않는다")
     void stopsAfterFourHours() {
-        var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, 25, 0);
+        var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, 25, AiUnusableOutputs.NONE);
         LocalDateTime periodEnd = FIRST_ATTEMPTED_AT.plusHours(4);
 
         assertThat(nextAttemptAt(attempts, periodEnd, AiRetryJitter.NONE)).isEmpty();

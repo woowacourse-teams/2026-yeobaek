@@ -12,8 +12,10 @@ import static org.mockito.Mockito.verify;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiProvider;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,7 +39,7 @@ class AiCommentGeneratorsTest {
     private static final AiAutoCommentPrompt AUTO_COMMENT_PROMPT = new AiAutoCommentPrompt(
             "지침", "책", List.of("저자"), null, List.of(List.of("문장")));
     private static final CommentContent ANSWER = new CommentContent("답변");
-    private static final AiGenerationAttempts FIRST_TRY = afterUnusableOutputs(0);
+    private static final AiGenerationAttempts FIRST_TRY = afterUnusableOutputs("없음");
 
     @Mock
     private AiCommentGenerator openAi;
@@ -148,7 +151,10 @@ class AiCommentGeneratorsTest {
         given(circuits.openProviders()).willReturn(Set.of());
         given(openAi.generateReply(PROMPT)).willThrow(failure);
 
-        assertThatThrownBy(() -> generators().generateReply(PROMPT, FIRST_TRY)).isSameAs(failure);
+        assertThatThrownBy(() -> generators().generateReply(PROMPT, FIRST_TRY))
+                .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(List.of(
+                        exception.getFailure(), exception.getProvider()))
+                        .containsExactly(AiGenerationFailure.RATE_LIMITED, AiProvider.OPENAI));
         verify(circuits).recordFailure(AiProvider.OPENAI, AiGenerationFailure.RATE_LIMITED, Duration.ofSeconds(3));
         verify(anthropic, never()).generateReply(any());
     }
@@ -207,13 +213,19 @@ class AiCommentGeneratorsTest {
 
     /**
      * 목적: 같은 입력에 쓸 수 없는 출력이 반복될 때 다른 모델이면 풀릴 수 있는 작업을 실패로 넘기지 않는다.
-     * 방법: 작업의 모델 출력 실패 수마다 어느 서비스로 생성하는지 확인한다.
+     * 방법: 제공자마다 쌓인 모델 출력 실패 수에 따라 어느 서비스로 생성하는지 확인한다.
      * 근거: backend/docs/비기능_요구사항.md의 AI 서비스 장애 전환.
      */
-    @ParameterizedTest(name = "모델 출력 실패 {0}회 → {1}")
-    @CsvSource({"0, OPENAI", "2, OPENAI", "3, ANTHROPIC", "5, ANTHROPIC", "6, GEMINI", "8, GEMINI"})
-    @DisplayName("같은 서비스로 모델 출력 실패가 3번 나면 그 작업만 다음 서비스로 넘긴다")
-    void movesToNextProviderAfterRepeatedUnusableOutput(int unusableOutputs, AiProvider expected) {
+    @ParameterizedTest(name = "모델 출력 실패 {0} → {1}")
+    @CsvSource({
+            "없음, OPENAI",
+            "OPENAI=2, OPENAI",
+            "OPENAI=3, ANTHROPIC",
+            "OPENAI=3;ANTHROPIC=3, GEMINI",
+            "ANTHROPIC=3, OPENAI"
+    })
+    @DisplayName("모델 출력 실패가 3번 난 서비스는 그 작업에서 건너뛰고 순서상 다음 서비스로 생성한다")
+    void skipsProviderWithRepeatedUnusableOutput(String unusableOutputs, AiProvider expected) {
         given(circuits.openProviders()).willReturn(Set.of());
         lenient().when(openAi.generateReply(PROMPT)).thenReturn(ANSWER);
         lenient().when(anthropic.generateReply(PROMPT)).thenReturn(ANSWER);
@@ -224,29 +236,57 @@ class AiCommentGeneratorsTest {
         assertThat(generated.origin().source().name()).isEqualTo(expected.name());
     }
 
+    /**
+     * 목적: 다른 서비스가 잠시 끊긴 탓에 아직 묻지 않은 서비스를 건너뛰어, 쓸 수 있던 서비스를 두고 실패로 끝나지 않게 한다.
+     * 방법: 실패를 다 채운 서비스가 끊겨도 아직 기회가 남은 서비스로 순서대로 생성하는지 확인한다.
+     * 근거: backend/docs/비기능_요구사항.md의 AI 서비스 장애 전환.
+     */
     @Test
-    @DisplayName("모델 출력 실패로 넘길 다음 서비스는 끊기지 않은 서비스 중에서 고른다")
-    void movesAmongAvailableProviders() {
+    @DisplayName("실패를 다 채운 서비스가 끊겨도 다음 차례의 서비스를 건너뛰지 않는다")
+    void keepsTurnWhenExhaustedProviderIsOpen() {
         given(circuits.openProviders()).willReturn(EnumSet.of(AiProvider.OPENAI));
-        given(gemini.generateReply(PROMPT)).willReturn(ANSWER);
+        given(anthropic.generateReply(PROMPT)).willReturn(ANSWER);
 
-        var generated = generators().generateReply(PROMPT, afterUnusableOutputs(3));
+        var generated = generators().generateReply(PROMPT, afterUnusableOutputs("OPENAI=3"));
 
-        assertThat(generated.origin().source().name()).isEqualTo(AiProvider.GEMINI.name());
-        verify(anthropic, never()).generateReply(any());
+        assertThat(generated.origin().source().name()).isEqualTo(AiProvider.ANTHROPIC.name());
+        verify(gemini, never()).generateReply(any());
     }
 
     @Test
-    @DisplayName("쓸 수 있는 모든 서비스에서 모델 출력 실패가 3번씩 나면 호출하지 않고 관리자 대응 실패로 끝낸다")
+    @DisplayName("키를 설정한 모든 서비스에서 모델 출력 실패가 3번씩 나면 호출하지 않고 모델 출력 실패로 끝낸다")
     void failsWithoutCallWhenEveryProviderGaveUnusableOutput() {
-        given(circuits.openProviders()).willReturn(Set.of());
+        given(openAi.isConfigured()).willReturn(false);
 
-        assertThatThrownBy(() -> generators().generateReply(PROMPT, afterUnusableOutputs(9)))
+        assertThatThrownBy(() -> generators().generateReply(PROMPT, afterUnusableOutputs("ANTHROPIC=3;GEMINI=3")))
                 .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(exception.getFailure())
                         .isEqualTo(AiGenerationFailure.UNUSABLE_OUTPUT_ON_ALL_PROVIDERS));
         verify(openAi, never()).generateReply(any());
         verify(anthropic, never()).generateReply(any());
         verify(gemini, never()).generateReply(any());
+    }
+
+    @Test
+    @DisplayName("기회가 남은 서비스가 모두 끊겨 있으면 모델 출력 실패가 아니라 쓸 수 있는 서비스가 없는 실패로 끝낸다")
+    void failsAsNoProviderWhenRemainingProvidersAreOpen() {
+        given(circuits.openProviders()).willReturn(EnumSet.of(AiProvider.ANTHROPIC, AiProvider.GEMINI));
+
+        assertThatThrownBy(() -> generators().generateReply(PROMPT, afterUnusableOutputs("OPENAI=3")))
+                .isInstanceOfSatisfying(AiGenerationException.class,
+                        exception -> assertThat(exception.getFailure()).isEqualTo(AiGenerationFailure.NO_PROVIDER));
+        verify(openAi, never()).generateReply(any());
+    }
+
+    @Test
+    @DisplayName("생성 실패에는 그 실패를 낸 서비스를 붙인다")
+    void attributesFailureToProvider() {
+        given(circuits.openProviders()).willReturn(Set.of());
+        given(openAi.generateReply(PROMPT))
+                .willThrow(new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT, "출력 상한에 잘림"));
+
+        assertThatThrownBy(() -> generators().generateReply(PROMPT, FIRST_TRY))
+                .isInstanceOfSatisfying(AiGenerationException.class,
+                        exception -> assertThat(exception.getProvider()).isEqualTo(AiProvider.OPENAI));
     }
 
     @Test
@@ -262,8 +302,15 @@ class AiCommentGeneratorsTest {
                 .timer().count()).isEqualTo(1);
     }
 
-    private static AiGenerationAttempts afterUnusableOutputs(int count) {
-        return new AiGenerationAttempts(LocalDateTime.of(2026, 12, 21, 0, 0), count, count);
+    private static AiGenerationAttempts afterUnusableOutputs(String counts) {
+        Map<AiProvider, Integer> parsed = new EnumMap<>(AiProvider.class);
+        if (!"없음".equals(counts)) {
+            for (String entry : counts.split(";")) {
+                String[] parts = entry.split("=");
+                parsed.put(AiProvider.valueOf(parts[0]), Integer.valueOf(parts[1]));
+            }
+        }
+        return new AiGenerationAttempts(LocalDateTime.of(2026, 12, 21, 0, 0), 0, new AiUnusableOutputs(parsed));
     }
 
     private AiCommentGenerators generators() {

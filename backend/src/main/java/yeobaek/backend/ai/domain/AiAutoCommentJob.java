@@ -1,6 +1,7 @@
 package yeobaek.backend.ai.domain;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -54,8 +55,9 @@ public class AiAutoCommentJob {
     @Column(name = "consecutive_failures", nullable = false)
     private int consecutiveFailures;
 
-    @Column(name = "unusable_output_failures", nullable = false)
-    private int unusableOutputFailures;
+    @Convert(converter = AiUnusableOutputsConverter.class)
+    @Column(name = "unusable_outputs", nullable = false, length = 128)
+    private AiUnusableOutputs unusableOutputs = AiUnusableOutputs.NONE;
 
     // 댓글이 아니라 작업에 남긴다. 어느 제공자가 만들었는지는 운영 분석용이라 댓글 조회와 무관하다.
     @Enumerated(EnumType.STRING)
@@ -119,7 +121,7 @@ public class AiAutoCommentJob {
         nextAttemptAt = reopenedAt;
         firstAttemptedAt = reopenedAt;
         consecutiveFailures = 0;
-        unusableOutputFailures = 0;
+        unusableOutputs = AiUnusableOutputs.NONE;
         claim = claim.reopen();
     }
 
@@ -128,7 +130,7 @@ public class AiAutoCommentJob {
     }
 
     private AiGenerationAttempts attempts() {
-        return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures, unusableOutputFailures);
+        return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures, unusableOutputs);
     }
 
     public PassageRange range() {

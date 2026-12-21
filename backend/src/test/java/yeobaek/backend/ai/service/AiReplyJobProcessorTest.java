@@ -35,6 +35,7 @@ import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.domain.AiProvider;
 import yeobaek.backend.ai.domain.AiReplyJob;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.book.domain.Author;
 import yeobaek.backend.book.domain.AuthorBook;
@@ -424,7 +425,8 @@ class AiReplyJobProcessorTest {
 
                 processor.process(WORK);
 
-                verify(jobs).scheduleRetry(sameJob(), any(), eq(AiGenerationFailure.UNUSABLE_OUTPUT));
+                verify(jobs).scheduleRetry(sameJob(), any(),
+                        argThat(failure -> failure.getFailure() == AiGenerationFailure.UNUSABLE_OUTPUT));
                 verify(jobs, never()).fail(any());
             }
 
@@ -719,7 +721,7 @@ class AiReplyJobProcessorTest {
 
     private static AiReplyJobs.Work workAttempted(LocalDateTime firstAttemptedAt, int consecutiveFailures) {
         return new AiReplyJobs.Work(JOB_ID, CLAIM_COUNT, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
-                new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures, 0));
+                new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures, AiUnusableOutputs.NONE));
     }
 
     private static AiReplyJobs.Work sameJob() {

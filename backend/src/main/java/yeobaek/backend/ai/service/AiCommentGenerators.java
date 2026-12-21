@@ -85,29 +85,28 @@ class AiCommentGenerators {
         } catch (AiGenerationException exception) {
             record(kind, provider, exception.getFailure().name(), startedAt);
             circuits.recordFailure(provider, exception.getFailure(), exception.getRetryAfter());
+            exception.attributedTo(provider);
             throw exception;
         }
     }
 
+    // 모든 제공자에게 물어본 경우만 출력 실패로 끝내고, 남은 제공자가 끊겨 못 쓰는 경우는 제공자 장애로 끝낸다.
     private AiCommentGenerator generatorFor(AiGenerationAttempts attempts) {
-        List<AiCommentGenerator> available = available();
-        if (available.isEmpty()) {
-            throw new AiGenerationException(AiGenerationFailure.NO_PROVIDER, "사용할 수 있는 AI 제공자가 없습니다.");
-        }
-        int turn = attempts.unusableOutputFailures() / UNUSABLE_OUTPUTS_PER_PROVIDER;
-        if (turn >= available.size()) {
-            throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT_ON_ALL_PROVIDERS,
-                    "사용할 수 있는 모든 AI 제공자가 이 작업에 쓸 수 없는 출력을 냈습니다.");
-        }
-        return available.get(turn);
-    }
-
-    private List<AiCommentGenerator> available() {
-        Set<AiProvider> open = circuits.openProviders();
-        return generators.stream()
-                .filter(AiCommentGenerator::isConfigured)
-                .filter(generator -> !open.contains(generator.provider()))
+        List<AiCommentGenerator> configured = generators.stream().filter(AiCommentGenerator::isConfigured).toList();
+        List<AiCommentGenerator> remaining = configured.stream()
+                .filter(generator -> attempts.unusableOutputs().of(generator.provider())
+                        < UNUSABLE_OUTPUTS_PER_PROVIDER)
                 .toList();
+        if (!configured.isEmpty() && remaining.isEmpty()) {
+            throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT_ON_ALL_PROVIDERS,
+                    "모든 AI 제공자가 이 작업에 쓸 수 없는 출력을 냈습니다.");
+        }
+        Set<AiProvider> open = circuits.openProviders();
+        return remaining.stream()
+                .filter(generator -> !open.contains(generator.provider()))
+                .findFirst()
+                .orElseThrow(() -> new AiGenerationException(AiGenerationFailure.NO_PROVIDER,
+                        "사용할 수 있는 AI 제공자가 없습니다."));
     }
 
     private Duration record(String kind, AiProvider provider, String result, long startedAt) {
@@ -123,5 +122,10 @@ class AiCommentGenerators {
     }
 
     record Generated<T>(T result, AiGenerationOrigin origin) {
+
+        // 생성 뒤 검증에서 쓸 수 없다고 판단한 출력도 그 출력을 낸 제공자의 실패로 센다.
+        AiGenerationException attribute(AiGenerationException exception) {
+            return exception.attributedTo(AiProvider.valueOf(origin.source().name()));
+        }
     }
 }

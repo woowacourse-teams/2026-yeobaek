@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import yeobaek.backend.ai.domain.AiGenerationSource;
 import yeobaek.backend.ai.domain.AiReplyJob;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 
 public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
 
@@ -105,13 +106,13 @@ public interface AiReplyJobRepository extends JpaRepository<AiReplyJob, Long> {
             update AiReplyJob job
             set job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PENDING,
                 job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1,
-                job.unusableOutputFailures = job.unusableOutputFailures + :unusableOutput
+                job.unusableOutputs = :unusableOutputs
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiReplyJob$Status.PROCESSING
                 and job.claim.count = :claimCount
             """)
     int scheduleRetry(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
                       @Param("nextAttemptAt") LocalDateTime nextAttemptAt,
-                      @Param("unusableOutput") int unusableOutput);
+                      @Param("unusableOutputs") AiUnusableOutputs unusableOutputs);
 
     List<AiReplyJob> findAllByQuestionCommentIdIn(List<Long> questionCommentIds);
 

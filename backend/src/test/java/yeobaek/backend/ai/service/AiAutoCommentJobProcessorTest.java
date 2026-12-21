@@ -34,6 +34,7 @@ import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.domain.AiProvider;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.book.domain.Author;
 import yeobaek.backend.book.domain.AuthorBook;
@@ -182,19 +183,19 @@ class AiAutoCommentJobProcessorTest {
         }
 
         @Test
-        @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고 모델 출력 실패로 세어 다시 시도한다")
+        @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고 그 출력을 낸 제공자의 모델 출력 실패로 세어 다시 시도한다")
         void retriesWhenSentenceNumberIsOutOfRange() {
             given(generators.generateAutoComment(any(), any())).willReturn(generated(new AiAutoCommentDraft(3, CONTENT)));
             given(jobs.scheduleRetry(sameJob(), any(), any())).willReturn(true);
 
             processor.process(WORK);
 
-            verify(jobs).scheduleRetry(sameJob(), any(), eq(AiGenerationFailure.UNUSABLE_OUTPUT));
+            verify(jobs).scheduleRetry(sameJob(), any(), unusableOutputFrom(AiProvider.OPENAI));
             verifyNoInteractions(commentService);
         }
 
         @Test
-        @DisplayName("댓글이 허용 길이를 넘으면 게시하지 않고 모델 출력 실패로 세어 다시 시도한다")
+        @DisplayName("댓글이 허용 길이를 넘으면 게시하지 않고 그 출력을 낸 제공자의 모델 출력 실패로 세어 다시 시도한다")
         void retriesWhenContentIsTooLong() {
             String tooLong = "가".repeat(AiAutoCommentPrompt.MAX_CONTENT_LENGTH + 1);
             given(generators.generateAutoComment(any(), any())).willReturn(generated(new AiAutoCommentDraft(1, tooLong)));
@@ -202,7 +203,7 @@ class AiAutoCommentJobProcessorTest {
 
             processor.process(WORK);
 
-            verify(jobs).scheduleRetry(sameJob(), any(), eq(AiGenerationFailure.UNUSABLE_OUTPUT));
+            verify(jobs).scheduleRetry(sameJob(), any(), unusableOutputFrom(AiProvider.OPENAI));
             verifyNoInteractions(commentService);
         }
 
@@ -523,11 +524,16 @@ class AiAutoCommentJobProcessorTest {
 
     private static AiAutoCommentJobs.Work workAttempted(LocalDateTime firstAttemptedAt, int failures) {
         return new AiAutoCommentJobs.Work(JOB_ID, CLAIM_COUNT, AI_PARTICIPANT_ID, new PassageRange(2, 3),
-                new AiGenerationAttempts(firstAttemptedAt, failures, 0));
+                new AiGenerationAttempts(firstAttemptedAt, failures, AiUnusableOutputs.NONE));
     }
 
     private static AiCommentGenerators.Generated<AiAutoCommentDraft> generated(AiAutoCommentDraft draft) {
         return new AiCommentGenerators.Generated<>(draft, ORIGIN);
+    }
+
+    private static AiGenerationException unusableOutputFrom(AiProvider provider) {
+        return argThat(failure -> failure.getFailure() == AiGenerationFailure.UNUSABLE_OUTPUT
+                && failure.getProvider() == provider);
     }
 
     private static AiAutoCommentJobs.Work sameJob() {

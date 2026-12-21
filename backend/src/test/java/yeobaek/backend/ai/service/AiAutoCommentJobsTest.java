@@ -11,14 +11,16 @@ import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
-import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.domain.AiProvider;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 import yeobaek.backend.ai.repository.AiAutoCommentJobRepository;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.vo.BookTitle;
@@ -31,6 +33,9 @@ import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.IntegrationTest;
 
 class AiAutoCommentJobsTest extends IntegrationTest {
+
+    private static final AiGenerationException PROVIDER_FAILURE =
+            new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류");
 
     @Autowired
     private EntityManager entityManager;
@@ -70,7 +75,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     void returnsWorkToPending() {
         AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
 
-        assertThat(jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1), AiGenerationFailure.PROVIDER_ERROR))
+        assertThat(jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1), PROVIDER_FAILURE))
                 .isTrue();
 
         assertThat(storedJob())
@@ -79,24 +84,27 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     }
 
     @Test
-    @DisplayName("모델 출력 실패로 예약한 재시도만 모델 출력 실패 수를 늘리고, 재처리하면 처음부터 다시 센다")
-    void countsUnusableOutputSeparately() {
+    @DisplayName("모델 출력 실패로 예약한 재시도만 그 출력을 낸 제공자의 실패 수를 늘리고, 재처리하면 처음부터 다시 센다")
+    void countsUnusableOutputPerProvider() {
         jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
-                AiGenerationFailure.UNUSABLE_OUTPUT);
+                unusableOutputFrom(AiProvider.OPENAI));
         entityManager.clear();
         jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
-                AiGenerationFailure.PROVIDER_ERROR);
+                PROVIDER_FAILURE);
+        entityManager.clear();
+        jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
+                unusableOutputFrom(AiProvider.ANTHROPIC));
         entityManager.clear();
 
         AiAutoCommentJobs.Work retried = jobs.claimPendingJob().orElseThrow();
-        assertThat(retried.attempts())
-                .extracting(AiGenerationAttempts::consecutiveFailures, AiGenerationAttempts::unusableOutputFailures)
-                .containsExactly(2, 1);
+        assertThat(retried.attempts().consecutiveFailures()).isEqualTo(3);
+        assertThat(retried.attempts().unusableOutputs()).isEqualTo(new AiUnusableOutputs(
+                Map.of(AiProvider.OPENAI, 1, AiProvider.ANTHROPIC, 1)));
 
         jobs.fail(retried);
         entityManager.clear();
         jobs.reopen(jobId);
-        assertThat(jobs.claimPendingJob().orElseThrow().attempts().unusableOutputFailures()).isZero();
+        assertThat(jobs.claimPendingJob().orElseThrow().attempts().unusableOutputs()).isEqualTo(AiUnusableOutputs.NONE);
     }
 
     /**
@@ -108,7 +116,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @DisplayName("다음 시도 시각이 오지 않은 작업은 선점하지 않는다")
     void skipsWorkBeforeNextAttemptTime() {
         AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
-        jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1), AiGenerationFailure.PROVIDER_ERROR);
+        jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1), PROVIDER_FAILURE);
         entityManager.clear();
 
         assertThat(jobs.claimPendingJob()).isEmpty();
@@ -118,7 +126,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @DisplayName("다음 시도 시각이 지난 작업은 첫 시도 시각을 유지하고 연속 실패 수를 이어 받아 다시 선점한다")
     void keepsAttemptHistory() {
         AiAutoCommentJobs.Work first = jobs.claimPendingJob().orElseThrow();
-        jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1), AiGenerationFailure.PROVIDER_ERROR);
+        jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1), PROVIDER_FAILURE);
         entityManager.clear();
 
         AiAutoCommentJobs.Work retried = jobs.claimPendingJob().orElseThrow();
@@ -134,7 +142,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
         AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
         jobs.cancel(work);
 
-        assertThat(jobs.scheduleRetry(work, LocalDateTime.now(), AiGenerationFailure.PROVIDER_ERROR)).isFalse();
+        assertThat(jobs.scheduleRetry(work, LocalDateTime.now(), PROVIDER_FAILURE)).isFalse();
         assertThat(storedJob().getStatus()).isEqualTo(CANCELLED);
     }
 
@@ -163,7 +171,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
 
         assertThat(recovered.attempts().consecutiveFailures()).isEqualTo(1);
         assertThat(List.of(jobs.fail(stale),
-                jobs.scheduleRetry(stale, LocalDateTime.now(), AiGenerationFailure.PROVIDER_ERROR))).containsOnly(false);
+                jobs.scheduleRetry(stale, LocalDateTime.now(), PROVIDER_FAILURE))).containsOnly(false);
     }
 
     @Test
@@ -195,5 +203,9 @@ class AiAutoCommentJobsTest extends IntegrationTest {
         entityManager.flush();
         entityManager.clear();
         return repository.findById(jobId).orElseThrow();
+    }
+
+    private static AiGenerationException unusableOutputFrom(AiProvider provider) {
+        return new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT, "출력 상한에 잘림").attributedTo(provider);
     }
 }

@@ -297,8 +297,7 @@ public class AiReplyJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        AiGenerationFailure failure = exception instanceof AiGenerationException generation
-                ? generation.getFailure() : null;
+        AiGenerationException failure = exception instanceof AiGenerationException generation ? generation : null;
         if (!jobs.scheduleRetry(work, nextAttemptAt, failure)) {
             logIgnoredFailure(work, progress, exception);
             return;
