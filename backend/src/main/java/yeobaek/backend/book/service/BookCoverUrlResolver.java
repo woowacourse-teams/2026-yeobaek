@@ -18,8 +18,7 @@ public class BookCoverUrlResolver {
         if (coverImageKey == null) {
             return null;
         }
-        String key = coverImageKey.contains("/") ? coverImageKey : coverPrefix + coverImageKey;
-        return publicBaseUrl + "/" + key;
+        return publicBaseUrl + "/" + coverPrefix + coverImageKey;
     }
 
     private String stripTrailingSlash(String url) {

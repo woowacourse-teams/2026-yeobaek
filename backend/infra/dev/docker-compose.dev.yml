@@ -8,8 +8,7 @@ x-app-common: &app-common
   # Spring의 요청 처리와 자원 정리가 끝나도록 종료 신호 후 최대 90초 기다린다.
   stop_grace_period: 90s
   environment:
-    # 운영 DB/S3 설정을 재사용하되 개발 서버 전용 기능은 dev로 활성화한다.
-    SPRING_PROFILES_ACTIVE: "prod,dev"
+    SPRING_PROFILES_ACTIVE: dev
     SPRING_APPLICATION_NAME: yeobaek-api
     OBSERVABILITY_ENABLED: "true"
     OBSERVABILITY_OTLP_ENDPOINT: http://otel-collector:4318
@@ -20,13 +19,19 @@ x-app-common: &app-common
     DB_USERNAME: root
     DB_PASSWORD: ${DB_PASSWORD}
     ADMIN_TOKEN: ${ADMIN_TOKEN}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
     POSTHOG_ENABLED: ${POSTHOG_ENABLED:-false}
     POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
     POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
-    BOOK_COVER_S3_BUCKET: ${BOOK_COVER_S3_BUCKET}
-    BOOK_COVER_S3_REGION: ${BOOK_COVER_S3_REGION}
-    BOOK_COVER_PUBLIC_BASE_URL: ${BOOK_COVER_PUBLIC_BASE_URL}
-    BOOK_COVER_S3_PREFIX: ${BOOK_COVER_S3_PREFIX:-yeobaek}
+    IMAGE_S3_BUCKET: ${IMAGE_S3_BUCKET}
+    IMAGE_S3_REGION: ${IMAGE_S3_REGION}
+    IMAGE_PUBLIC_BASE_URL: ${IMAGE_PUBLIC_BASE_URL}
+    IMAGE_S3_PREFIX: ${IMAGE_S3_PREFIX:?IMAGE_S3_PREFIX is required}
     FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:?FIREBASE_PROJECT_ID is required}
     GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase-admin.json
   volumes:

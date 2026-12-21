@@ -1,7 +1,12 @@
 package yeobaek.backend.support.analytics;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 
+import com.posthog.server.PostHog;
+import com.posthog.server.PostHogConfig;
 import com.posthog.server.PostHogInterface;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,14 +27,18 @@ class PostHogConfigurationTest {
     @Test
     @DisplayName("PostHog를 활성화하면 SDK 빈을 생성한다")
     void createPostHogBeanWhenEnabled() {
-        contextRunner
-                .withPropertyValues(
-                        "posthog.enabled=true",
-                        "posthog.api-key=phc_test",
-                        "posthog.host=https://us.i.posthog.com"
-                )
-                .run(context -> assertThat(context)
-                        .hasSingleBean(PostHogInterface.class));
+        PostHogInterface postHog = mock();
+        try (var factory = mockStatic(PostHog.class)) {
+            factory.when(() -> PostHog.with(any(PostHogConfig.class))).thenReturn(postHog);
+
+            contextRunner
+                    .withPropertyValues(
+                            "posthog.enabled=true",
+                            "posthog.api-key=phc_test",
+                            "posthog.host=https://posthog.example.test"
+                    )
+                    .run(context -> assertThat(context).hasSingleBean(PostHogInterface.class));
+        }
     }
 
     @Test

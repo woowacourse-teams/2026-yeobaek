@@ -24,7 +24,7 @@ import yeobaek.backend.support.ErrorCode;
 
 class BookTest {
 
-    private static final String COVER_KEY = "yeobaek/book-covers/123e4567-e89b-12d3-a456-426614174000.webp";
+    private static final String COVER_KEY = "123e4567-e89b-12d3-a456-426614174000";
 
     @Test
     @DisplayName("새 도서는 ACTIVE 상태이다")
@@ -156,13 +156,32 @@ class BookTest {
     }
 
     @Test
-    @DisplayName("표지 이미지 키는 없을 수 있고 prefix를 포함한 UUID 키 형식만 허용한다")
+    @DisplayName("표지는 소문자 UUID로 등록하거나 생략할 수 있다")
     void validateCoverImageKey() {
-        String uuid = "123e4567-e89b-12d3-a456-426614174000";
-        assertThat(new Book(new BookTitle("제목"), null, null, 1, uuid, null, null, null, null).getCoverImageKey()).isEqualTo(uuid);
-        assertThat(new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null).getCoverImageKey()).isNull();
-        assertThat(new Book(new BookTitle("제목"), null, null, 1, COVER_KEY, null, null, null, null).getCoverImageKey()).isEqualTo(COVER_KEY);
-        assertThatThrownBy(() -> new Book(new BookTitle("제목"), null, null, 1, "book-covers/123e4567-e89b-12d3-a456-426614174000.webp", null, null, null, null))
+        assertThat(new Book(new BookTitle("제목"), null, null, 1, COVER_KEY, null, null, null, null)
+                .getCoverImageKey()).isEqualTo(COVER_KEY);
+        assertThat(new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null)
+                .getCoverImageKey()).isNull();
+    }
+
+    @Test
+    @DisplayName("등록과 교체 모두 기존 전체 표지 경로를 거절한다")
+    void rejectFullCoverKey() {
+        String path = "yeobaek/book-covers/" + COVER_KEY + ".webp";
+        Book book = new Book(new BookTitle("제목"), null, null, 1, COVER_KEY, null, null, null, null);
+
+        assertThatThrownBy(() -> new Book(new BookTitle("제목"), null, null, 1, path, null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> book.replaceCoverImage(path)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(book.getCoverImageKey()).isEqualTo(COVER_KEY);
+    }
+
+    @Test
+    @DisplayName("AI 프로필 이미지 키는 표지로 허용하지 않는다")
+    void rejectAiProfileImageKeyAsCover() {
+        Book book = new Book(new BookTitle("제목"), null, null, 1, null, null, null, null, null);
+
+        assertThatThrownBy(() -> book.replaceCoverImage("yeobaek/profiles/ai-personas/123e4567-e89b-12d3-a456-426614174000"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

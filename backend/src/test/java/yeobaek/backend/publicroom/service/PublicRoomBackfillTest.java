@@ -2,6 +2,7 @@ package yeobaek.backend.publicroom.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,6 +14,9 @@ import yeobaek.backend.publicroom.repository.PublicRoomRepository;
 import yeobaek.backend.support.IntegrationTest;
 
 class PublicRoomBackfillTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private BookManagementRepository bookRepository;
@@ -29,8 +33,12 @@ class PublicRoomBackfillTest extends IntegrationTest {
         Book first = bookRepository.save(new Book(new BookTitle("기존 책 1"), null, null, 1, null, null, null, null, null));
         Book second = bookRepository.save(new Book(new BookTitle("기존 책 2"), null, null, 1, null, null, null, null, null));
 
+        entityManager.flush();
         publicRoomBackfill.run(new DefaultApplicationArguments());
+        entityManager.flush();
         publicRoomBackfill.run(new DefaultApplicationArguments());
+
+        entityManager.clear();
 
         assertThat(publicRoomRepository.findByBookId(first.getId())).isPresent();
         assertThat(publicRoomRepository.findByBookId(second.getId())).isPresent();

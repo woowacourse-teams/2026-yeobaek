@@ -451,7 +451,7 @@ DB 작업에는 `nextAttemptAt`, 상태, 처리 소유자와 잠금 만료 시�
 - `backend/src/main/java/yeobaek/backend/notification/registration/service/NotificationRegistrationService.java`
 - `backend/src/main/java/yeobaek/backend/member/service/MemberService.java`
 - `backend/src/main/java/yeobaek/backend/support/notification/FcmConfiguration.java`
-- `backend/src/main/resources/application-prod.properties`
+- `backend/src/main/resources/application.properties`
 - `backend/infra/prod/docker-compose.prod.yml`
 - `backend/docs/지침/설계/도메인_모델링.md`
 

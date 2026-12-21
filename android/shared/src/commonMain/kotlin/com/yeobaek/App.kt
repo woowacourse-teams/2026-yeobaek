@@ -65,10 +65,15 @@ fun App(
         val isReady by startup.isReady.collectAsState()
 
         LifecycleEventEffect(Lifecycle.Event.ON_START) {
-            startup.onForeground()
+            appContainer.onForeground()
         }
 
-        if (!isReady) {
+        val startDestination = rememberAppStartDestination(
+            userPreferences = appContainer.userPreferences,
+            guideOnboardingPreferences = appContainer.guideOnboardingPreferences,
+        )
+
+        if (!isReady && startDestination != Home) {
             Surface(modifier = Modifier.fillMaxSize()) {
                 Box(contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -81,26 +86,6 @@ fun App(
         fun navigateBack(entryId: String, beforePop: () -> Unit = {}) {
             if (!navController.popBackStackIfCurrent(entryId, beforePop)) {
                 appContainer.trackDebugEvent(NavigationBackIgnored)
-            }
-        }
-        val startDestination = if (appContainer.userPreferences.getUserId() == null) {
-            Nickname
-        } else {
-            val isFinishGuide = appContainer.guideOnboardingPreferences.getGuideState()
-            val isFinishOnboarding = appContainer.guideOnboardingPreferences.getOnboardingState()
-
-            when (isFinishGuide) {
-                true if isFinishOnboarding -> {
-                    Home
-                }
-
-                true if !isFinishOnboarding -> {
-                    Onboarding
-                }
-
-                else -> {
-                    Guide(fromMyPage = false)
-                }
             }
         }
 
@@ -320,17 +305,19 @@ fun App(
             )
         }
 
-        InvitationEffects(
-            navController = navController,
-            invitations = invitations,
-            userId = appContainer.userPreferences.userId,
-            isGuideFinished = appContainer.guideOnboardingPreferences::getGuideState,
-        )
-        NotificationEffects(
-            navController = navController,
-            notifications = appContainer.notifications,
-            userId = appContainer.userPreferences.userId,
-        )
+        if (isReady) {
+            InvitationEffects(
+                navController = navController,
+                invitations = invitations,
+                userId = appContainer.userPreferences.userId,
+                isGuideFinished = appContainer.guideOnboardingPreferences::getGuideState,
+            )
+            NotificationEffects(
+                navController = navController,
+                notifications = appContainer.notifications,
+                userId = appContainer.userPreferences.userId,
+            )
+        }
     }
 }
 

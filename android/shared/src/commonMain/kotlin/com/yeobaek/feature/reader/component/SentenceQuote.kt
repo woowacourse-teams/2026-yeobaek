@@ -14,14 +14,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekMaruBuri
+import com.yeobaek.core.designsystem.theme.readerFontFamily
+import com.yeobaek.core.readersettings.ReaderFont
 
 @Composable
 fun SentenceQuote(
     content: String,
+    font: ReaderFont,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -41,9 +44,9 @@ fun SentenceQuote(
             text = content.allowCharacterBreaks(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = YeobaekMaruBuri,
+                fontFamily = readerFontFamily(font),
+                fontWeight = FontWeight.Normal,
                 fontSize = 15.sp,
-                letterSpacing = 0.5.sp,
                 lineHeight = 24.sp,
             ),
         )
@@ -65,6 +68,7 @@ private fun String.allowCharacterBreaks(): String =
 @Composable
 private fun SentenceQuotePreview() {
     SentenceQuote(
+        font = ReaderFont.Default,
         content = "\"새는 알에서 나오려고 투쟁한다. 알은 세계이다. 태어나려는 자는 하나의 " +
             "세계를 깨뜨려야 한다. 새는 신에게로 날아간다. 신의 이름은 아브락사스.\"",
     )

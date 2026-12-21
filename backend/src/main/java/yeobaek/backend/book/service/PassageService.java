@@ -43,6 +43,14 @@ public class PassageService {
     private final CommentRepository commentRepository;
 
     public PassagesResponse findPassages(Long memberId, Long clubId, int from, int to) {
+        return findPassages(memberId, clubId, from, to, false);
+    }
+
+    public PassagesResponse findPassagesWithAi(Long memberId, Long clubId, int from, int to) {
+        return findPassages(memberId, clubId, from, to, true);
+    }
+
+    private PassagesResponse findPassages(Long memberId, Long clubId, int from, int to, boolean includeAi) {
         log.atInfo().addKeyValue(OPERATION, "passage.findPassages")
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("from", from).addKeyValue("to", to).log("본문 범위를 조회합니다.");
@@ -66,7 +74,7 @@ public class PassageService {
                 .flatMap(passage -> passage.getSentences().stream())
                 .map(sentence -> sentence.getId())
                 .toList();
-        Map<Long, Long> commentCounts = countComments(memberId, clubId, sentenceIds);
+        Map<Long, Long> commentCounts = countComments(memberId, clubId, sentenceIds, includeAi);
         var response = new PassagesResponse(passages.stream()
                 .map(passage -> new PassageResponse(passage.getId(), passage.getSequence().value(),
                         passage.getChapter().getId(), passage.getSentences().stream()
@@ -80,11 +88,15 @@ public class PassageService {
         return response;
     }
 
-    private Map<Long, Long> countComments(Long memberId, Long clubId, List<Long> sentenceIds) {
+    private Map<Long, Long> countComments(Long memberId, Long clubId, List<Long> sentenceIds, boolean includeAi) {
         if (sentenceIds.isEmpty()) {
             return Map.of();
         }
-        return commentRepository.countVisibleByMemberIdAndClubIdAndSentenceIdIn(memberId, clubId, sentenceIds).stream()
+        List<SentenceCommentCount> counts = includeAi
+                ? commentRepository.countVisibleCommentsByMemberIdAndClubIdAndSentenceIdInWithAi(
+                        memberId, clubId, sentenceIds)
+                : commentRepository.countVisibleByMemberIdAndClubIdAndSentenceIdIn(memberId, clubId, sentenceIds);
+        return counts.stream()
                 .collect(Collectors.toMap(SentenceCommentCount::getSentenceId,
                         SentenceCommentCount::getCommentCount));
     }

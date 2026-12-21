@@ -163,7 +163,7 @@ class NotificationSettingsUiTest {
         rule.onNodeWithText("모임 참여 알림").performClick()
         waitForSave(vm)
         rule.onNodeWithText("모임 참여 알림").assertIsOn()
-        rule.onNodeWithText("알림 설정을 저장하지 못했습니다. 다시 시도해 주세요.").assertIsDisplayed()
+        rule.onNodeWithText("알림 설정을 저장하지 못했어요. 다시 시도해 주세요.").assertIsDisplayed()
         capture("05-settings-save-failed")
     }
 
@@ -372,7 +372,7 @@ class NotificationSettingsUiTest {
         rule.runOnIdle { repository.failUpdate = true }
         bell.performClick()
         bell.assertIsOff()
-        rule.onNodeWithText("모임 알림 설정을 저장하지 못했어요. 다시 시도해 주세요.").assertIsDisplayed()
+        rule.onNodeWithText("모임 알림 설정을 저장하지 못했어요.").assertIsDisplayed()
         rule.runOnIdle { repository.failUpdate = false }
         bell.performClick()
         bell.assertIsOn()

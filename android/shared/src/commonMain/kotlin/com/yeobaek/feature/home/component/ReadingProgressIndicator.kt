@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.theme.YeobaekTextSecondary
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 
@@ -41,7 +40,6 @@ fun ReadingProgressIndicator(
             modifier = Modifier.padding(start = 8.dp),
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.Normal,
-                letterSpacing = 0.4.sp,
             ),
             color = YeobaekTextSecondary,
         )

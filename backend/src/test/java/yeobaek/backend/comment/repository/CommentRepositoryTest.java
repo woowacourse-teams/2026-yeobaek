@@ -11,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
@@ -135,8 +134,12 @@ class CommentRepositoryTest extends IntegrationTest {
                 });
     }
 
+    /**
+     * 목적: 성능 요구사항 충족 (목표 부하에서 처리시간 p95 500 ms 이하)
+     * 방법: 엔티티 적재 제거
+     * 근거: backend/docs/비기능_요구사항.md, https://app.notion.com/p/3f7fb08ea3e680a0a95cd40590c962b9
+     */
     @Test
-    @Transactional
     @DisplayName("모임 댓글 문장 집계에 필요한 스칼라 값만 조회하고 보이지 않는 댓글은 제외한다")
     void findAllVisibleSentenceRowsByMemberIdAndClubId() {
         Book book = bookRepository.save(new Book(new BookTitle("댓글 문장 조회 도서"), null, null, 1, null, null, null, null, null));

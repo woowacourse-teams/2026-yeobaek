@@ -1,5 +1,7 @@
 package com.yeobaek
 
+import com.yeobaek.core.common.apiError
+import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.data.api.createNotificationApi
 import com.yeobaek.data.model.NotificationPreferences
 import com.yeobaek.data.model.NotificationSetting
@@ -31,6 +33,21 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 class NotificationRepositoryTest {
+    @Test
+    fun htmlServerFailureKeepsStatusAndDoesNotRegisterAgain() = runTest {
+        var requests = 0
+        withRepository({
+            requests++
+            respond("<html>unavailable</html>", HttpStatusCode.ServiceUnavailable)
+        }) { repository ->
+            val failure = assertFailsWith<NotificationPreferencesException> { repository.getPreferences(7, "fid-10") }
+            assertEquals(503, failure.statusCode)
+            assertEquals(ApiFailureKind.SERVER, failure.kind)
+            assertTrue(failure.apiError().canRetry)
+            assertEquals(1, requests)
+        }
+    }
+
     @Test
     fun loadsPreferencesForCurrentMemberAndInstallation() = runTest {
         withRepository({ request ->

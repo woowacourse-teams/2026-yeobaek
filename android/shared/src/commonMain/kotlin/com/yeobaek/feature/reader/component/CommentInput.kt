@@ -2,6 +2,7 @@ package com.yeobaek.feature.reader.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,7 +41,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.component.noRippleClickable
-import com.yeobaek.core.designsystem.theme.YeobaekAccent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,6 +53,9 @@ fun CommentInput(
     onSubmit: () -> Unit,
     onEditCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+    onInputFocused: () -> Unit = {},
+    submitEnabled: Boolean = true,
 ) {
     val focusRequester = remember { FocusRequester() }
     var textFieldValue by remember {
@@ -86,7 +90,7 @@ fun CommentInput(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .imePadding()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(contentPadding),
     ) {
         if (isEditing) {
             Row(
@@ -121,6 +125,7 @@ fun CommentInput(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focusRequester)
+                .onFocusChanged { if (it.isFocused) onInputFocused() }
                 .semantics {
                     contentDescription = "댓글 입력"
                 },
@@ -141,9 +146,9 @@ fun CommentInput(
                 ) {
                     TextButton(
                         onClick = onSubmit,
-                        enabled = enabled && value.isNotBlank(),
+                        enabled = enabled && submitEnabled && value.isNotBlank(),
                         colors = ButtonDefaults.textButtonColors(
-                            contentColor = YeobaekAccent,
+                            contentColor = MaterialTheme.colorScheme.secondary,
                         ),
                     ) {
                         Text(

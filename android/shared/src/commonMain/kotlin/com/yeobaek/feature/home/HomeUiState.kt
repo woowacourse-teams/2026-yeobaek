@@ -1,11 +1,14 @@
 package com.yeobaek.feature.home
 
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.feature.home.model.CurrentlyReadingBookUiModel
 import com.yeobaek.feature.home.model.GroupUiModel
 import com.yeobaek.feature.home.model.PublicRoomBookUiModel
 
 data class HomeUiState(
+    val recentError: ApiErrorUi? = null,
+    val groupsError: ApiErrorUi? = null,
     val currentlyReadingBookUiModel: CurrentlyReadingBookUiModel? = null,
     val groups: List<GroupUiModel> = emptyList(),
     val isMovePublicRoom: Boolean = false,
@@ -24,10 +27,11 @@ sealed class CurrentlyBookState {
     object Idle : CurrentlyBookState()
     object Loading : CurrentlyBookState()
     object Success : CurrentlyBookState()
-    data class Error(val message: String) : CurrentlyBookState()
+    data class Error(val error: ApiErrorUi) : CurrentlyBookState()
 }
 
 data class PublicRoomTabUiState(
+    val refreshError: ApiErrorUi? = null,
     val visitedPublicRooms: List<PublicRoomBookUiModel> = emptyList(),
     val publicRooms: List<PublicRoomBookUiModel> = emptyList(),
     val searchTextValue: String = "",

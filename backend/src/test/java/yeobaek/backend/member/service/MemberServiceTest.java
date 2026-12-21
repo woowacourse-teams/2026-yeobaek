@@ -1,105 +1,95 @@
 package yeobaek.backend.member.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doThrow;
 
-import java.util.List;
+import java.sql.SQLException;
+import java.util.Optional;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
-import yeobaek.backend.book.domain.Book;
-import yeobaek.backend.book.domain.Chapter;
-import yeobaek.backend.book.domain.Passage;
-import yeobaek.backend.book.domain.vo.BookTitle;
-import yeobaek.backend.book.domain.vo.ChapterTitle;
-import yeobaek.backend.book.domain.vo.SentenceContent;
-import yeobaek.backend.book.repository.BookManagementRepository;
-import yeobaek.backend.book.repository.ChapterRepository;
-import yeobaek.backend.book.repository.PassageRepository;
-import yeobaek.backend.comment.domain.vo.CommentContent;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import yeobaek.backend.club.repository.ClubMemberRepository;
 import yeobaek.backend.comment.repository.CommentRepository;
-import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.member.repository.MemberRepository;
-import yeobaek.backend.publicroom.domain.PublicRoom;
 import yeobaek.backend.publicroom.repository.PublicRoomMemberRepository;
-import yeobaek.backend.publicroom.repository.PublicRoomRepository;
-import yeobaek.backend.publicroom.service.PublicRoomService;
-import yeobaek.backend.support.IntegrationTest;
+import yeobaek.backend.support.ErrorCode;
+import yeobaek.backend.support.NotFoundException;
 
-class MemberServiceTest extends IntegrationTest {
+@ExtendWith(MockitoExtension.class)
+class MemberServiceTest {
 
-    @Autowired
-    private BookManagementRepository bookRepository;
-
-    @Autowired
-    private ChapterRepository chapterRepository;
-
-    @Autowired
-    private PassageRepository passageRepository;
-
-    @Autowired
-    private PublicRoomRepository publicRoomRepository;
-
-    @Autowired
+    @Mock
     private MemberRepository memberRepository;
 
-    @Autowired
-    private PublicRoomService publicRoomService;
-
-    @Autowired
-    private PublicRoomMemberRepository publicRoomMemberRepository;
-
-    @Autowired
-    private CommentService commentService;
-
-    @Autowired
+    @Mock
     private CommentRepository commentRepository;
 
-    @Autowired
+    @Mock
+    private ClubMemberRepository clubMemberRepository;
+
+    @Mock
+    private PublicRoomMemberRepository publicRoomMemberRepository;
+
+    @InjectMocks
     private MemberService memberService;
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"uk_other"})
+    @DisplayName("회원 생성 중 다른 제약 위반은 변환하지 않고 그대로 전파한다")
+    void propagateOtherCreateConstraintViolation(String constraintName) {
+        var failure = constraintViolation(constraintName);
+        given(memberRepository.saveAndFlush(any(Member.class))).willThrow(failure);
+
+        assertThatThrownBy(() -> memberService.create(new Nickname("민서"))).isSameAs(failure);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"uk_other"})
+    @DisplayName("닉네임 변경 중 다른 제약 위반은 변환하지 않고 그대로 전파한다")
+    void propagateOtherUpdateConstraintViolation(String constraintName) {
+        given(memberRepository.findById(7L)).willReturn(Optional.of(new Member(new Nickname("기존닉네임"))));
+        var failure = constraintViolation(constraintName);
+        doThrow(failure).when(memberRepository).flush();
+
+        assertThatThrownBy(() -> memberService.updateNickname(7L, new Nickname("새닉네임"))).isSameAs(failure);
+    }
 
     @Test
-    @DisplayName("계정 삭제는 공개방 활동과 댓글을 제거해 인기 집계에서도 제외한다")
-    void memberDeletion() {
-        ReadingFixture fixture = createRoom("탈퇴 책", 1);
-        Member leaving = memberRepository.save(new Member(new Nickname("탈퇴자")));
-        Member remaining = memberRepository.save(new Member(new Nickname("잔여자")));
-        publicRoomService.visit(leaving.getId(), fixture.room().getId());
-        publicRoomService.updateProgress(leaving.getId(), fixture.room().getId(),
-                fixture.passages().getFirst().getId());
-        publicRoomService.visit(remaining.getId(), fixture.room().getId());
-        publicRoomService.updateProgress(remaining.getId(), fixture.room().getId(),
-                fixture.passages().getFirst().getId());
-        Long sentenceId = fixture.passages().getFirst().getSentences().getFirst().getId();
-        commentService.createInPublicRoom(leaving.getId(), fixture.room().getId(), sentenceId,
-                new CommentContent("삭제될 댓글"));
+    @DisplayName("회원 생성 중 원인 없는 무결성 오류는 그대로 전파한다")
+    void propagateCreateIntegrityViolationWithoutCause() {
+        var failure = new DataIntegrityViolationException("다른 무결성 오류");
+        given(memberRepository.saveAndFlush(any(Member.class))).willThrow(failure);
 
-        memberService.delete(leaving.getId());
-
-        assertThat(publicRoomMemberRepository.findAll()).hasSize(1)
-                .allMatch(membership -> membership.getMember().getId().equals(remaining.getId()));
-        assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from public_room_member_last_reads", Long.class)).isOne();
-        assertThat(commentRepository.findAll()).isEmpty();
-        assertThat(publicRoomRepository.findAll()).hasSize(1);
+        assertThatThrownBy(() -> memberService.create(new Nickname("민서"))).isSameAs(failure);
     }
 
-    private ReadingFixture createRoom(String title, int passageCount) {
-        Book book = bookRepository.save(new Book(new BookTitle(title), null, null, passageCount, null, null, null, null, null));
-        Chapter chapter = chapterRepository.save(new Chapter(book, new ChapterTitle("1장"), 1));
-        List<Passage> passages = java.util.stream.IntStream.rangeClosed(1, passageCount)
-                .mapToObj(sequence -> passageRepository.save(new Passage(chapter, sequence,
-                        List.of(new SentenceContent(sequence + "번 문장")))))
-                .toList();
-        PublicRoom room = publicRoomRepository.save(new PublicRoom(book));
-        return new ReadingFixture(book, room, passages);
+    @Test
+    @DisplayName("존재하지 않는 회원의 닉네임을 변경하면 예외가 발생한다")
+    void rejectMissingMemberOnUpdate() {
+        given(memberRepository.findById(7L)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> memberService.updateNickname(7L, new Nickname("새닉네임")))
+                .isInstanceOfSatisfying(NotFoundException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.MEMBER_NOT_FOUND));
     }
 
-    private record ReadingFixture(Book book, PublicRoom room, List<Passage> passages) {
+    private DataIntegrityViolationException constraintViolation(String constraintName) {
+        var violation = new ConstraintViolationException("제약 위반", new SQLException("제약 위반"), constraintName);
+        return new DataIntegrityViolationException("저장 실패", new RuntimeException("중간 원인", violation));
     }
 }

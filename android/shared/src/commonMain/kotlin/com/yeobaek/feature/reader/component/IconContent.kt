@@ -16,9 +16,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yeobaek.core.designsystem.theme.YeobaekLike
+import com.yeobaek.core.designsystem.theme.LocalReaderColors
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -30,6 +31,7 @@ fun CommentActions(
     onLike: () -> Unit,
     menuButtonDescription: String,
     modifier: Modifier = Modifier,
+    reserveLikeCountSpace: Boolean = false,
 ) {
     Box(
         modifier = modifier,
@@ -47,6 +49,7 @@ fun CommentActions(
                     likedByMe = likedByMe,
                     likeCount = likeCount,
                     onLike = onLike,
+                    reserveLikeCountSpace = reserveLikeCountSpace,
                 )
             }
         }
@@ -78,7 +81,9 @@ private fun LikeButtonContent(
     likeCount: Long,
     onLike: () -> Unit,
     modifier: Modifier = Modifier,
+    reserveLikeCountSpace: Boolean = false,
 ) {
+    val tint = if (likedByMe) LocalReaderColors.current.like else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = modifier.width(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -93,17 +98,14 @@ private fun LikeButtonContent(
                 ),
                 contentDescription = if (likedByMe) "댓글 좋아요" else "댓글 좋아요 취소",
                 modifier = Modifier.size(16.dp),
-                tint = Color.Unspecified,
+                tint = tint,
             )
         }
-        if (likeCount > 0) {
+        if (likeCount > 0 || reserveLikeCountSpace) {
             Text(
                 text = likeCount.toString(),
-                color = if (likedByMe) {
-                    YeobaekLike
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                modifier = if (likeCount == 0L) Modifier.clearAndSetSemantics {} else Modifier,
+                color = if (likeCount == 0L) Color.Transparent else tint,
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

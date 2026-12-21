@@ -29,6 +29,10 @@ docker build -f infra/prod/Dockerfile -t yeobaek-backend .
 
 ## 로컬 실행
 
+로컬에서는 `local` 프로필을 지정합니다. 프로필을 생략하면 [공통 설정](src/main/resources/application.properties)이
+DB와 S3 환경변수를 사용합니다. [로컬 설정](src/main/resources/application-local.properties)은 로컬 DB 접속 정보와
+관리자 토큰, S3 설정의 기본값을 제공합니다. 셸에 `ADMIN_TOKEN`이나 `IMAGE_*`가 설정되어 있으면 해당 값이 우선합니다.
+
 Android/API 연동용 서버와 MySQL은 Docker로 실행합니다.
 
 ```bash
@@ -82,8 +86,8 @@ java gradle/WorktreeGradleLockVerification.java
 
 ## CI 이미지 흐름
 
-- `develop` push: 서버 코드·빌드·정적 분석 설정 변경 시 `backend-dev`가 테스트와 정적 분석 후 `linux/amd64`, `linux/arm64` 이미지를 Docker Hub의 `:develop`, `:<commit-sha>` 태그로 push하고, `ec2-dev` 러너에서 해당 커밋 이미지를 `prod,dev` 프로파일로 개발 서버에 배포합니다. 서버에 개발 전용 `~/yeobaek-dev/docker-compose.yml`과 `.env`를 먼저 준비해야 합니다.
-- `main` push: `backend-prod`가 운영 서버 배포를 담당합니다.
+- `develop`에 서버 코드·빌드·정적 분석 설정 변경을 push하면 `backend-dev`가 테스트와 정적 분석 후 `linux/amd64`, `linux/arm64` 이미지를 Docker Hub의 `:develop`, `:<commit-sha>` 태그로 push합니다. `ec2-dev` 러너는 해당 커밋 이미지를 `dev` 프로필로 배포합니다. 개발 서버에 `~/yeobaek-dev/docker-compose.yml`과 `.env`를 먼저 준비해야 합니다.
+- `main`에 서버 빌드·실행 관련 변경을 push하면 `backend-prod`가 운영 서버에 `prod` 프로필로 배포합니다.
 - 테스트만 변경한 PR은 `backend-pr-ci`에서 검증하며 개발·운영 자동 배포를 실행하지 않습니다. 수동 배포는 각각 `develop`, `main` 브랜치에서만 실행합니다.
 - Android/API 개발자는 `:develop` 이미지를 로컬 Compose에서 사용합니다.
 
@@ -94,7 +98,7 @@ java gradle/WorktreeGradleLockVerification.java
 `local` 프로파일로 시작하면 Flyway가 공통 스키마와 `src/main/resources/db/local/`의 시드를 한 번 적용합니다.
 `V1.1`은 기본 독서 데이터, `V3.1`은 FCM 테스트용 회원 3·4번과 댓글을 추가합니다. 도서·본문, 회원, 모임, 진도와 댓글이 준비되며 재시작해도 기존 데이터를 보존합니다.
 
-기본 SQL 초기화는 모든 프로파일에서 비활성화합니다. `local`만 Flyway의 `db/local` 경로를 추가하며, 기본·`prod`·`prod,dev`에서는 로컬 시드를 실행하지 않습니다.
+기본 SQL 초기화는 모든 프로파일에서 비활성화합니다. `local`만 Flyway의 `db/local` 경로를 추가하며, 기본·`dev`·`prod`에서는 로컬 시드를 실행하지 않습니다.
 
 스키마 변경은 `src/main/resources/db/migration`의 버전 SQL로, SQL로 표현하기 어려운 데이터 보충은 `src/main/java/db/migration`의 Java 마이그레이션으로 추가합니다. 적용한 마이그레이션은 수정하지 않습니다. 서버 실행과 기존 DB의 baseline·복구는 [배포 가이드의 스키마 변경 절](docs/배포_가이드.md#4-스키마-변경)를 따릅니다.
 앱은 시작 시 Flyway 마이그레이션 후 Hibernate `validate`로 엔티티 매핑을 검증합니다.
@@ -244,9 +248,13 @@ unset POSTHOG_ENABLED POSTHOG_API_KEY POSTHOG_HOST
 | `backend_club_leave` | `DELETE /api/clubs/{clubId}/members/me` | `club_id` |
 | `backend_clubs_view` | `GET /api/clubs` | `club_count` |
 | `backend_club_view` | `GET /api/clubs/{clubId}` | `club_id`, `book_id`, `member_count`, `has_progress`, `progress_rate`(진도가 있을 때), `book_status` |
+| `backend_ai_personas_view` | `GET /api/clubs/{clubId}/ai-personas/invitable` | `club_id`, `result_count` |
+| `backend_ai_participants_view` | `GET /api/clubs/{clubId}/ai-participants` | `club_id`, `result_count` |
+| `backend_ai_participant_invite` | `POST /api/clubs/{clubId}/ai-participants` | `club_id`, `persona_id`, `ai_participant_id` |
+| `backend_ai_participant_expel` | `DELETE /api/clubs/{clubId}/ai-participants/{aiParticipantId}` | `club_id`, `ai_participant_id`, `delete_comments` |
+| `backend_ai_reply_view` | `GET /api/clubs/{clubId}/comments/{questionCommentId}/ai-reply`의 답변 반환 | `club_id`, `question_comment_id`, `reply_comment_id` |
 | `backend_passages_view` | `GET /api/clubs/{clubId}/passages` | `club_id`, `from`, `to`, `passage_count` |
 | `backend_progress_update` | `PUT /api/clubs/{clubId}/progress` | `club_id`, `passage_id`, `last_read_passage_sequence`, `progress_rate` |
-| `backend_last_reading_view` | `GET /api/members/me/last-reading` | `has_last_reading`, 기록이 있을 때 `club_id`, `book_id`, `last_read_passage_sequence`, `progress_rate` |
 | `backend_new_comment_count_view` | `GET /api/clubs/{clubId}/comments/new-count` | `club_id`, `current_passage_id`, `new_comment_count` |
 | `backend_commented_sentences_view` | `GET /api/clubs/{clubId}/commented-sentences`, `GET /api/v2/clubs/{clubId}/commented-sentences` | `club_id`, `current_passage_id`, `commented_sentence_count` |
 | `backend_comments_view` | 댓글 상세 조회 POST와 deprecated GET | `club_id`, `sentence_id`, `comment_count`, `api_variant` (`explicit_post` 또는 `deprecated_get`) |

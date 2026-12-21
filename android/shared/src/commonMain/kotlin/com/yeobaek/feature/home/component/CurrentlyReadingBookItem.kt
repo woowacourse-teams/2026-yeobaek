@@ -92,7 +92,6 @@ private fun BookTitle(
         maxLines = 1,
         style = MaterialTheme.typography.titleLarge.copy(
             fontSize = 16.sp,
-            letterSpacing = 2.sp,
         ),
     )
 }
@@ -108,7 +107,6 @@ private fun BookAuthors(
         style = MaterialTheme.typography.titleMedium.copy(
             fontWeight = FontWeight.Normal,
             fontSize = 11.sp,
-            letterSpacing = 1.sp,
         ),
     )
 }

@@ -1,10 +1,13 @@
 package com.yeobaek.feature.onboarding.create
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -13,13 +16,18 @@ import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.analytics.InvalidReason
 import com.yeobaek.core.analytics.ReadingOnboardingGroupCreateAbandoned
 import com.yeobaek.core.analytics.ReadingOnboardingGroupCreateSubmitted
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.TrackedScreen
+import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.data.repository.BookRepository
 import com.yeobaek.data.repository.GroupRepository
+import com.yeobaek.feature.group.create.CreateState
+import com.yeobaek.feature.group.create.GroupCreationController
+import com.yeobaek.feature.group.create.GroupCreationSavedState
 import com.yeobaek.feature.onboarding.create.model.toUiModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -27,22 +35,31 @@ import kotlinx.coroutines.launch
 class CreateGroupViewModel(
     private val bookId: Long,
     private val attemptId: String,
-    private val groupRepository: GroupRepository,
+    groupRepository: GroupRepository,
     private val bookRepository: BookRepository,
     private val crashReporter: CrashReporter,
     private val analyticsTracker: AnalyticsTracker,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
-    var uiState by mutableStateOf(CreateGroupUiState())
-        private set
+    private val creation = GroupCreationController(
+        groupRepository,
+        GroupCreationSavedState(savedStateHandle),
+        viewModelScope,
+    )
+    private var form by mutableStateOf(
+        CreateGroupUiState(groupName = savedStateHandle.get<String>(GROUP_NAME_KEY).orEmpty()),
+    )
+    val uiState by derivedStateOf { form.copy(createGroupState = creation.state) }
 
     fun initSelectBook(bookId: Long) {
-        uiState = uiState.copy(
+        if (uiState.initSelectBookState is InitSelectBookState.Loading) return
+        form = form.copy(
             initSelectBookState = InitSelectBookState.Loading,
         )
         viewModelScope.launch {
             try {
                 val book = bookRepository.getBook(bookId)
-                uiState = uiState.copy(
+                form = form.copy(
                     selectBookUiModel = book.toUiModel(),
                     initSelectBookState = InitSelectBookState.Success,
                 )
@@ -53,16 +70,19 @@ class CreateGroupViewModel(
                     throwable = e,
                     context = createContext(CrashOperation.ONBOARDING_SELECTED_BOOK_LOAD_FAILED),
                 )
-                uiState = uiState.copy(initSelectBookState = InitSelectBookState.Failure(e.message ?: "알 수 없는 오류"))
+                form = form.copy(
+                    initSelectBookState = InitSelectBookState.Failure(e.apiError("선택한 책을 불러오지 못했어요. 다시 시도해 주세요.")),
+                )
             }
         }
     }
 
     fun updateGroupNameValue(groupName: String) {
-        if (!uiState.isGroupNameValid && checkGroupName()) {
-            uiState = uiState.copy(isGroupNameValid = true)
-        }
-        uiState = uiState.copy(groupName = groupName.take(20))
+        if (!creation.canEditName()) return
+        creation.inputChanged()
+        val name = groupName.take(20)
+        savedStateHandle[GROUP_NAME_KEY] = name
+        form = form.copy(groupName = name, isGroupNameValid = name.isNotBlank())
     }
 
     fun checkGroupName(): Boolean = uiState.groupName.isNotBlank()
@@ -77,55 +97,35 @@ class CreateGroupViewModel(
                     InvalidReason.NAME_BLANK,
                 ),
             )
-            uiState = uiState.copy(
+            form = form.copy(
                 isGroupNameValid = false,
             )
             return
         }
-        if (
-            uiState.createGroupState is CreateGroupState.Loading ||
-            uiState.createGroupState is CreateGroupState.Success
-        ) {
-            return
-        }
-
-        uiState = uiState.copy(createGroupState = CreateGroupState.Loading)
-        crashReporter.track(
-            level = CrashLogLevel.INFO,
-            context = createContext(CrashOperation.GROUP_CREATE_STARTED),
-        )
-
-        viewModelScope.launch {
-            try {
-                groupRepository.createGroup(
-                    groupName = uiState.groupName,
-                    bookId = bookId,
-                )
-                crashReporter.track(
-                    level = CrashLogLevel.INFO,
-                    context = createContext(CrashOperation.GROUP_CREATE_SUCCEEDED),
-                )
-                analyticsTracker.track(
-                    ReadingOnboardingGroupCreateSubmitted(bookId, attemptId, EventResult.SUCCESS),
-                )
-                uiState = uiState.copy(createGroupState = CreateGroupState.Success)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                crashReporter.recordException(
-                    throwable = e,
-                    context = createContext(CrashOperation.GROUP_CREATE_FAILED),
-                )
-                analyticsTracker.track(
-                    ReadingOnboardingGroupCreateSubmitted(bookId, attemptId, EventResult.FAILURE),
-                )
-                uiState = uiState.copy(createGroupState = CreateGroupState.Failure(e.message ?: "알 수 없는 오류"))
+        creation.submit(
+            name = uiState.groupName,
+            bookId = bookId,
+            onStarted = {
+                crashReporter.track(CrashLogLevel.INFO, createContext(CrashOperation.GROUP_CREATE_STARTED))
+            },
+        ) { failure ->
+            if (failure == null) {
+                crashReporter.track(CrashLogLevel.INFO, createContext(CrashOperation.GROUP_CREATE_SUCCEEDED))
+            } else {
+                crashReporter.recordException(failure, createContext(CrashOperation.GROUP_CREATE_FAILED))
             }
+            analyticsTracker.track(
+                ReadingOnboardingGroupCreateSubmitted(
+                    bookId,
+                    attemptId,
+                    if (failure == null) EventResult.SUCCESS else EventResult.FAILURE,
+                ),
+            )
         }
     }
 
     fun abandon() {
-        if (uiState.createGroupState is CreateGroupState.Success) return
+        if (uiState.createGroupState is CreateState.Success) return
         analyticsTracker.track(
             ReadingOnboardingGroupCreateAbandoned(bookId, attemptId, uiState.groupName.isNotBlank()),
         )
@@ -139,6 +139,8 @@ class CreateGroupViewModel(
     )
 
     companion object {
+        private const val GROUP_NAME_KEY = "groupName"
+
         fun createGroupViewModelFactory(
             bookId: Long,
             attemptId: String,
@@ -149,6 +151,7 @@ class CreateGroupViewModel(
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 CreateGroupViewModel(
+                    savedStateHandle = createSavedStateHandle(),
                     bookId = bookId,
                     attemptId = attemptId,
                     groupRepository = groupRepository,
@@ -165,12 +168,5 @@ sealed class InitSelectBookState {
     data object Idle : InitSelectBookState()
     data object Loading : InitSelectBookState()
     data object Success : InitSelectBookState()
-    data class Failure(val message: String) : InitSelectBookState()
-}
-
-sealed class CreateGroupState {
-    data object Idle : CreateGroupState()
-    data object Loading : CreateGroupState()
-    data object Success : CreateGroupState()
-    data class Failure(val message: String) : CreateGroupState()
+    data class Failure(val error: ApiErrorUi) : InitSelectBookState()
 }

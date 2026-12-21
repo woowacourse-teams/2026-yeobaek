@@ -25,6 +25,7 @@ import yeobaek.backend.auth.AuthMember;
 import yeobaek.backend.club.dto.ClubCreateRequest;
 import yeobaek.backend.club.dto.ClubCreateResponse;
 import yeobaek.backend.club.dto.ClubDetailResponse;
+import yeobaek.backend.club.dto.ClubDetailV2Response;
 import yeobaek.backend.club.dto.ClubJoinRequest;
 import yeobaek.backend.club.dto.ClubJoinResponse;
 import yeobaek.backend.club.dto.MyClubsResponse;
@@ -96,8 +97,9 @@ public class ClubController {
         return response;
     }
 
-    @Operation(summary = "모임 상세 조회",
-            description = "모임 상세 화면용: 초대 코드, 참여자 목록(참여 시각 오름차순), 내 진도. 모임 미소속은 403(NOT_CLUB_MEMBER).")
+    @Deprecated
+    @Operation(summary = "모임 상세 조회", deprecated = true,
+            description = "초대 코드, 회원 목록(참여 시각 오름차순), 내 진도를 반환한다. 모임 미소속은 403(NOT_CLUB_MEMBER).")
     @GetMapping("/api/clubs/{clubId}")
     public ClubDetailResponse findDetail(@AuthMember Long memberId, @Parameter(description = "모임 ID") @PathVariable Long clubId) {
         log.atInfo().addKeyValue(OPERATION, "club.findDetail")
@@ -108,6 +110,24 @@ public class ClubController {
                 response.clubId(), response.book().bookId(), response.members().size(),
                 progressRate, response.book().status().name()));
         log.atInfo().addKeyValue(OPERATION, "club.findDetail").addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(CLUB_ID, clubId)
+                .addKeyValue("memberCount", response.members().size()).log("모임 상세 API 처리를 완료했습니다.");
+        return response;
+    }
+
+    @Operation(summary = "모임 상세 조회 v2",
+            description = "초대 코드, 참여 중인 회원과 AI 목록, 내 진도를 반환한다. 모임 미소속은 403(NOT_CLUB_MEMBER).")
+    @GetMapping("/api/v2/clubs/{clubId}")
+    public ClubDetailV2Response findDetailV2(@AuthMember Long memberId,
+                                           @Parameter(description = "모임 ID") @PathVariable Long clubId) {
+        log.atInfo().addKeyValue(OPERATION, "club.findDetailV2")
+                .addKeyValue(CLUB_ID, clubId).log("모임 상세 API 처리를 시작합니다.");
+        ClubDetailV2Response response = clubService.findDetailV2(memberId, clubId);
+        Integer progressRate = response.myProgress() == null ? null : response.myProgress().progressRate();
+        analyticsTracker.track(memberId, AnalyticsEvent.clubView(
+                response.clubId(), response.book().bookId(), response.members().size(),
+                progressRate, response.book().status().name()));
+        log.atInfo().addKeyValue(OPERATION, "club.findDetailV2").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("memberCount", response.members().size()).log("모임 상세 API 처리를 완료했습니다.");
         return response;

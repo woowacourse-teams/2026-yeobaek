@@ -21,9 +21,8 @@ public record CommentResponse(
     }
 
     public static CommentResponse of(Comment comment, Long requesterId, long likeCount, boolean likedByMe) {
-        Long writerId = comment.getWriter().getId();
-        return new CommentResponse(comment.getId(), writerId,
-                comment.getWriter().getNickname(), comment.getContent(),
-                comment.getCreatedAt(), comment.getUpdatedAt(), comment.isWrittenBy(requesterId), likeCount, likedByMe);
+        return new CommentResponse(comment.getId(), comment.getWriter().getId(), comment.getWriter().getNickname(),
+                comment.getContent(), comment.getCreatedAt(), comment.getUpdatedAt(), comment.isWrittenBy(requesterId),
+                likeCount, likedByMe);
     }
 }

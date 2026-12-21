@@ -2,7 +2,7 @@ name: android-ci
 
 on:
   pull_request:
-    branches: [develop]
+    branches: [develop, mobile/integration]
     types: [opened, synchronize, reopened]
 
 concurrency:
@@ -103,7 +103,7 @@ jobs:
             androidApp/src/debug/google-services.json
 
       - name: Build Debug APK
-        if: steps.android-changes.outputs.changed == 'true'
+        if: github.base_ref == 'develop' && steps.android-changes.outputs.changed == 'true'
         run: ./gradlew :androidApp:assembleDebug --stacktrace --console=plain
 
       - name: Run Android host tests
@@ -187,7 +187,7 @@ jobs:
             ${{ runner.os }}-konan-
 
       - name: Cache Swift packages
-        if: steps.ios-changes.outputs.changed == 'true'
+        if: github.base_ref == 'develop' && steps.ios-changes.outputs.changed == 'true'
         uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/SourcePackages
@@ -240,7 +240,7 @@ jobs:
         run: ./gradlew :shared:compileTestKotlinIosSimulatorArm64 --stacktrace --console=plain
 
       - name: Build iOS Simulator app
-        if: steps.ios-changes.outputs.changed == 'true'
+        if: github.base_ref == 'develop' && steps.ios-changes.outputs.changed == 'true'
         run: |
           xcodebuild \
             -project iosApp/iosApp.xcodeproj \

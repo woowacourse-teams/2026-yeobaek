@@ -7,16 +7,25 @@ import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.AnalyticsTracker
 import com.yeobaek.core.analytics.InviteLinkOpened
 import com.yeobaek.core.analytics.NoOpAnalyticsClient
+import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.config.AppConfigStartup
 import com.yeobaek.core.config.FirebaseRemoteConfigDataSource
+import com.yeobaek.core.crashlytics.CrashContext
+import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.crashlytics.FirebaseCrashSink
 import com.yeobaek.core.invitation.AppInvitations
 import com.yeobaek.core.network.ApiProvider
 import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.core.network.NetworkMonitor
 import com.yeobaek.core.network.NetworkProvider
+import com.yeobaek.core.network.NoOpNetworkMonitor
 import com.yeobaek.core.notification.AppNotifications
 import com.yeobaek.core.notification.NotificationPresentation
 import com.yeobaek.core.notification.NotificationRegistrationCoordinator
+import com.yeobaek.core.readingprogress.ReadingProgressStore
+import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
+import com.yeobaek.core.readingprogress.ReadingProgressSyncReason
+import com.yeobaek.core.readingprogress.ReadingProgressTelemetry
 import com.yeobaek.core.survey.SurveyLinkLauncher
 import com.yeobaek.core.update.AppStoreUpdateSession
 import com.yeobaek.core.update.UpdatePolicyPlatform
@@ -24,6 +33,7 @@ import com.yeobaek.core.update.UpdatePolicyRepository
 import com.yeobaek.core.update.UpdatePolicySource
 import com.yeobaek.data.local.GuideOnboardingPreferences
 import com.yeobaek.data.local.NotificationRegistrationPreferences
+import com.yeobaek.data.local.PatchNotePreferences
 import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.local.SurveyPreferences
 import com.yeobaek.data.local.UpdatePolicyPreferences
@@ -58,11 +68,15 @@ class AppContainer(
     val appVersion: String,
     val appVersionCode: Int,
     installationId: String,
+    val readingProgressStore: ReadingProgressStore,
+    private val networkMonitor: NetworkMonitor = NoOpNetworkMonitor,
     analyticsClient: AnalyticsClient = NoOpAnalyticsClient,
     updatePolicySource: UpdatePolicySource? = null,
     updatePolicyPlatform: UpdatePolicyPlatform = UpdatePolicyPlatform.ANDROID,
 ) {
     private val settings = Settings()
+    internal val patchNotePreferences = PatchNotePreferences(settings)
+    val patchNote = patchNotePreferences.observeFor(updatePolicyPlatform, appVersion)
 
     val userPreferences = UserPreferences(settings)
     val readerPreferences = ReaderPreferences(settings)
@@ -117,6 +131,19 @@ class AppContainer(
         ktorfit = networkProvider.ktorfit,
     )
 
+    private val readingProgressTelemetry = ReadingProgressTelemetry(
+        analytics = analyticsTracker,
+        crash = crashReporter,
+        currentMemberId = userPreferences::getUserId,
+    )
+    val readingProgressSync = ReadingProgressSyncCoordinator(
+        memberId = userPreferences.userId,
+        store = readingProgressStore,
+        sender = networkProvider.readingProgressSender,
+        scope = applicationScope,
+        onEvent = readingProgressTelemetry::record,
+    )
+
     val invitations = AppInvitations { request ->
         analyticsTracker.track(InviteLinkOpened(request.id, request.code != null, request.attribution))
     }
@@ -138,6 +165,7 @@ class AppContainer(
 
     val appConfigRepository: AppConfigRepository = AppConfigRepositoryImpl(
         dataSource = FirebaseRemoteConfigDataSource(),
+        patchNotePreferences = patchNotePreferences,
     )
     private val appConfigScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val appConfigStartup = AppConfigStartup(
@@ -145,10 +173,18 @@ class AppContainer(
         scope = appConfigScope,
     )
 
-    val userRepository: UserRepository = UserRepositoryImpl(
+    private val userRepositoryImpl = UserRepositoryImpl(
         userApi = apiProvider.userApi,
         userPreferences = userPreferences,
+        readingProgressSync = readingProgressSync,
+        onCleanupFailure = { exception ->
+            crashReporter.recordException(
+                exception,
+                CrashContext(TrackedScreen.MY_PAGE, CrashOperation.ACCOUNT_DELETE_CLEANUP_FAILED),
+            )
+        },
     )
+    val userRepository: UserRepository = userRepositoryImpl
     val bookRepository: BookRepository = BookRepositoryImpl(
         bookApi = apiProvider.bookApi,
     )
@@ -173,6 +209,11 @@ class AppContainer(
     val apiBaseUrl = networkProvider.baseUrl
 
     init {
+        applicationScope.launch {
+            networkMonitor.isConnected.collect { connected ->
+                if (connected) readingProgressSync.requestSync(ReadingProgressSyncReason.NETWORK_RESTORED)
+            }
+        }
         analyticsClient.setup(
             apiKey = posthogApiKey,
             host = BuildKonfig.POSTHOG_HOST,
@@ -180,6 +221,12 @@ class AppContainer(
         )
         analyticsTracker.registerCommonProperties()
         userPreferences.getUserId()?.let(analyticsTracker::identify)
+    }
+
+    fun onForeground() {
+        appConfigStartup.onForeground()
+        readingProgressSync.requestSync(ReadingProgressSyncReason.FOREGROUND)
+        applicationScope.launch { userRepositoryImpl.retryPendingReadingProgressCleanup() }
     }
 
     fun updateFirebaseInstallationId(installationId: String) {
@@ -213,9 +260,11 @@ class AppContainer(
     }
 
     fun close() {
+        networkMonitor.close()
         applicationScope.cancel()
         appConfigScope.cancel()
         networkProvider.close()
+        readingProgressStore.close()
     }
 
     companion object {

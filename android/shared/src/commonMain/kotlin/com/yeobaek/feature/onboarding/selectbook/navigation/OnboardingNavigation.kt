@@ -97,6 +97,7 @@ fun NavGraphBuilder.onboardingNavGraph(
             onMetadataViewed = onBoardingViewModel::onMetadataViewed,
             onBackBookDetail = onBoardingViewModel::closeBookDetail,
             onRetryBookDetail = onBoardingViewModel::retryBookDetail,
+            onRetryBooks = onBoardingViewModel::retryBooks,
             onDismissBottomSheet = onBoardingViewModel::dismissDialog,
             onClickPublicRoom = { bookId ->
                 onBoardingViewModel.onClickJoinPublicRoom(bookId = bookId)

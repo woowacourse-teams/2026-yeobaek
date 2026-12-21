@@ -80,6 +80,7 @@ fun NavGraphBuilder.myPageNavGraph(
             onNicknameChangeMessageShown = {
                 entry.savedStateHandle[MY_PAGE_NICKNAME_CHANGED_KEY] = null
             },
+            onSupportEvent = { appContainer.analyticsTracker.track(it) },
         )
     }
 }

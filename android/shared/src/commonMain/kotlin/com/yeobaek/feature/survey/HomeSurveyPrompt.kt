@@ -12,12 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.yeobaek.core.common.ExternalLinkOpener
 import com.yeobaek.core.common.LocalAppPromptBlocked
+import com.yeobaek.core.common.rememberExternalLinkOpener
 import com.yeobaek.core.config.SurveyConfig
 import com.yeobaek.core.survey.SurveyLinkLauncher
-import com.yeobaek.core.survey.SurveyLinkOpener
 import com.yeobaek.core.survey.SurveyPromptPolicy
-import com.yeobaek.core.survey.rememberSurveyLinkOpener
 import com.yeobaek.data.local.SurveyPreferences
 import com.yeobaek.data.repository.SurveyRepository
 import kotlinx.coroutines.CancellationException
@@ -33,7 +33,7 @@ fun HomeSurveyPrompt(
     linkLauncher: SurveyLinkLauncher,
     homeReady: Boolean,
     otherPromptPending: Boolean = false,
-    linkOpener: SurveyLinkOpener = rememberSurveyLinkOpener(),
+    linkOpener: ExternalLinkOpener = rememberExternalLinkOpener(),
 ) {
     if (userId == null || userId <= 0 || config.id.isBlank()) return
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()

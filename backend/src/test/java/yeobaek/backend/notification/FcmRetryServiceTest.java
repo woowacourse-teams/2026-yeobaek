@@ -59,6 +59,8 @@ import yeobaek.backend.notification.registration.service.NotificationRecipientQu
 import yeobaek.backend.notification.registration.service.NotificationRegistrationService;
 import yeobaek.backend.support.LogCapture;
 
+// 재시도 대기·횟수·만료와 최초 발송 대상 유지 정책의 회귀를 막는다.
+// 근거: https://github.com/woowacourse-teams/2026-yeobaek/blob/develop/backend/docs/알림_설정.md
 class FcmRetryServiceTest {
 
     private static final Instant CREATED_AT = Instant.parse("2026-10-19T00:00:00Z");

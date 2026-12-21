@@ -1,5 +1,6 @@
 package com.yeobaek.feature.onboarding.create
 
+import com.yeobaek.feature.group.create.CreateState
 import com.yeobaek.feature.onboarding.create.model.SelectBookUiModel
 
 data class CreateGroupUiState(
@@ -7,5 +8,5 @@ data class CreateGroupUiState(
     val groupName: String = "",
     val isGroupNameValid: Boolean = true,
     val initSelectBookState: InitSelectBookState = InitSelectBookState.Idle,
-    val createGroupState: CreateGroupState = CreateGroupState.Idle,
+    val createGroupState: CreateState = CreateState.Idle,
 )

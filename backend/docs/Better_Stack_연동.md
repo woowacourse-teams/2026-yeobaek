@@ -25,7 +25,7 @@ OTLP/HTTP로 `otel-collector:4318`에 전송하고, Better Stack 인증과 외�
 - 전송은 SDK batch processor와 Micrometer registry의 비동기 전송을 사용한다. Collector
   장애가 요청 처리에 결합되지 않는다. 메모리 버퍼와 재시도는 영속 보관을 보장하지 않는다.
 - [공통 설정](../src/main/resources/observability.properties)은 기본 외부 전송을 끈다.
-  [개발 Compose](../infra/dev/docker-compose.dev.yml)가 외부 전송을 켜며 `prod,dev` 프로필을 사용한다.
+  [개발 Compose](../infra/dev/docker-compose.dev.yml)가 외부 전송을 켜며 `dev` 프로필을 사용한다.
 - Actuator는 컨테이너 내부 `127.0.0.1:8081`의 health·metrics만 노출한다. 8081을 publish하거나
   nginx로 프록시하지 않는다. `/health`는 DB 확인용 공개 헬스체크다.
 
@@ -59,6 +59,25 @@ Java Agent, eBPF 자동 계측, Prometheus 재수집을 이 앱에 별도로 겹
 메트릭 태그에 추가하지 않는다. OTLP backend의 정규화에 따라 지표명이 달라질 수 있다.
 MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석한다.
 
+## AI 생성 작업 지표
+
+| 지표 | 의미 |
+| --- | --- |
+| yeobaek.ai.jobs.failed{type=reply\|auto_comment} | 관리자 대응을 기다리는 실패(`FAILED`) 작업 수(gauge) |
+| yeobaek.ai.generation.duration{kind=reply\|auto_comment, provider, result} | 외부 AI 생성 호출 시간(timer). `result`는 성공이면 `success`, 실패면 실패 분류다. 자동 댓글의 문장 번호·길이 검증 실패도 `UNUSABLE_OUTPUT`이다 |
+| yeobaek.ai.generation.repeated_unusable_outputs{kind=reply\|auto_comment, provider} | 한 작업에서 같은 서비스가 쓸 수 없는 출력을 3번째 낸 횟수(counter). 그 작업은 다음 서비스로 넘어간다 |
+
+서버가 1분마다 DB에서 세어 둔 값이며, 지표를 읽을 때는 DB를 다시 세지 않는다. 정책 거절(`REJECTED`)과
+취소(`CANCELLED`)는 세지 않는다. 관리자가 재처리하거나 응답을 제출해 해결할 때까지 값이 남으므로,
+알림은 두 `type`의 합이 0보다 크면 연다. 세지 못한 주기에는 직전 값을 유지한다.
+
+생성 호출 시간은 서비스 전환 기준(질문 답변 9초)을 정하고 다시 볼 때 쓴다. 이 지표로 알림은 열지 않는다.
+
+반복된 모델 출력 실패는 다음 서비스로 넘어가 성공해도 그 서비스의 모델이나 지침·호출 방식에 문제가 있다는 신호다.
+알림은 `repeated_unusable_outputs`가 늘면 연다. 같은 시각의 `aiReply.process`·`aiAutoComment.process` 재시도 로그에서
+`provider`와 `unusableOutputReason`으로 작업 ID를 찾고, 관리자 페이지에서 그 작업을 열어 실제 출력 원문을 본다.
+출력 원문은 로그로 보내지 않고 DB에 30일 동안 둔다.
+
 ## 환경별 설정
 
 개발은 [개발 Compose](../infra/dev/docker-compose.dev.yml)와
@@ -67,11 +86,11 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
 [운영 Collector](../infra/prod/otel-collector.yaml)를 사용한다.
 파일 배치·적용·백업·복구는 [배포 가이드](배포_가이드.md)를 따른다.
 
-- 개발 프로필은 `prod,dev`, 운영은 `prod`다. `prod`는 DB/S3 설정 프로필이며 관측 환경과 별개다.
+- 개발은 `dev`, 운영은 `prod` 프로필을 사용한다.
 - 두 환경 모두 `OBSERVABILITY_ENABLED=true`, `OBSERVABILITY_OTLP_ENDPOINT=http://otel-collector:4318`을 사용한다.
   `DEPLOYMENT_ENVIRONMENT`는 각각 `dev`, `prod`로 구분한다.
 - `.env`는 Compose 값 치환용이다. 앱에는 해당 서비스의 `environment`에 지정된 값만 전달된다.
-  개발은 `x-app-common.environment`를 `app-blue`와 `app-green`이 공유하고, 운영은 `app.environment`를 사용한다.
+  두 환경 모두 `app-blue`와 `app-green`이 `x-app-common.environment`를 공유한다.
 - `otel.env`는 Collector 전용이다. `BETTER_STACK_APP_*`는 앱 소스,
   `BETTER_STACK_INFRA_*`는 인프라 소스의 URL·토큰이며 환경별 실제 값은 서로 다르다.
   endpoint는 `/v1/*`를 붙이지 않은 OTLP base URL이다. 앱에는 Better Stack 토큰을 전달하지 않는다.
@@ -80,9 +99,9 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
 
 ## 배포 후 수신 확인
 
-대상 EC2에서 실행한다. 개발은 확인할 앱에 따라 `APP_SERVICE`와 `APP_PORT`를 지정한다.
+대상 EC2에서 실행한다. 두 환경 모두 확인할 앱에 따라 `APP_SERVICE`와 `APP_PORT`를 지정한다.
 Blue는 `app-blue`/`8080`, Green은 `app-green`/`8081`이다.
-운영은 `~/yeobaek`, 프로젝트 `yeobaek`, 서비스 `app`, 포트 `8080`을 사용한다.
+운영에서는 아래 예시의 배포 경로를 `~/yeobaek`, 프로젝트 이름을 `yeobaek`으로 바꾼다.
 
 ```bash
 cd ~/yeobaek-dev

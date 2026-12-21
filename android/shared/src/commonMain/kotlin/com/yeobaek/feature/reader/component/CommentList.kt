@@ -1,5 +1,7 @@
 package com.yeobaek.feature.reader.component
 
+import android.shared.generated.resources.Res
+import android.shared.generated.resources.reader_comment_list_empty_message
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.model.CommentUiModel
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun CommentList(
@@ -33,20 +37,34 @@ fun CommentList(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
+    if (uiState.loadError != null && uiState.comments.isNotEmpty()) {
+        Column(modifier) {
+            CommentListError(
+                uiState.loadError.message,
+                onRetry,
+                canRetry = uiState.loadError.canRetry,
+            )
+            CommentList(
+                uiState.copy(loadError = null), isLikeEnabled, onEdit, onDelete, onReport, onLike, onRetry,
+                modifier = Modifier.weight(1f), listState = listState,
+            )
+        }
+        return
+    }
     when {
-        uiState.isLoading -> CommentListMessage(
-            text = "댓글을 불러오는 중이에요.",
+        uiState.isLoading -> LoadingContent(
             modifier = modifier,
         )
 
-        uiState.loadErrorMessage != null -> CommentListError(
-            message = uiState.loadErrorMessage,
+        uiState.loadError != null -> CommentListError(
+            message = uiState.loadError.message,
             onRetry = onRetry,
             modifier = modifier,
+            canRetry = uiState.loadError.canRetry,
         )
 
         uiState.comments.isEmpty() -> CommentListMessage(
-            text = "아직 댓글이 없어요.\n첫 번째 생각을 남겨보세요.",
+            text = stringResource(Res.string.reader_comment_list_empty_message),
             modifier = modifier,
         )
 
@@ -80,10 +98,11 @@ fun CommentList(
 }
 
 @Composable
-private fun CommentListError(
+fun CommentListError(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    canRetry: Boolean = true,
 ) {
     Column(
         modifier = modifier,
@@ -95,14 +114,14 @@ private fun CommentListError(
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
-        TextButton(onClick = onRetry) {
-            Text("다시 시도")
+        if (canRetry) {
+            TextButton(onClick = onRetry) { Text("다시 시도") }
         }
     }
 }
 
 @Composable
-private fun CommentListMessage(
+fun CommentListMessage(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurfaceVariant,

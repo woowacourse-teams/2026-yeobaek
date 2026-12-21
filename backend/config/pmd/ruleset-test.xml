@@ -25,6 +25,7 @@
         <exclude name="TestClassWithoutTestCases"/>
         <exclude name="AvoidDuplicateLiterals"/>
         <exclude name="MissingSerialVersionUID"/>
+        <exclude name="AvoidCatchingGenericException"/>
     </rule>
 
     <rule ref="category/java/codestyle.xml/UnnecessaryImport"/>

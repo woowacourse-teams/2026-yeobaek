@@ -40,6 +40,7 @@ fun CreateGroupContent(
     onValueChangeGroupName: (String) -> Unit,
     modifier: Modifier = Modifier,
     onImeDone: () -> Unit = {},
+    enabled: Boolean = true,
 ) {
     Column(
         modifier = modifier.padding(16.dp).fillMaxWidth(),
@@ -60,12 +61,14 @@ fun CreateGroupContent(
             authors = selectedBook.authors,
             coverUrl = selectedBook.coverUrl,
             selectOtherBook = selectOtherBook,
+            enabled = enabled,
         )
         GroupNameTextField(
             value = groupName,
             onValueChange = onValueChangeGroupName,
             isError = !isGroupNameValid,
             onImeDone = onImeDone,
+            enabled = enabled,
         )
     }
 }
@@ -77,6 +80,7 @@ private fun SelectBookCard(
     coverUrl: String?,
     selectOtherBook: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -109,6 +113,7 @@ private fun SelectBookCard(
                 }
                 TextButton(
                     onClick = selectOtherBook,
+                    enabled = enabled,
                 ) {
                     Text("다른 책 고르기", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -124,6 +129,7 @@ private fun GroupNameTextField(
     modifier: Modifier = Modifier,
     isError: Boolean = false,
     onImeDone: () -> Unit,
+    enabled: Boolean = true,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -142,6 +148,7 @@ private fun GroupNameTextField(
                     onValueChange(it)
                 },
                 isError = isError,
+                enabled = enabled,
                 shape = MaterialTheme.shapes.medium,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,

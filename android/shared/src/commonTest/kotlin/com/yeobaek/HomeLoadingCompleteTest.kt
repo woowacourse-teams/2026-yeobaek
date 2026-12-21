@@ -1,5 +1,6 @@
 package com.yeobaek
 
+import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ScreenState
 import com.yeobaek.feature.home.CurrentlyBookState
 import com.yeobaek.feature.home.HomeUiState
@@ -33,9 +34,9 @@ class HomeLoadingCompleteTest {
     fun failedHomeRequestsAreFinishedInsteadOfLoadingForever() {
         assertTrue(
             loaded.copy(
-                screenState = ScreenState.Error("모임 조회 실패"),
-                publicRoomTab = PublicRoomTabUiState(screenState = ScreenState.Error("공개방 조회 실패")),
-                currentlyBookState = CurrentlyBookState.Error("최근 읽은 책 조회 실패"),
+                screenState = ScreenState.Error(ApiErrorUi("모임 조회 실패")),
+                publicRoomTab = PublicRoomTabUiState(screenState = ScreenState.Error(ApiErrorUi("공개방 조회 실패"))),
+                currentlyBookState = CurrentlyBookState.Error(ApiErrorUi("최근 읽은 책 조회 실패")),
             ).isLoadingComplete,
         )
     }

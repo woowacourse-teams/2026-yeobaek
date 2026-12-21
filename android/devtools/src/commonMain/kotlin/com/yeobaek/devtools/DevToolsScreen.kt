@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.app.AppContainer
+import com.yeobaek.core.common.rememberExternalLinkOpener
 import com.yeobaek.core.config.ConfigFetchStatus
 import com.yeobaek.core.config.ConfigValueSource
 import com.yeobaek.core.config.RemoteConfigKeys
@@ -36,7 +37,6 @@ import com.yeobaek.core.config.SurveyConfig
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.invitation.InviteLink
 import com.yeobaek.core.invitation.rememberInviteShareSheet
-import com.yeobaek.core.survey.rememberSurveyLinkOpener
 import com.yeobaek.data.repository.AppConfigRepository
 import com.yeobaek.feature.survey.component.SurveyPromptDialog
 import kotlin.time.Instant
@@ -194,7 +194,7 @@ private fun SurveyTools(config: SurveyConfig, source: ConfigValueSource?) {
 @Composable
 private fun SurveyPreviewDialog(config: SurveyConfig, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val linkOpener = rememberSurveyLinkOpener()
+    val linkOpener = rememberExternalLinkOpener()
     val currentOnClose by rememberUpdatedState(onClose)
     var opening by remember { mutableStateOf(false) }
     var openFailed by remember { mutableStateOf(false) }

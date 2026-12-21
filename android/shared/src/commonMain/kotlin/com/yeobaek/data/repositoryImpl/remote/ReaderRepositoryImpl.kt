@@ -1,5 +1,6 @@
 package com.yeobaek.data.repositoryImpl.remote
 
+import com.yeobaek.core.network.requestApiBody
 import com.yeobaek.data.api.ReaderApi
 import com.yeobaek.data.dto.UpdatePassageRequest
 import com.yeobaek.data.dto.toModel
@@ -14,23 +15,23 @@ class ReaderRepositoryImpl(
         groupId: Long,
         from: Int,
         to: Int,
-    ): PassagesModel = readerApi
-        .getPassages(
+    ): PassagesModel = requestApiBody {
+        readerApi.getPassages(
             clubId = groupId,
             from = from,
             to = to,
         )
-        .toModel()
+    }.toModel()
 
     override suspend fun updatePassage(
         clubId: Long,
         passageId: Long,
-    ): MyProgressModel = readerApi
-        .updatePassage(
+    ): MyProgressModel = requestApiBody {
+        readerApi.updatePassage(
             clubId = clubId,
             request = UpdatePassageRequest(
                 passageId = passageId,
             ),
         )
-        .toModel()
+    }.toModel()
 }

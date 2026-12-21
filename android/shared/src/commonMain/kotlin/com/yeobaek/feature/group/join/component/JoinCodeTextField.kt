@@ -19,6 +19,8 @@ fun JoinCodeTextField(
     codeState: Boolean,
     onCodeValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    errorMessage: String? = null,
+    enabled: Boolean = true,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -35,6 +37,7 @@ fun JoinCodeTextField(
             onValueChange = onCodeValueChange,
             placeholder = "예: BOOK42",
             isError = codeState,
+            enabled = enabled,
             transformInput = { input ->
                 input.filter { character ->
                     character in 'A'..'Z' || character in 'a'..'z' || character in '0'..'9'
@@ -43,9 +46,15 @@ fun JoinCodeTextField(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            if (codeState) "잘못된 코드입니다. 다시 입력해주세요." else "",
+            errorMessage ?: if (codeState) "잘못된 코드입니다. 다시 입력해주세요." else "",
             style = MaterialTheme.typography.bodyMedium.copy(
-                color = if (codeState) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (codeState ||
+                    errorMessage != null
+                ) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             ),
         )
     }

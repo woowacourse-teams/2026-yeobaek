@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -100,6 +101,14 @@ public class GlobalExceptionHandler {
         logExpected("exception.handleRouteNotFound", ErrorCode.ROUTE_NOT_FOUND, Map.of());
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ErrorResponse.of(ErrorCode.ROUTE_NOT_FOUND, "요청한 경로를 찾을 수 없습니다."));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        logExpected("exception.handleMethodNotSupported", ErrorCode.INVALID_REQUEST, Map.of());
+        return ResponseEntity.status(e.getStatusCode())
+                .headers(e.getHeaders())
+                .body(ErrorResponse.of(ErrorCode.INVALID_REQUEST, "지원하지 않는 HTTP 메서드입니다."));
     }
 
     @ExceptionHandler(Exception.class)

@@ -134,7 +134,6 @@ private fun SurveyPromptContent(
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge.copy(
                     lineHeight = 30.sp,
-                    letterSpacing = (-0.5).sp,
                     lineHeightStyle = lineHeightStyle,
                 ),
                 color = YeobaekTextStrong,

@@ -11,7 +11,6 @@ import com.yeobaek.core.app.AppContainer
 import com.yeobaek.core.common.TrackScreen
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.feature.onboarding.create.CreateGroupScreen
-import com.yeobaek.feature.onboarding.create.CreateGroupState
 import com.yeobaek.feature.onboarding.create.CreateGroupViewModel
 import kotlinx.serialization.Serializable
 
@@ -67,16 +66,16 @@ fun NavGraphBuilder.onboardingCreateNavGraph(
         }
         CreateGroupScreen(
             uiState = createGroupViewModel.uiState,
+            onRetryBook = { createGroupViewModel.initSelectBook(route.bookId) },
             onClickBack = navigateBack,
             selectOtherBook = navigateBack,
             onValueChangeGroupName = createGroupViewModel::updateGroupNameValue,
             onClickCreateGroup = createGroupViewModel::createGroup,
-            navigateToHome = {
-                if (createGroupViewModel.uiState.createGroupState is CreateGroupState.Success) {
-                    navigateToHome()
-                    appContainer.guideOnboardingPreferences.saveOnboardingState(true)
-                }
+            onCreated = {
+                appContainer.guideOnboardingPreferences.saveOnboardingState(true)
+                navigateToHome()
             },
+            onCheckResult = navigateToHome,
         )
     }
 }

@@ -21,9 +21,10 @@ import yeobaek.backend.notification.registration.domain.NotificationRegistration
 import yeobaek.backend.notification.registration.dto.NotificationRegistrationRequest;
 import yeobaek.backend.notification.registration.repository.NotificationPreferenceRepository;
 import yeobaek.backend.notification.registration.repository.NotificationRegistrationRepository;
-import yeobaek.backend.support.IntegrationTest;
+import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
 
-class NotificationRegistrationCleanupTest extends IntegrationTest {
+// REQUIRES_NEW 삭제와 afterCommit 콜백의 실제 커밋 결과를 확인한다.
+class NotificationRegistrationCleanupTest extends DatabaseCleaningIntegrationTest {
 
     @Autowired
     private NotificationRegistrationService registrationService;

@@ -52,6 +52,10 @@ import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import yeobaek.backend.ai.repository.AiReplyJobRepository;
+import yeobaek.backend.ai.service.AiParticipantService;
+import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
+import yeobaek.backend.ai.service.AiReplyJobs;
 import yeobaek.backend.book.domain.Passage;
 import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.ContentSequence;
@@ -92,6 +96,8 @@ import yeobaek.backend.publicroom.repository.PublicRoomRepository;
 import yeobaek.backend.support.LogCapture;
 
 @SpringJUnitConfig(CommentNotificationTransactionTest.TestConfig.class)
+// 댓글이 커밋된 뒤 발송하고 알림 실패가 댓글 저장 결과를 되돌리지 않는 경계를 보호한다.
+// 근거: https://github.com/woowacourse-teams/2026-yeobaek/blob/develop/backend/docs/알림_설정.md
 class CommentNotificationTransactionTest {
 
     @Autowired
@@ -108,6 +114,18 @@ class CommentNotificationTransactionTest {
 
     @MockitoBean
     private CommentRepository commentRepository;
+
+    @MockitoBean
+    private AiParticipantService aiParticipantService;
+
+    @MockitoBean
+    private AiReplyJobs aiReplyJobs;
+
+    @MockitoBean
+    private AiReplyJobRepository aiReplyJobRepository;
+
+    @MockitoBean
+    private AiProfileImageUrlResolver aiProfileImageUrlResolver;
 
     @MockitoBean
     private CommentLikeRepository commentLikeRepository;

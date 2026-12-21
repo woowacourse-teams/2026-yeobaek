@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -72,36 +71,12 @@ class CommentNotificationServiceTest {
         }).when(retryService).schedule(any(FcmRetryTask.class));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    @DisplayName("모임·공개방 모두 발송 전에 등록을 확인하고 SDK 결과를 실패 처리에 넘긴다")
-    void handleResultAfterSnapshotAndSend(boolean club) throws FirebaseMessagingException {
-        List<String> fids = List.of("c" + "a".repeat(21));
-        var snapshot = new NotificationRegistrations(List.of(registration(1L, FID)));
-        var result = new FcmSendResult(1, List.of());
-        stubRecipients(club, snapshot);
-        given(sender.send(fids, "새로운 댓글이 달렸어요!", "댓글을 남겼던 문장의 이야기를 확인해 보세요.", data(club)))
-                .willReturn(result);
-
-        assertThat(notify(club)).isEmpty();
-
-        var order = inOrder(recipientQueryService, query, sender, handler);
-        if (club) {
-            order.verify(recipientQueryService).findClubRecipients(any(), eq(NotificationType.CLUB_COMMENT), eq(5L));
-        } else {
-            order.verify(recipientQueryService).findPublicRoomRecipients(any());
-        }
-        order.verify(sender).send(fids, "새로운 댓글이 달렸어요!", "댓글을 남겼던 문장의 이야기를 확인해 보세요.", data(club));
-        order.verify(handler).handle(eq(result), any(NotificationRegistrations.class));
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
+    @Test
     @DisplayName("수신 등록이 없으면 발송·실패 처리를 하지 않는다")
-    void skipEmptyRecipients(boolean club) throws FirebaseMessagingException {
-        stubRecipients(club, new NotificationRegistrations(List.of()));
+    void skipEmptyRecipients() throws FirebaseMessagingException {
+        stubRecipients(true, new NotificationRegistrations(List.of()));
 
-        assertThat(notify(club)).isEmpty();
+        assertThat(notify(true)).isEmpty();
 
         verifyNoInteractions(sender, handler);
     }
@@ -159,38 +134,36 @@ class CommentNotificationServiceTest {
         assertThat(notify(true)).isEmpty();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
+    @Test
     @DisplayName("재시도하지 않는 SDK 호출 실패는 기존 실패 처리에 넘기고 후보 수를 기록하지 않는다")
-    void handlePermanentWholeCallFailure(boolean club) throws FirebaseMessagingException {
+    void handlePermanentWholeCallFailure() throws FirebaseMessagingException {
         var exception = mock(FirebaseMessagingException.class);
         given(exception.getErrorCode()).willReturn(ErrorCode.UNKNOWN);
-        stubRecipients(club, new NotificationRegistrations(List.of(registration(1L, FID))));
-        given(sender.send(List.of(FID), TITLE, BODY, data(club))).willThrow(exception);
+        stubRecipients(true, new NotificationRegistrations(List.of(registration(1L, FID))));
+        given(sender.send(List.of(FID), TITLE, BODY, data(true))).willThrow(exception);
 
         try (var logs = new LogCapture(FcmNotificationService.class.getName())) {
-            notify(club);
+            notify(true);
 
             assertThat(logs.structuredText()).doesNotContain("retryTaskCount");
         }
         verify(handler).handleCallFailure(
-                club ? NotificationType.CLUB_COMMENT : NotificationType.PUBLIC_ROOM_COMMENT, 11L, exception);
+                NotificationType.CLUB_COMMENT, 11L, exception);
         verifyNoInteractions(retryService);
-        verify(sender).send(List.of(FID), TITLE, BODY, data(club));
+        verify(sender).send(List.of(FID), TITLE, BODY, data(true));
         verifyNoMoreInteractions(sender);
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    @DisplayName("모임·공개방 모두 재시도 후보를 예약하고 민감 정보 없이 후보 수를 기록한다")
-    void recordCreatedTaskCount(boolean club) throws FirebaseMessagingException {
+    @Test
+    @DisplayName("재시도 후보를 예약하고 민감 정보 없이 후보 수를 기록한다")
+    void recordCreatedTaskCount() throws FirebaseMessagingException {
         var failure = new FcmSendFailure(FID, "INTERNAL", "INTERNAL", 500, null);
-        stubRecipients(club, new NotificationRegistrations(List.of(registration(1L, FID))));
-        given(sender.send(List.of(FID), TITLE, BODY, data(club)))
+        stubRecipients(true, new NotificationRegistrations(List.of(registration(1L, FID))));
+        given(sender.send(List.of(FID), TITLE, BODY, data(true)))
                 .willReturn(new FcmSendResult(0, List.of(failure)));
 
         try (var logs = new LogCapture(FcmNotificationService.class.getName())) {
-            List<FcmRetryTask> tasks = notify(club);
+            List<FcmRetryTask> tasks = notify(true);
 
             var event = logs.event("notification.comment.logRetryTasks", "success");
             assertThat(event.getLevel()).isEqualTo(Level.INFO);

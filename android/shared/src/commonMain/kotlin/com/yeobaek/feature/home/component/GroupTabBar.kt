@@ -93,7 +93,6 @@ private fun GroupTabItem(
             modifier = Modifier.align(Alignment.Center),
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontSize = 18.sp,
-                letterSpacing = 0.8.sp,
             ),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = if (selected) YeobaekTextStrong else YeobaekTextMuted,

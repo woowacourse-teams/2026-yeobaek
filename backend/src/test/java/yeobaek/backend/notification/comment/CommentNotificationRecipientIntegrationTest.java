@@ -6,6 +6,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doAnswer;
 
 import com.google.firebase.messaging.FirebaseMessagingException;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -63,6 +64,9 @@ import yeobaek.backend.publicroom.repository.PublicRoomRepository;
 import yeobaek.backend.support.IntegrationTest;
 
 class CommentNotificationRecipientIntegrationTest extends IntegrationTest {
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private NotificationClubPreferencesService clubPreferences;
@@ -246,7 +250,9 @@ class CommentNotificationRecipientIntegrationTest extends IntegrationTest {
                 .map(NotificationRegistration::getId).toList();
 
         var snapshot = notifyClubRecipients();
+        entityManager.clear();
         registrationRepository.deleteById(original.getId());
+        registrationRepository.flush();
         var later = saveRegistration(reader, 'd');
 
         assertThat(snapshot.findRegistrationIdsByFid(fid)).containsExactlyInAnyOrderElementsOf(selectedIds)
@@ -355,6 +361,7 @@ class CommentNotificationRecipientIntegrationTest extends IntegrationTest {
     }
 
     private NotificationRegistrations notifyClubRecipients() {
+        commentRepository.flush();
         capturedSnapshot.set(new NotificationRegistrations(List.of()));
         notificationService.notifyClub(new ClubSentenceCommentCreatedEvent(
                 1L, club.getId(), sentence.getId(), writer.getId(), 1, Instant.now()));
@@ -362,6 +369,7 @@ class CommentNotificationRecipientIntegrationTest extends IntegrationTest {
     }
 
     private NotificationRegistrations notifyPublicRoomRecipients(PublicRoom room) {
+        commentRepository.flush();
         capturedSnapshot.set(new NotificationRegistrations(List.of()));
         notificationService.notifyPublicRoom(new PublicRoomSentenceCommentCreatedEvent(
                 1L, room.getId(), sentence.getId(), writer.getId(), 1, Instant.now()));

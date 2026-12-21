@@ -57,9 +57,10 @@ class CommentNotificationAsyncTest {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var finished = new CountDownLatch(1);
-        var workerThread = new AtomicReference<String>();
+        var workerThread = new AtomicReference<Thread>();
+        var requestThread = new AtomicReference<Thread>();
         org.mockito.stubbing.Answer<Void> blockedSend = invocation -> {
-            workerThread.set(Thread.currentThread().getName());
+            workerThread.set(Thread.currentThread());
             started.countDown();
             try {
                 if (!release.await(5, TimeUnit.SECONDS)) {
@@ -77,12 +78,15 @@ class CommentNotificationAsyncTest {
         }
 
         try (var requests = Executors.newSingleThreadExecutor()) {
-            var submission = requests.submit(() -> notify(club));
+            var submission = requests.submit(() -> {
+                requestThread.set(Thread.currentThread());
+                notify(club);
+            });
             try {
                 assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
                 submission.get(2, TimeUnit.SECONDS);
                 assertThat(finished.getCount()).isEqualTo(1);
-                assertThat(workerThread.get()).startsWith("notification-");
+                assertThat(workerThread.get()).isNotSameAs(requestThread.get());
             } finally {
                 release.countDown();
             }

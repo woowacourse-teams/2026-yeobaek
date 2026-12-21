@@ -113,6 +113,8 @@ fun NavGraphBuilder.detailNavGraph(
         val navigateBack = { navigateToBack(backStackEntry.id) }
         DetailScreen(
             uiState = detailViewModel.uiState,
+            onRetry = { detailViewModel.initGroupData(route.groupId) },
+            onRefreshErrorShown = detailViewModel::dismissRefreshError,
             notificationState = notificationState,
             onNotificationClick = groupNotificationViewModel::onNotificationClick,
             onNotificationErrorShown = groupNotificationViewModel::dismissError,

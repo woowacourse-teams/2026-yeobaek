@@ -29,8 +29,22 @@ class UserPreferences(
         currentUserId.value = null
     }
 
+    fun markReadingProgressForDeletion(memberId: Int) {
+        settings.putInt("$READING_PROGRESS_DELETION_PREFIX$memberId", memberId)
+    }
+
+    fun pendingReadingProgressDeletions(): Set<Int> = settings.keys
+        .filter { it.startsWith(READING_PROGRESS_DELETION_PREFIX) }
+        .mapNotNull(settings::getIntOrNull)
+        .toSet()
+
+    fun completeReadingProgressDeletion(memberId: Int) {
+        settings.remove("$READING_PROGRESS_DELETION_PREFIX$memberId")
+    }
+
     companion object {
         private const val USER_ID = "userId"
         private const val USERNAME = "username"
+        private const val READING_PROGRESS_DELETION_PREFIX = "readingProgressDeletion:"
     }
 }

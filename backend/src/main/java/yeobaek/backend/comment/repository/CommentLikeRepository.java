@@ -1,5 +1,6 @@
 package yeobaek.backend.comment.repository;
 
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -21,9 +22,13 @@ public interface CommentLikeRepository extends JpaRepository<CommentLike, Long> 
                 sum(case when cl.member.id = :memberId then 1 else 0 end) > 0
             )
             from CommentLike cl
-            where cl.comment.id = :commentId
+            where cl.comment.id in :commentIds
             group by cl.comment.id
             """)
-    Optional<CommentLikeSummary> findSummaryByCommentId(@Param("memberId") Long memberId,
-                                                        @Param("commentId") Long commentId);
+    List<CommentLikeSummary> findSummariesByCommentIds(@Param("memberId") Long memberId,
+                                                      @Param("commentIds") List<Long> commentIds);
+
+    default Optional<CommentLikeSummary> findSummaryByCommentId(Long memberId, Long commentId) {
+        return findSummariesByCommentIds(memberId, List.of(commentId)).stream().findFirst();
+    }
 }

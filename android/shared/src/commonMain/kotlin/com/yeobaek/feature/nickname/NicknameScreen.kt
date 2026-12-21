@@ -72,8 +72,14 @@ fun NicknameScreen(
                 modifier = Modifier.padding(horizontal = 16.dp).fillMaxSize(),
             ) {
                 NicknameTextField(
-                    title = if (uiState.nicknameState) "닉네임 입력 (필수)" else "허용하지 않는 닉네임입니다. 다시 입력해주세요.",
+                    title = if (uiState.nicknameState) {
+                        "닉네임 입력 (필수)"
+                    } else {
+                        uiState.error?.message
+                            ?: "허용하지 않는 닉네임입니다. 다시 입력해주세요."
+                    },
                     isError = !uiState.nicknameState,
+                    enabled = uiState.nicknameUpdateState !is NicknameUpdateState.Loading,
                     value = uiState.nicknameValue,
                     placeholder = "예: 하로, 엘리",
                     onValueChange = {
@@ -81,6 +87,13 @@ fun NicknameScreen(
                     },
                     modifier = Modifier,
                 )
+                if (uiState.nicknameState && uiState.error != null) {
+                    Text(
+                        uiState.error.message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     "입력한 닉네임은 앞으로 앱에 반영됩니다.",

@@ -30,7 +30,6 @@ fun YeobaekTextField(
     textStyle: TextStyle = MaterialTheme.typography.labelMedium.copy(
         fontWeight = FontWeight.ExtraBold,
         fontSize = 14.sp,
-        letterSpacing = 1.2.sp,
     ),
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
     shape: Shape = MaterialTheme.shapes.small,

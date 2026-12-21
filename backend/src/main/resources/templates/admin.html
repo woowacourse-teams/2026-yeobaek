@@ -136,7 +136,79 @@
     <div id="upload-result" class="result" aria-live="polite"></div>
 </section>
 
+<section>
+    <h2>AI 페르소나 관리</h2>
+    <button type="button" id="load-ai-personas">페르소나 목록 불러오기</button>
+    <label for="ai-persona-select">수정할 페르소나</label>
+    <select id="ai-persona-select"><option value="">새 페르소나</option></select>
+    <form id="ai-persona-form">
+        <label for="ai-persona-name">이름</label>
+        <input id="ai-persona-name" type="text" required maxlength="100">
+        <label for="ai-persona-instructions">지침</label>
+        <textarea id="ai-persona-instructions" required></textarea>
+        <label for="ai-persona-image">프로필 이미지 (JPEG/PNG/WebP, 최대 5 MiB)</label>
+        <input id="ai-persona-image" type="file" accept="image/jpeg,image/png,image/webp">
+        <img id="ai-persona-preview" width="64" height="64" alt="선택한 페르소나의 프로필" hidden>
+        <button id="save-ai-persona" type="submit">저장</button>
+    </form>
+    <div id="ai-persona-result" class="result" aria-live="polite"></div>
+</section>
+
+<section>
+    <h2>실패한 AI 생성 작업</h2>
+    <p>재처리는 처음 접수된 상태로 되돌려 워커가 다시 생성하게 합니다. 재처리로 풀 수 없으면 지시문·입력·출력 형식을 다른 AI 도구에 넣고,
+        받은 응답 원문을 제출해 게시합니다. 세부 실패 원인은 로그에서 작업 ID로 찾습니다.</p>
+    <button type="button" id="load-ai-jobs">실패 작업 불러오기</button>
+    <form id="ai-job-open-form">
+        <p>다른 AI 서비스로 넘어가 성공한 작업처럼 목록에 없는 작업은 로그의 작업 ID로 엽니다.</p>
+        <label for="ai-job-open-type">종류</label>
+        <select id="ai-job-open-type">
+            <option value="reply">답변</option>
+            <option value="autoComment">자동 댓글</option>
+        </select>
+        <label for="ai-job-open-id">작업 ID</label>
+        <input id="ai-job-open-id" type="number" min="1" required>
+        <button type="submit">작업 열기</button>
+    </form>
+    <div class="inventory-table-scroll">
+        <table>
+            <thead>
+            <tr><th>종류</th><th>작업 ID</th><th>대상</th><th>첫 시도</th><th>연속 실패</th><th>서버 중단 복구</th><th></th></tr>
+            </thead>
+            <tbody id="ai-job-rows"></tbody>
+        </table>
+    </div>
+    <div id="ai-job-detail" hidden>
+        <h3 id="ai-job-title"></h3>
+        <p id="ai-job-warning" class="error" hidden>서버 중단 복구 상한에 이른 작업입니다. 원인을 고치지 않고 재처리하면 서버를 다시 멈출 수 있습니다.</p>
+        <button type="button" id="retry-ai-job">재처리</button>
+        <div id="ai-job-unusable-outputs" hidden>
+            <h4>쓸 수 없던 출력 (최근 30일)</h4>
+            <div id="ai-job-unusable-output-list"></div>
+        </div>
+        <p id="ai-job-cancel-reason" hidden></p>
+        <div id="ai-job-request">
+            <p>워커가 AI 서비스에 보내는 요청입니다. 조회 시점의 데이터로 만듭니다.</p>
+            <label for="ai-job-instructions">지시문 (system)</label>
+            <textarea id="ai-job-instructions" readonly></textarea>
+            <label for="ai-job-input">입력 (user)</label>
+            <textarea id="ai-job-input" readonly></textarea>
+            <label for="ai-job-output-format">출력 형식</label>
+            <textarea id="ai-job-output-format" readonly></textarea>
+            <button type="button" id="copy-ai-job-request">프롬프트 전체 복사</button>
+        </div>
+        <form id="ai-job-response-form">
+            <label for="ai-job-response">다른 AI 서비스의 응답 원문</label>
+            <textarea id="ai-job-response" required></textarea>
+            <button type="submit" id="submit-ai-job-response">응답 제출</button>
+        </form>
+    </div>
+    <div id="ai-job-result" class="result" aria-live="polite"></div>
+</section>
+
 <script src="/admin-book-inventory.js"></script>
+<script src="/admin-ai-personas.js"></script>
+<script src="/admin-ai-jobs.js"></script>
 <script>
     function adminToken() {
         return document.getElementById('admin-token').value.trim();

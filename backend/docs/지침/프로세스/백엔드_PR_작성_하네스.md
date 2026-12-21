@@ -77,7 +77,7 @@ GitHub CLI 또는 같은 기능의 인증된 API·연결 도구를 사용한다.
 2. 업로드 전 점검과 필요한 승인을 마친 뒤 제출할 작업 브랜치를 푸시하고, 그 head의 열린 PR을 조회한다.
 3. PR이 없으면 base·head·제목·본문을 명시해 생성한다. 하나면 실제 author를 기준으로 갱신한다.
    둘 이상이면 대상을 확인한다.
-4. author를 제외한 백엔드 개발자 두 명을 reviewer로 지정한다.
+4. `develop`과 `main` 대상 PR은 팀이 합의한 기준에 따라 리뷰가 필요할 때 author를 제외한 백엔드 개발자에게 리뷰를 요청한다.
 5. 제목은 Conventional Commits 형식으로 쓴다. 종류는 제목으로 표현하고 label은 추가하지 않는다.
    기존 PR의 label도 비운다.
 6. 원격 head·base·제목·본문·reviewer·label을 다시 조회한다. 승인된 제목·본문과 일치하고

@@ -8,6 +8,7 @@ import static yeobaek.backend.support.LogField.RECOVERED;
 import static yeobaek.backend.support.LogField.SUCCESS;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,6 +18,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.repository.AiParticipantRepository;
+import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.repository.ActiveBookRepository;
 import yeobaek.backend.book.repository.AuthorBookRepository;
@@ -30,8 +34,10 @@ import yeobaek.backend.club.domain.vo.JoinCode;
 import yeobaek.backend.club.dto.ClubBookResponse;
 import yeobaek.backend.club.dto.ClubCreateResponse;
 import yeobaek.backend.club.dto.ClubDetailResponse;
+import yeobaek.backend.club.dto.ClubDetailV2Response;
 import yeobaek.backend.club.dto.ClubJoinResponse;
 import yeobaek.backend.club.dto.ClubMemberResponse;
+import yeobaek.backend.club.dto.ClubParticipantResponse;
 import yeobaek.backend.club.dto.MyClubResponse;
 import yeobaek.backend.club.dto.MyClubsResponse;
 import yeobaek.backend.club.dto.MyProgressResponse;
@@ -59,6 +65,8 @@ public class ClubService {
     private final MemberBlockRepository memberBlockRepository;
     private final BookCoverUrlResolver bookCoverUrlResolver;
     private final ApplicationEventPublisher eventPublisher;
+    private final AiParticipantRepository aiParticipantRepository;
+    private final AiProfileImageUrlResolver aiProfileImageUrlResolver;
 
     @Transactional
     public ClubCreateResponse create(Long memberId, ClubName name, Long bookId) {
@@ -144,6 +152,7 @@ public class ClubService {
                         ErrorCode.CLUB_NOT_FOUND,
                         "상세 정보를 조회할 모임이 존재하지 않습니다: clubId=" + clubId,
                         Map.of(CLUB_ID, clubId.toString())));
+
         ClubMembers clubMembers = new ClubMembers(
                 clubMemberRepository.findAllJoinedWithMemberByClubId(clubId));
         ClubMember myMembership = clubMembers.findByMemberId(memberId)
@@ -151,6 +160,7 @@ public class ClubService {
                         ErrorCode.NOT_CLUB_MEMBER,
                         "모임에 참여 중인 회원만 상세 정보를 조회할 수 있습니다: clubId=" + clubId,
                         Map.of(CLUB_ID, clubId.toString())));
+
         Set<Long> blockedMemberIds = blockedMemberIds(memberId, clubMembers.memberIds());
         Book book = club.getBook();
         var response = new ClubDetailResponse(club.getId(), club.getName(), club.getJoinCode(),
@@ -162,10 +172,28 @@ public class ClubService {
                                 !clubMember.isOwnedBy(memberId)
                                         && blockedMemberIds.contains(clubMember.getMember().getId())))
                         .toList());
+
         log.atInfo().addKeyValue(OPERATION, "club.findDetail").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId)
                 .addKeyValue("memberCount", response.members().size()).log("모임 상세를 조회했습니다.");
         return response;
+    }
+
+    @Transactional(readOnly = true)
+    public ClubDetailV2Response findDetailV2(Long memberId, Long clubId) {
+        ClubDetailResponse detail = findDetail(memberId, clubId);
+        List<ClubParticipantResponse> participants = new ArrayList<>(detail.members().stream()
+                .map(member -> new ClubParticipantResponse(member.memberId(), member.nickname(),
+                        member.mine(), member.blocked(), "MEMBER", null, null))
+                .toList());
+
+        aiParticipantRepository.findParticipantsByClubId(clubId).forEach(participant -> {
+            AiPersona persona = participant.getPersona();
+            participants.add(new ClubParticipantResponse(null, persona.getName(), false, false,
+                    "AI", participant.getId(), aiProfileImageUrlResolver.resolve(persona.getProfileImageKey())));
+        });
+        return new ClubDetailV2Response(detail.clubId(), detail.name(), detail.joinCode(), detail.book(),
+                detail.myProgress(), participants);
     }
 
     private Set<Long> blockedMemberIds(Long memberId, List<Long> memberIds) {

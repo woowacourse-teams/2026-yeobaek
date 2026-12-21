@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.yeobaek.core.designsystem.component.noRippleClickable
-import com.yeobaek.core.designsystem.theme.YeobaekError
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 
 data class CommentMenuItem(
@@ -66,7 +65,7 @@ fun CommentMenu(
                                 CommentMenuRow(
                                     text = item.text,
                                     color = if (item.isWarning) {
-                                        YeobaekError
+                                        MaterialTheme.colorScheme.error
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
