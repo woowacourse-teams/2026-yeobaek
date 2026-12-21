@@ -82,7 +82,7 @@ public class AiReplyJobProcessor {
             progress.questionCreatedAt = preparation.questionCreatedAt();
 
             long generationStartedAt = System.nanoTime();
-            Generated<CommentContent> answer = generators.generateReply(preparation.prompt());
+            Generated<CommentContent> answer = generators.generateReply(preparation.prompt(), work.attempts());
             progress.generationDurationMs = elapsedMs(generationStartedAt);
 
             Publication publication = new TransactionTemplate(transactionManager)
@@ -297,7 +297,8 @@ public class AiReplyJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        if (!jobs.scheduleRetry(work, nextAttemptAt)) {
+        AiGenerationException failure = exception instanceof AiGenerationException generation ? generation : null;
+        if (!jobs.scheduleRetry(work, nextAttemptAt, failure)) {
             logIgnoredFailure(work, progress, exception);
             return;
         }

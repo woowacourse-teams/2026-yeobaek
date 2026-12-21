@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 import yeobaek.backend.book.domain.vo.PassageRange;
 
 class AiGenerationDispatcherTest {
@@ -174,11 +175,12 @@ class AiGenerationDispatcherTest {
 
     private AiAutoCommentJobs.Work autoCommentWork() {
         return new AiAutoCommentJobs.Work(1L, 1, 2L, new PassageRange(1, 2),
-                new AiGenerationAttempts(LocalDateTime.of(2026, 12, 19, 0, 0), 0));
+                new AiGenerationAttempts(LocalDateTime.of(2026, 12, 19, 0, 0), 0, AiUnusableOutputs.NONE));
     }
 
     private AiReplyJobs.Work replyWork() {
-        return new AiReplyJobs.Work(1L, 1, 2L, 3L, new AiGenerationAttempts(LocalDateTime.of(2026, 12, 19, 0, 0), 0));
+        return new AiReplyJobs.Work(1L, 1, 2L, 3L,
+                new AiGenerationAttempts(LocalDateTime.of(2026, 12, 19, 0, 0), 0, AiUnusableOutputs.NONE));
     }
 
     // 생성 스레드가 자리를 돌려주는 시점은 테스트에서 관찰할 수 없어, 자리가 날 때까지 폴러처럼 반복해 꺼낸다.

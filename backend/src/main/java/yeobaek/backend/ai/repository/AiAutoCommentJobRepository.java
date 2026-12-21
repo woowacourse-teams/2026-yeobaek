@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import yeobaek.backend.ai.domain.AiGenerationSource;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 
 public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJob, Long> {
 
@@ -98,10 +99,12 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Query("""
             update AiAutoCommentJob job
             set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
-                job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1
+                job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1,
+                job.unusableOutputs = :unusableOutputs
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
                 and job.claim.count = :claimCount
             """)
     int scheduleRetry(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
-                      @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
+                      @Param("nextAttemptAt") LocalDateTime nextAttemptAt,
+                      @Param("unusableOutputs") AiUnusableOutputs unusableOutputs);
 }

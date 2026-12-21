@@ -80,14 +80,13 @@ public class AiAutoCommentJobProcessor {
             }
 
             long generationStartedAt = System.nanoTime();
-            Generated<AiAutoCommentDraft> generated = generators.generateAutoComment(prepared.orElseThrow().prompt());
-            AiAutoCommentDraft draft = generated.result();
+            Generated<AiAutoCommentDraft> generated = generators.generateAutoComment(prepared.orElseThrow().prompt(),
+                    work.attempts());
             progress.generationDurationMs = elapsedMs(generationStartedAt);
-            Long sentenceId = prepared.orElseThrow().sentenceIdOf(draft.sentenceNumber());
-            CommentContent content = validContent(draft.content());
+            ValidComment comment = validComment(prepared.orElseThrow(), generated);
 
             Publication publication = new TransactionTemplate(transactionManager)
-                    .execute(status -> publish(work, sentenceId, content, generated.origin()));
+                    .execute(status -> publish(work, comment.sentenceId(), comment.content(), generated.origin()));
             if (publication == Publication.PUBLISHED_BY_ANOTHER_CLAIM) {
                 logPublishedByAnotherClaim(work, progress);
                 return;
@@ -190,6 +189,15 @@ public class AiAutoCommentJobProcessor {
         var prompt = new AiAutoCommentPrompt(participant.getPersona().getInstructions(), book.getTitle().value(),
                 authorNames, previousParagraph, paragraphs);
         return new PreparedComment(prompt, sentenceIds);
+    }
+
+    private ValidComment validComment(PreparedComment prepared, Generated<AiAutoCommentDraft> generated) {
+        AiAutoCommentDraft draft = generated.result();
+        try {
+            return new ValidComment(prepared.sentenceIdOf(draft.sentenceNumber()), validContent(draft.content()));
+        } catch (AiGenerationException exception) {
+            throw generated.attribute(exception);
+        }
     }
 
     private CommentContent validContent(String content) {
@@ -295,7 +303,8 @@ public class AiAutoCommentJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        if (!jobs.scheduleRetry(work, nextAttemptAt)) {
+        AiGenerationException failure = exception instanceof AiGenerationException generation ? generation : null;
+        if (!jobs.scheduleRetry(work, nextAttemptAt, failure)) {
             logIgnoredFailure(work, progress, exception);
             return;
         }
@@ -381,6 +390,9 @@ public class AiAutoCommentJobProcessor {
             }
             return sentenceIds.get(sentenceNumber - 1);
         }
+    }
+
+    private record ValidComment(Long sentenceId, CommentContent content) {
     }
 
     private record Publication(Long commentId, String cancelReason) {

@@ -2,6 +2,8 @@ package yeobaek.backend.ai.service;
 
 import java.time.Duration;
 import lombok.Getter;
+import yeobaek.backend.ai.domain.AiProvider;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 
 @Getter
 class AiGenerationException extends RuntimeException {
@@ -9,6 +11,7 @@ class AiGenerationException extends RuntimeException {
     private final AiGenerationFailure failure;
     private final Integer providerStatus;
     private final Duration retryAfter;
+    private AiProvider provider;
 
     AiGenerationException(AiGenerationFailure failure, String message) {
         this(failure, message, null, null);
@@ -24,5 +27,17 @@ class AiGenerationException extends RuntimeException {
         this.failure = failure;
         this.providerStatus = providerStatus;
         this.retryAfter = retryAfter;
+    }
+
+    AiGenerationException attributedTo(AiProvider provider) {
+        this.provider = provider;
+        return this;
+    }
+
+    static AiUnusableOutputs countUnusableOutput(AiGenerationException failure, AiUnusableOutputs outputs) {
+        if (failure == null || failure.failure != AiGenerationFailure.UNUSABLE_OUTPUT || failure.provider == null) {
+            return outputs;
+        }
+        return outputs.plus(failure.provider);
     }
 }

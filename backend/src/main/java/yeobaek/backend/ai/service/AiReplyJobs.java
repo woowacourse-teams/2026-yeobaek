@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiReplyJob;
+import yeobaek.backend.ai.domain.AiUnusableOutputs;
 import yeobaek.backend.ai.repository.AiReplyJobRepository;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
@@ -117,7 +118,8 @@ public class AiReplyJobs {
         if (!job.isFailed()) {
             throw notFailed(job);
         }
-        return work(job, new AiGenerationAttempts(job.getFirstAttemptedAt(), job.getConsecutiveFailures()));
+        return work(job, new AiGenerationAttempts(job.getFirstAttemptedAt(), job.getConsecutiveFailures(),
+                job.getUnusableOutputs()));
     }
 
     BadRequestException notFailed(Long jobId, AiReplyJob.Status status) {
@@ -164,8 +166,10 @@ public class AiReplyJobs {
     }
 
     @Transactional
-    boolean scheduleRetry(Work work, LocalDateTime nextAttemptAt) {
-        return jobs.scheduleRetry(work.id(), work.claimCount(), nextAttemptAt) > 0;
+    boolean scheduleRetry(Work work, LocalDateTime nextAttemptAt, AiGenerationException failure) {
+        AiUnusableOutputs unusableOutputs = AiGenerationException.countUnusableOutput(failure,
+                work.attempts().unusableOutputs());
+        return jobs.scheduleRetry(work.id(), work.claimCount(), nextAttemptAt, unusableOutputs) > 0;
     }
 
     @Transactional

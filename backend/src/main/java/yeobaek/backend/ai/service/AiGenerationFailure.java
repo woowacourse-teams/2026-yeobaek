@@ -26,7 +26,8 @@ enum AiGenerationFailure {
     UNAUTHORIZED(Retry.SAFE, Circuit.OPEN),
     INVALID_REQUEST(Retry.NONE, Circuit.IGNORE),
     REFUSED(Retry.NONE, Circuit.IGNORE),
-    NO_PROVIDER(Retry.NONE, Circuit.IGNORE);
+    NO_PROVIDER(Retry.NONE, Circuit.IGNORE),
+    UNUSABLE_OUTPUT_ON_ALL_PROVIDERS(Retry.NONE, Circuit.IGNORE);
 
     private static final int UNAUTHORIZED_STATUS = 401;
     private static final int FORBIDDEN_STATUS = 403;
