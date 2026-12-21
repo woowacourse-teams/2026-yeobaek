@@ -10,18 +10,21 @@ import java.util.Set;
 import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiProvider;
 import yeobaek.backend.comment.domain.vo.CommentContent;
 
-// 작업마다 제공자를 판단하지 않고, 끊기지 않은 첫 제공자로 보낸다. 실패한 시도는 작업 재시도가 다음 제공자로 이어 간다.
+// 실패한 시도를 같은 요청 안에서 다음 제공자로 넘기지 않는다. 다음 제공자는 작업 재시도가 이어 간다.
 @Component
 class AiCommentGenerators {
 
     static final String GENERATION_DURATION = "yeobaek.ai.generation.duration";
+    // 같은 입력에 쓸 수 없는 출력이 반복되면 그 작업만 다음 제공자로 넘긴다. 같은 모델도 출력이 매번 달라 몇 번은 다시 시도한다.
+    static final int UNUSABLE_OUTPUTS_PER_PROVIDER = 3;
     // 답변 대기 화면이 길어지는 것을 장애로 본다. 결과는 버리지 않고 쓴다.
     static final Duration SLOW_REPLY = Duration.ofSeconds(9);
-    // 앞 서비스가 끊겼을 때만 다음 서비스를 쓴다. Haiku는 지침을 더 충실히 따랐고, Gemini는 가장 빨랐지만 본문 사실을 잘못 옮긴 사례가 있었다.
+    // 앞 서비스를 쓸 수 없을 때만 다음 서비스를 쓴다. Haiku는 지침을 더 충실히 따랐고, Gemini는 가장 빨랐지만 본문 사실을 잘못 옮긴 사례가 있었다.
     static final List<AiProvider> PROVIDER_ORDER = List.of(AiProvider.OPENAI, AiProvider.ANTHROPIC, AiProvider.GEMINI);
 
     private final List<AiCommentGenerator> generators;
@@ -52,22 +55,22 @@ class AiCommentGenerators {
         return order;
     }
 
-    Generated<CommentContent> generateReply(AiReplyPrompt prompt) {
-        return generate("reply", slowReply, generator -> generator.generateReply(prompt));
+    Generated<CommentContent> generateReply(AiReplyPrompt prompt, AiGenerationAttempts attempts) {
+        return generate("reply", slowReply, attempts, generator -> generator.generateReply(prompt));
     }
 
     // 자동 댓글은 기다리는 사용자가 없어 응답 대기 상한(30초)을 넘긴 경우만 실패로 센다.
-    Generated<AiAutoCommentDraft> generateAutoComment(AiAutoCommentPrompt prompt) {
-        return generate("auto_comment", null, generator -> generator.generateAutoComment(prompt));
+    Generated<AiAutoCommentDraft> generateAutoComment(AiAutoCommentPrompt prompt, AiGenerationAttempts attempts) {
+        return generate("auto_comment", null, attempts, generator -> generator.generateAutoComment(prompt));
     }
 
     Optional<AiCommentGenerator> generatorOf(AiProvider provider) {
         return generators.stream().filter(generator -> generator.provider() == provider).findFirst();
     }
 
-    private <T> Generated<T> generate(String kind, Duration slowThreshold, Function<AiCommentGenerator, T> call) {
-        AiCommentGenerator generator = available().orElseThrow(() -> new AiGenerationException(
-                AiGenerationFailure.NO_PROVIDER, "사용할 수 있는 AI 제공자가 없습니다."));
+    private <T> Generated<T> generate(String kind, Duration slowThreshold, AiGenerationAttempts attempts,
+                                      Function<AiCommentGenerator, T> call) {
+        AiCommentGenerator generator = generatorFor(attempts);
         AiProvider provider = generator.provider();
         long startedAt = System.nanoTime();
         try {
@@ -86,12 +89,25 @@ class AiCommentGenerators {
         }
     }
 
-    private Optional<AiCommentGenerator> available() {
+    private AiCommentGenerator generatorFor(AiGenerationAttempts attempts) {
+        List<AiCommentGenerator> available = available();
+        if (available.isEmpty()) {
+            throw new AiGenerationException(AiGenerationFailure.NO_PROVIDER, "사용할 수 있는 AI 제공자가 없습니다.");
+        }
+        int turn = attempts.unusableOutputFailures() / UNUSABLE_OUTPUTS_PER_PROVIDER;
+        if (turn >= available.size()) {
+            throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT_ON_ALL_PROVIDERS,
+                    "사용할 수 있는 모든 AI 제공자가 이 작업에 쓸 수 없는 출력을 냈습니다.");
+        }
+        return available.get(turn);
+    }
+
+    private List<AiCommentGenerator> available() {
         Set<AiProvider> open = circuits.openProviders();
         return generators.stream()
                 .filter(AiCommentGenerator::isConfigured)
                 .filter(generator -> !open.contains(generator.provider()))
-                .findFirst();
+                .toList();
     }
 
     private Duration record(String kind, AiProvider provider, String result, long startedAt) {

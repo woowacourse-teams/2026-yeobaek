@@ -117,7 +117,8 @@ public class AiReplyJobs {
         if (!job.isFailed()) {
             throw notFailed(job);
         }
-        return work(job, new AiGenerationAttempts(job.getFirstAttemptedAt(), job.getConsecutiveFailures()));
+        return work(job, new AiGenerationAttempts(job.getFirstAttemptedAt(), job.getConsecutiveFailures(),
+                job.getUnusableOutputFailures()));
     }
 
     BadRequestException notFailed(Long jobId, AiReplyJob.Status status) {
@@ -164,8 +165,9 @@ public class AiReplyJobs {
     }
 
     @Transactional
-    boolean scheduleRetry(Work work, LocalDateTime nextAttemptAt) {
-        return jobs.scheduleRetry(work.id(), work.claimCount(), nextAttemptAt) > 0;
+    boolean scheduleRetry(Work work, LocalDateTime nextAttemptAt, AiGenerationFailure failure) {
+        int unusableOutput = failure == AiGenerationFailure.UNUSABLE_OUTPUT ? 1 : 0;
+        return jobs.scheduleRetry(work.id(), work.claimCount(), nextAttemptAt, unusableOutput) > 0;
     }
 
     @Transactional

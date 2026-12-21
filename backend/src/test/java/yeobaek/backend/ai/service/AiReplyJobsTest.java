@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiGenerationOrigin;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
@@ -412,7 +413,7 @@ class AiReplyJobsTest extends IntegrationTest {
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
             LocalDateTime nextAttemptAt = LocalDateTime.now().plusMinutes(1);
 
-            assertThat(jobs.scheduleRetry(work, nextAttemptAt)).isTrue();
+            assertThat(jobs.scheduleRetry(work, nextAttemptAt, AiGenerationFailure.PROVIDER_ERROR)).isTrue();
 
             assertThat(storedJob(jobId))
                     .extracting(AiReplyJob::getStatus, AiReplyJob::getConsecutiveFailures)
@@ -429,7 +430,7 @@ class AiReplyJobsTest extends IntegrationTest {
         void skipsWorkBeforeNextAttemptTime() {
             enqueueQuestion();
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
-            jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1));
+            jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1), AiGenerationFailure.PROVIDER_ERROR);
             entityManager.clear();
 
             assertThat(jobs.claimPendingJob()).isEmpty();
@@ -440,7 +441,7 @@ class AiReplyJobsTest extends IntegrationTest {
         void keepsAttemptHistory() {
             enqueueQuestion();
             AiReplyJobs.Work first = jobs.claimPendingJob().orElseThrow();
-            jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1));
+            jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1), AiGenerationFailure.PROVIDER_ERROR);
             entityManager.clear();
 
             AiReplyJobs.Work retried = jobs.claimPendingJob().orElseThrow();
@@ -451,13 +452,35 @@ class AiReplyJobsTest extends IntegrationTest {
         }
 
         @Test
+        @DisplayName("모델 출력 실패로 예약한 재시도만 모델 출력 실패 수를 늘리고, 재처리하면 처음부터 다시 센다")
+        void countsUnusableOutputSeparately() {
+            Long jobId = enqueueQuestion();
+            jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
+                    AiGenerationFailure.UNUSABLE_OUTPUT);
+            entityManager.clear();
+            jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
+                    AiGenerationFailure.PROVIDER_ERROR);
+            entityManager.clear();
+
+            AiReplyJobs.Work retried = jobs.claimPendingJob().orElseThrow();
+            assertThat(retried.attempts())
+                    .extracting(AiGenerationAttempts::consecutiveFailures, AiGenerationAttempts::unusableOutputFailures)
+                    .containsExactly(2, 1);
+
+            jobs.fail(retried);
+            entityManager.clear();
+            jobs.reopen(jobId);
+            assertThat(jobs.claimPendingJob().orElseThrow().attempts().unusableOutputFailures()).isZero();
+        }
+
+        @Test
         @DisplayName("취소된 작업은 재시도를 예약하지 않는다")
         void keepsCancellation() {
             Long jobId = enqueueQuestion();
             AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
             jobs.cancel(work);
 
-            assertThat(jobs.scheduleRetry(work, LocalDateTime.now())).isFalse();
+            assertThat(jobs.scheduleRetry(work, LocalDateTime.now(), AiGenerationFailure.PROVIDER_ERROR)).isFalse();
             assertThat(storedJob(jobId).getStatus()).isEqualTo(CANCELLED);
         }
     }
@@ -515,7 +538,8 @@ class AiReplyJobsTest extends IntegrationTest {
             expireLease(jobId);
             jobs.claimPendingJob().orElseThrow();
 
-            assertThat(List.of(jobs.fail(stale), jobs.scheduleRetry(stale, LocalDateTime.now()))).containsOnly(false);
+            assertThat(List.of(jobs.fail(stale),
+                    jobs.scheduleRetry(stale, LocalDateTime.now(), AiGenerationFailure.PROVIDER_ERROR))).containsOnly(false);
             assertThat(storedJob(jobId).getStatus()).isEqualTo(PROCESSING);
         }
 

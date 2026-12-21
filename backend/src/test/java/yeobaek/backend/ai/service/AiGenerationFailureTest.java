@@ -31,7 +31,8 @@ class AiGenerationFailureTest {
                 "UNAUTHORIZED, SAFE",
                 "INVALID_REQUEST, NONE",
                 "REFUSED, NONE",
-                "NO_PROVIDER, NONE"
+                "NO_PROVIDER, NONE",
+                "UNUSABLE_OUTPUT_ON_ALL_PROVIDERS, NONE"
         })
         @DisplayName("요청이 처리됐을 가능성과 재시도로 해결될 가능성에 따라 재시도 성격을 정한다")
         void belongsToRetryKind(AiGenerationFailure failure, AiGenerationFailure.Retry expected) {
@@ -60,7 +61,8 @@ class AiGenerationFailureTest {
                 "UNAUTHORIZED, OPEN",
                 "INVALID_REQUEST, IGNORE",
                 "REFUSED, IGNORE",
-                "NO_PROVIDER, IGNORE"
+                "NO_PROVIDER, IGNORE",
+                "UNUSABLE_OUTPUT_ON_ALL_PROVIDERS, IGNORE"
         })
         @DisplayName("제공자 쪽 장애만 세고, 계정 문제는 바로 끊으며, 모델 출력·요청·거절은 세지 않는다")
         void belongsToCircuitKind(AiGenerationFailure failure, AiGenerationFailure.Circuit expected) {

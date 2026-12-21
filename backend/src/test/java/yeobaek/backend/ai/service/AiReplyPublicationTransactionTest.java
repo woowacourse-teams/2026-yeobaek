@@ -67,7 +67,7 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
     void rollsBackReplyWhenCompletionFails() {
         QuestionTarget target = transactionTemplate.execute(status -> saveQuestionAndJob());
         AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
-        given(generators.generateReply(any())).willReturn(new AiCommentGenerators.Generated<>(
+        given(generators.generateReply(any(), any())).willReturn(new AiCommentGenerators.Generated<>(
                 new CommentContent("생성한 답변"), AiGenerationOrigin.of(AiProvider.OPENAI, "gpt-4.1-mini")));
         doThrow(new DataAccessResourceFailureException("작업 완료 기록 실패"))
                 .when(jobRepository).succeed(anyLong(), anyLong(), any(), any());

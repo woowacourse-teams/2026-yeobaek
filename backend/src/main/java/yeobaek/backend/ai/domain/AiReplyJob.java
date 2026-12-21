@@ -57,6 +57,9 @@ public class AiReplyJob {
     @Column(name = "consecutive_failures", nullable = false)
     private int consecutiveFailures;
 
+    @Column(name = "unusable_output_failures", nullable = false)
+    private int unusableOutputFailures;
+
     // 댓글이 아니라 작업에 남긴다. 어느 제공자가 만들었는지는 운영 분석용이라 댓글 조회와 무관하다.
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
@@ -119,6 +122,7 @@ public class AiReplyJob {
         nextAttemptAt = reopenedAt;
         firstAttemptedAt = reopenedAt;
         consecutiveFailures = 0;
+        unusableOutputFailures = 0;
         claim = claim.reopen();
     }
 
@@ -127,7 +131,7 @@ public class AiReplyJob {
     }
 
     private AiGenerationAttempts attempts() {
-        return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures);
+        return new AiGenerationAttempts(firstAttemptedAt, consecutiveFailures, unusableOutputFailures);
     }
 
     public enum Status {

@@ -46,7 +46,7 @@ class AiAutoCommentJobTest {
 
         AiGenerationAttempts attempts = job.recover(startedAt.plus(Duration.ofSeconds(60))).orElseThrow();
 
-        assertThat(attempts).isEqualTo(new AiGenerationAttempts(startedAt, 1));
+        assertThat(attempts).isEqualTo(new AiGenerationAttempts(startedAt, 1, 0));
         assertThat(job.getClaim().getRecoveries()).isEqualTo(1);
     }
 

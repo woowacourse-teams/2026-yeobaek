@@ -45,7 +45,7 @@ class AiReplyWorkerTest {
     @DisplayName("선점한 대기 작업을 처리기에 넘긴다")
     void delegatesClaimedJob() {
         var work = new AiReplyJobs.Work(JOB_ID, 1, QUESTION_COMMENT_ID, AI_PARTICIPANT_ID,
-                new AiGenerationAttempts(LocalDateTime.now(), 0));
+                new AiGenerationAttempts(LocalDateTime.now(), 0, 0));
         given(jobs.claimPendingJob()).willReturn(Optional.of(work), Optional.empty());
 
         worker.processNext();

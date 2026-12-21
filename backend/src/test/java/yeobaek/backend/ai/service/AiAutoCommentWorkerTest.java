@@ -110,7 +110,7 @@ class AiAutoCommentWorkerTest {
     @DisplayName("선점한 자동 댓글 작업을 처리기에 넘긴다")
     void delegatesClaimedJob() {
         var work = new AiAutoCommentJobs.Work(1L, 1, 2L, new PassageRange(3, 4),
-                new AiGenerationAttempts(LocalDateTime.now(), 0));
+                new AiGenerationAttempts(LocalDateTime.now(), 0, 0));
         given(jobs.claimPendingJob()).willReturn(Optional.of(work), Optional.empty());
 
         worker.generateAutoComment();

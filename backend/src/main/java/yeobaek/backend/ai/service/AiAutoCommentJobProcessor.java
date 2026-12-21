@@ -80,7 +80,8 @@ public class AiAutoCommentJobProcessor {
             }
 
             long generationStartedAt = System.nanoTime();
-            Generated<AiAutoCommentDraft> generated = generators.generateAutoComment(prepared.orElseThrow().prompt());
+            Generated<AiAutoCommentDraft> generated = generators.generateAutoComment(prepared.orElseThrow().prompt(),
+                    work.attempts());
             AiAutoCommentDraft draft = generated.result();
             progress.generationDurationMs = elapsedMs(generationStartedAt);
             Long sentenceId = prepared.orElseThrow().sentenceIdOf(draft.sentenceNumber());
@@ -295,7 +296,9 @@ public class AiAutoCommentJobProcessor {
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,
                        LocalDateTime nextAttemptAt) {
-        if (!jobs.scheduleRetry(work, nextAttemptAt)) {
+        AiGenerationFailure failure = exception instanceof AiGenerationException generation
+                ? generation.getFailure() : null;
+        if (!jobs.scheduleRetry(work, nextAttemptAt, failure)) {
             logIgnoredFailure(work, progress, exception);
             return;
         }

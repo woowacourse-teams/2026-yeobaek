@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
+import yeobaek.backend.ai.domain.AiGenerationAttempts;
 import yeobaek.backend.ai.domain.AiParticipant;
 import yeobaek.backend.ai.domain.AiPersona;
 import yeobaek.backend.ai.repository.AiAutoCommentJobRepository;
@@ -69,11 +70,33 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     void returnsWorkToPending() {
         AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
 
-        assertThat(jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1))).isTrue();
+        assertThat(jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1), AiGenerationFailure.PROVIDER_ERROR))
+                .isTrue();
 
         assertThat(storedJob())
                 .extracting(AiAutoCommentJob::getStatus, AiAutoCommentJob::getConsecutiveFailures)
                 .containsExactly(PENDING, 1);
+    }
+
+    @Test
+    @DisplayName("모델 출력 실패로 예약한 재시도만 모델 출력 실패 수를 늘리고, 재처리하면 처음부터 다시 센다")
+    void countsUnusableOutputSeparately() {
+        jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
+                AiGenerationFailure.UNUSABLE_OUTPUT);
+        entityManager.clear();
+        jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
+                AiGenerationFailure.PROVIDER_ERROR);
+        entityManager.clear();
+
+        AiAutoCommentJobs.Work retried = jobs.claimPendingJob().orElseThrow();
+        assertThat(retried.attempts())
+                .extracting(AiGenerationAttempts::consecutiveFailures, AiGenerationAttempts::unusableOutputFailures)
+                .containsExactly(2, 1);
+
+        jobs.fail(retried);
+        entityManager.clear();
+        jobs.reopen(jobId);
+        assertThat(jobs.claimPendingJob().orElseThrow().attempts().unusableOutputFailures()).isZero();
     }
 
     /**
@@ -85,7 +108,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @DisplayName("다음 시도 시각이 오지 않은 작업은 선점하지 않는다")
     void skipsWorkBeforeNextAttemptTime() {
         AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
-        jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1));
+        jobs.scheduleRetry(work, LocalDateTime.now().plusMinutes(1), AiGenerationFailure.PROVIDER_ERROR);
         entityManager.clear();
 
         assertThat(jobs.claimPendingJob()).isEmpty();
@@ -95,7 +118,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
     @DisplayName("다음 시도 시각이 지난 작업은 첫 시도 시각을 유지하고 연속 실패 수를 이어 받아 다시 선점한다")
     void keepsAttemptHistory() {
         AiAutoCommentJobs.Work first = jobs.claimPendingJob().orElseThrow();
-        jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1));
+        jobs.scheduleRetry(first, LocalDateTime.now().minusSeconds(1), AiGenerationFailure.PROVIDER_ERROR);
         entityManager.clear();
 
         AiAutoCommentJobs.Work retried = jobs.claimPendingJob().orElseThrow();
@@ -111,7 +134,7 @@ class AiAutoCommentJobsTest extends IntegrationTest {
         AiAutoCommentJobs.Work work = jobs.claimPendingJob().orElseThrow();
         jobs.cancel(work);
 
-        assertThat(jobs.scheduleRetry(work, LocalDateTime.now())).isFalse();
+        assertThat(jobs.scheduleRetry(work, LocalDateTime.now(), AiGenerationFailure.PROVIDER_ERROR)).isFalse();
         assertThat(storedJob().getStatus()).isEqualTo(CANCELLED);
     }
 
@@ -139,7 +162,8 @@ class AiAutoCommentJobsTest extends IntegrationTest {
         AiAutoCommentJobs.Work recovered = jobs.claimPendingJob().orElseThrow();
 
         assertThat(recovered.attempts().consecutiveFailures()).isEqualTo(1);
-        assertThat(List.of(jobs.fail(stale), jobs.scheduleRetry(stale, LocalDateTime.now()))).containsOnly(false);
+        assertThat(List.of(jobs.fail(stale),
+                jobs.scheduleRetry(stale, LocalDateTime.now(), AiGenerationFailure.PROVIDER_ERROR))).containsOnly(false);
     }
 
     @Test

@@ -98,10 +98,12 @@ public interface AiAutoCommentJobRepository extends JpaRepository<AiAutoCommentJ
     @Query("""
             update AiAutoCommentJob job
             set job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PENDING,
-                job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1
+                job.nextAttemptAt = :nextAttemptAt, job.consecutiveFailures = job.consecutiveFailures + 1,
+                job.unusableOutputFailures = job.unusableOutputFailures + :unusableOutput
             where job.id = :jobId and job.status = yeobaek.backend.ai.domain.AiAutoCommentJob$Status.PROCESSING
                 and job.claim.count = :claimCount
             """)
     int scheduleRetry(@Param("jobId") Long jobId, @Param("claimCount") int claimCount,
-                      @Param("nextAttemptAt") LocalDateTime nextAttemptAt);
+                      @Param("nextAttemptAt") LocalDateTime nextAttemptAt,
+                      @Param("unusableOutput") int unusableOutput);
 }

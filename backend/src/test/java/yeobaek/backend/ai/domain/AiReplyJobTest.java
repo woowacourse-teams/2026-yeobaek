@@ -32,7 +32,7 @@ class AiReplyJobTest {
 
         AiGenerationAttempts attempts = job.recover(recoveredAt).orElseThrow();
 
-        assertThat(attempts).isEqualTo(new AiGenerationAttempts(STARTED_AT, 1));
+        assertThat(attempts).isEqualTo(new AiGenerationAttempts(STARTED_AT, 1, 0));
         assertThat(job.getClaim())
                 .extracting(AiJobClaim::getCount, AiJobClaim::getRecoveries, AiJobClaim::getLeaseUntil)
                 .containsExactly(2, 1, recoveredAt.plus(LEASE));
@@ -92,7 +92,7 @@ class AiReplyJobTest {
         assertThat(job.getClaim())
                 .extracting(AiJobClaim::getCount, AiJobClaim::getRecoveries, AiJobClaim::getLeaseUntil)
                 .containsExactly(claimCount, 0, null);
-        assertThat(job.startProcessing(reopenedAt)).isEqualTo(new AiGenerationAttempts(reopenedAt, 0));
+        assertThat(job.startProcessing(reopenedAt)).isEqualTo(new AiGenerationAttempts(reopenedAt, 0, 0));
         assertThat(job.getClaim().getCount()).isEqualTo(claimCount + 1);
     }
 
