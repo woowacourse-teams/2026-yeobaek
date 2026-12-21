@@ -64,6 +64,7 @@ public class AiAutoCommentJobProcessor {
     private final AuthorBookRepository authors;
     private final CommentService commentService;
     private final AiCommentGenerators generators;
+    private final AiUnusableOutputRecords unusableOutputs;
     private final PlatformTransactionManager transactionManager;
 
     public void process(Work work) {
@@ -82,8 +83,7 @@ public class AiAutoCommentJobProcessor {
             long generationStartedAt = System.nanoTime();
             PreparedComment comment = prepared.orElseThrow();
             Generated<ValidComment> generated = generators.generateAutoComment(comment.prompt(), work.attempts(),
-                    draft -> new ValidComment(comment.sentenceIdOf(draft.sentenceNumber()),
-                            validContent(draft.content())));
+                    draft -> validComment(comment, draft));
             progress.generationDurationMs = elapsedMs(generationStartedAt);
 
             Publication publication = new TransactionTemplate(transactionManager)
@@ -193,6 +193,15 @@ public class AiAutoCommentJobProcessor {
         return new PreparedComment(prompt, sentenceIds);
     }
 
+    private ValidComment validComment(PreparedComment comment, AiAutoCommentDraft draft) {
+        try {
+            return new ValidComment(comment.sentenceIdOf(draft.sentenceNumber()), validContent(draft.content()));
+        } catch (AiGenerationException exception) {
+            exception.withOutput(AiCommentOutputs.text(draft));
+            throw exception;
+        }
+    }
+
     private CommentContent validContent(String content) {
         if (content.isBlank() || content.length() > AiAutoCommentPrompt.MAX_CONTENT_LENGTH) {
             throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT,
@@ -253,6 +262,7 @@ public class AiAutoCommentJobProcessor {
     }
 
     private void fail(Work work, Progress progress, RuntimeException exception) {
+        unusableOutputs.recordAutoComment(work.id(), exception);
         LocalDateTime failedAt = LocalDateTime.now();
         Optional<LocalDateTime> nextAttemptAt = nextAttemptAt(work, exception, failedAt);
         if (nextAttemptAt.isPresent()) {

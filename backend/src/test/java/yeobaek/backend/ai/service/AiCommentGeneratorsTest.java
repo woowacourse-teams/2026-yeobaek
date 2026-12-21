@@ -278,15 +278,16 @@ class AiCommentGeneratorsTest {
     }
 
     @Test
-    @DisplayName("생성 실패에는 그 실패를 낸 서비스를 붙인다")
+    @DisplayName("생성 실패에는 그 실패를 낸 서비스와 모델을 붙인다")
     void attributesFailureToProvider() {
         given(circuits.openProviders()).willReturn(Set.of());
         given(openAi.generateReply(PROMPT))
                 .willThrow(new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT, "출력 상한에 잘림"));
 
         assertThatThrownBy(() -> generators().generateReply(PROMPT, FIRST_TRY))
-                .isInstanceOfSatisfying(AiGenerationException.class,
-                        exception -> assertThat(exception.getProvider()).isEqualTo(AiProvider.OPENAI));
+                .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(List.of(
+                        exception.getProvider(), exception.getModel()))
+                        .containsExactly(AiProvider.OPENAI, "gpt-4.1-mini"));
     }
 
     @Test

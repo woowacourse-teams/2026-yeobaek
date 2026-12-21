@@ -90,6 +90,8 @@ class AiReplyJobProcessorTest {
     private CommentService commentService;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private AiUnusableOutputRecords unusableOutputs;
     @InjectMocks
     private AiReplyJobProcessor processor;
 

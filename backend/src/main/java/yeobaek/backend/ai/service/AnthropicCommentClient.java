@@ -114,11 +114,16 @@ class AnthropicCommentClient implements AiCommentGenerator {
             throw new AiGenerationException(REFUSED, "AI가 응답을 거절했습니다.");
         }
         if (MAX_TOKENS.equals(stopReason)) {
-            throw new AiGenerationException(UNUSABLE_OUTPUT, "AI 응답이 출력 상한에 잘렸습니다.");
+            throw new AiGenerationException(UNUSABLE_OUTPUT, "AI 응답이 출력 상한에 잘렸습니다.")
+                    .withOutput(collectText(response));
         }
         if (!END_TURN.equals(stopReason)) {
             throw new AiGenerationException(INVALID_RESPONSE, "AI 응답이 완료되지 않았습니다: " + stopReason);
         }
+        return collectText(response);
+    }
+
+    private String collectText(JsonNode response) {
         var text = new StringBuilder();
         for (JsonNode block : response.path("content")) {
             if (TEXT_TYPE.equals(block.path("type").asString(""))) {

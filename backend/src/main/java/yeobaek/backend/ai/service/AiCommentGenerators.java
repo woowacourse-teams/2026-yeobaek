@@ -89,7 +89,7 @@ class AiCommentGenerators {
             record(kind, provider, exception.getFailure().name(), startedAt);
             circuits.recordFailure(provider, exception.getFailure(), exception.getRetryAfter());
             countRepeatedUnusableOutput(kind, provider, attempts, exception);
-            exception.attributedTo(provider);
+            exception.attributedTo(provider, generator.model());
             throw exception;
         }
     }

@@ -74,8 +74,9 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
 생성 호출 시간은 서비스 전환 기준(질문 답변 9초)을 정하고 다시 볼 때 쓴다. 이 지표로 알림은 열지 않는다.
 
 반복된 모델 출력 실패는 다음 서비스로 넘어가 성공해도 그 서비스의 모델이나 지침·호출 방식에 문제가 있다는 신호다.
-알림은 `repeated_unusable_outputs`가 늘면 연다. 원인은 같은 시각의 `aiReply.process`·`aiAutoComment.process`
-재시도 로그에서 `provider`와 `unusableOutputReason`으로 찾는다.
+알림은 `repeated_unusable_outputs`가 늘면 연다. 같은 시각의 `aiReply.process`·`aiAutoComment.process` 재시도 로그에서
+`provider`와 `unusableOutputReason`으로 작업 ID를 찾고, 관리자 페이지에서 그 작업을 열어 실제 출력 원문을 본다.
+출력 원문은 로그로 보내지 않고 DB에 30일 동안 둔다.
 
 ## 환경별 설정
 

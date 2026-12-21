@@ -125,8 +125,11 @@ class OpenAiCommentClient implements AiCommentGenerator {
         String status = response.path("status").asString("");
         if (INCOMPLETE_STATUS.equals(status)) {
             String reason = response.path("incomplete_details").path("reason").asString("");
-            throw new AiGenerationException(CONTENT_FILTER_REASON.equals(reason) ? REFUSED : UNUSABLE_OUTPUT,
-                    "AI 응답이 완료되지 않았습니다: " + reason);
+            if (CONTENT_FILTER_REASON.equals(reason)) {
+                throw new AiGenerationException(REFUSED, "AI 응답이 완료되지 않았습니다: " + reason);
+            }
+            throw new AiGenerationException(UNUSABLE_OUTPUT, "AI 응답이 완료되지 않았습니다: " + reason)
+                    .withOutput(replyText(response));
         }
         if (FAILED_STATUS.equals(status)) {
             throw new AiGenerationException(PROVIDER_ERROR, "AI 응답 생성에 실패했습니다.");

@@ -3,6 +3,7 @@ package yeobaek.backend.ai.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,7 +43,8 @@ class AiCommentOutputsTest {
     @DisplayName("JSON이 아니거나 필드 형식이 다르면 모델 출력 문제로 구분한다")
     void malformedDraftIsUnusableOutput(String text) {
         assertThatThrownBy(() -> AiCommentOutputs.draft(text))
-                .isInstanceOfSatisfying(AiGenerationException.class,
-                        exception -> assertThat(exception.getFailure()).isEqualTo(AiGenerationFailure.UNUSABLE_OUTPUT));
+                .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(List.of(
+                        exception.getFailure(), exception.getOutput()))
+                        .containsExactly(AiGenerationFailure.UNUSABLE_OUTPUT, text));
     }
 }

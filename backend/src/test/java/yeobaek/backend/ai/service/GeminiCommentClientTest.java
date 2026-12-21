@@ -89,7 +89,10 @@ class GeminiCommentClientTest {
         void maxTokensIsUnusableOutput() {
             server.respondWith(200, candidate("MAX_TOKENS", "잘린 답"));
 
-            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.UNUSABLE_OUTPUT);
+            assertThatThrownBy(() -> client().generateReply(REPLY_PROMPT))
+                    .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(List.of(
+                            exception.getFailure(), exception.getOutput()))
+                            .containsExactly(AiGenerationFailure.UNUSABLE_OUTPUT, "잘린 답"));
         }
 
         @Test

@@ -11,6 +11,9 @@
         outputFormat: document.getElementById('ai-job-output-format')
     };
     const requestLabels = { instructions: '지시문', input: '입력', outputFormat: '출력 형식' };
+    const unusableOutputs = document.getElementById('ai-job-unusable-outputs');
+    const unusableOutputList = document.getElementById('ai-job-unusable-output-list');
+    const responseForm = document.getElementById('ai-job-response-form');
     const response = document.getElementById('ai-job-response');
     const result = document.getElementById('ai-job-result');
     const loadButton = document.getElementById('load-ai-jobs');
@@ -80,12 +83,31 @@
             request.hidden = !generation;
             cancelReason.hidden = !!generation;
             cancelReason.textContent = generation ? '' : '생성할 대상이 없습니다: ' + found.cancelReason;
+            showUnusableOutputs(found.unusableOutputs);
+            const failed = found.job.status === 'FAILED';
+            retryButton.hidden = !failed;
+            responseForm.hidden = !failed;
             response.value = '';
             detail.hidden = false;
             showResult('작업을 불러왔습니다.', false);
         } catch (error) {
             showResult(error.message, true);
         }
+    }
+
+    function showUnusableOutputs(outputs) {
+        unusableOutputList.replaceChildren(...outputs.map(output => {
+            const item = document.createElement('div');
+            const heading = document.createElement('p');
+            heading.textContent = output.createdAt + ' · ' + output.provider
+                + (output.model ? ' (' + output.model + ')' : '') + ' · ' + output.reason;
+            const text = document.createElement('textarea');
+            text.readOnly = true;
+            text.value = output.output;
+            item.append(heading, text);
+            return item;
+        }));
+        unusableOutputs.hidden = outputs.length === 0;
     }
 
     async function run(button, action) {
@@ -113,6 +135,12 @@
         showResult('작업 ' + selected.jobId + '을 재처리 대기열에 넣었습니다.', false);
     }));
 
+    document.getElementById('ai-job-open-form').addEventListener('submit', event => {
+        event.preventDefault();
+        openJob(document.getElementById('ai-job-open-type').value,
+            Number(document.getElementById('ai-job-open-id').value));
+    });
+
     document.getElementById('copy-ai-job-request').addEventListener('click', async () => {
         const prompt = Object.entries(requestFields)
             .map(([key, field]) => '## ' + requestLabels[key] + '\n' + field.value)
@@ -125,7 +153,7 @@
         }
     });
 
-    document.getElementById('ai-job-response-form').addEventListener('submit', event => {
+    responseForm.addEventListener('submit', event => {
         event.preventDefault();
         run(submitButton, async () => {
             const submitted = await api(types[selected.type].path + selected.jobId + '/response', 'POST',

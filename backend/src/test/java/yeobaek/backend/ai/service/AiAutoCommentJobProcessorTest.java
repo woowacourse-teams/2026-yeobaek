@@ -89,6 +89,8 @@ class AiAutoCommentJobProcessorTest {
     private CommentService commentService;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private AiUnusableOutputRecords unusableOutputs;
     @InjectMocks
     private AiAutoCommentJobProcessor processor;
 
@@ -185,14 +187,17 @@ class AiAutoCommentJobProcessorTest {
         }
 
         @Test
-        @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고 모델 출력 실패로 다시 시도한다")
+        @DisplayName("AI가 범위 밖 문장 번호를 고르면 게시하지 않고, 버린 초안을 출력 실패 기록에 남기고 다시 시도한다")
         void retriesWhenSentenceNumberIsOutOfRange() {
             given(generators.generateAutoComment(any(), any(), any())).will(generated(new AiAutoCommentDraft(3, CONTENT)));
             given(jobs.scheduleRetry(sameJob(), any(), any())).willReturn(true);
 
             processor.process(WORK);
 
-            verify(jobs).scheduleRetry(sameJob(), any(), unusableOutput());
+            verify(jobs).scheduleRetry(sameJob(), any(), argThat(failure ->
+                    failure.getFailure() == AiGenerationFailure.UNUSABLE_OUTPUT
+                            && failure.getOutput().contains("\"sentenceNumber\":3")));
+            verify(unusableOutputs).recordAutoComment(eq(JOB_ID), any());
             verifyNoInteractions(commentService);
         }
 

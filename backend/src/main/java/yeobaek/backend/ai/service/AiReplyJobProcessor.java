@@ -64,6 +64,7 @@ public class AiReplyJobProcessor {
     private final AuthorBookRepository authors;
     private final CommentService commentService;
     private final AiCommentGenerators generators;
+    private final AiUnusableOutputRecords unusableOutputs;
     private final PlatformTransactionManager transactionManager;
 
     public void process(AiReplyJobs.Work work) {
@@ -254,6 +255,7 @@ public class AiReplyJobProcessor {
     }
 
     private void fail(Work work, Progress progress, RuntimeException exception) {
+        unusableOutputs.recordReply(work.id(), exception);
         LocalDateTime failedAt = LocalDateTime.now();
         Optional<LocalDateTime> nextAttemptAt = nextAttemptAt(work, exception, failedAt);
         if (nextAttemptAt.isPresent()) {
