@@ -84,8 +84,6 @@ class AiReplyJobProcessorTest {
     @Mock
     private AiReplyJobs jobs;
     @Mock
-    private OpenAiCommentClient client;
-    @Mock
     private AiCommentGenerators generators;
     @Mock
     private CommentService commentService;
@@ -264,7 +262,7 @@ class AiReplyJobProcessorTest {
             }
 
             @Test
-            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남긴다")
+            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남기고, 제공자가 알려 준 대기 시간 대신 기존 간격을 쓴다")
             void logsScheduledRetry() {
                 given(generators.generateReply(any())).willThrow(new AiGenerationException(
                         AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
@@ -276,8 +274,9 @@ class AiReplyJobProcessorTest {
                     var event = logs.event("aiReply.process", "retry");
                     assertThat(event.getLevel()).isEqualTo(Level.WARN);
                     assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "failureType"),
-                            logs.field(event, "consecutiveFailures"), logs.field(event, "retryDelayMs")))
-                            .containsExactly("PENDING", "RATE_LIMITED", 2, 2_000L);
+                            logs.field(event, "consecutiveFailures")))
+                            .containsExactly("PENDING", "RATE_LIMITED", 2);
+                    assertThat((Long) logs.field(event, "retryDelayMs")).isBetween(750L, 1_000L);
                 }
             }
 
@@ -583,7 +582,7 @@ class AiReplyJobProcessorTest {
             assertThat(request.input()).contains("앞 문단", "질문 대상 문장", "뒤 문단");
             assertThat(request.outputFormat()).contains("1000자 이내");
             assertThat(request.isCancelled()).isFalse();
-            verifyNoInteractions(client, jobs);
+            verifyNoInteractions(generators, jobs);
         }
     }
 
@@ -595,7 +594,7 @@ class AiReplyJobProcessorTest {
         given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.empty());
 
         assertThat(processor.requestOf(job)).isEqualTo(new AiGenerationRequest(null, null, null, "question_deleted"));
-        verifyNoInteractions(client);
+        verifyNoInteractions(generators);
     }
 
     @Nested

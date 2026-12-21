@@ -40,12 +40,12 @@ class AiProviderCircuitsTest extends IntegrationTest {
         circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.PROVIDER_ERROR, null);
         circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.NO_RESPONSE, null);
         assertThat(circuits.openProviders()).isEmpty();
-        circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.RATE_LIMITED, null);
+        circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.INVALID_RESPONSE, null);
 
         assertThat(circuits.openProviders()).containsExactly(AiProvider.OPENAI);
         assertThat(openings.findAll()).singleElement().satisfies(opening -> {
             assertThat(opening.getProvider()).isEqualTo(AiProvider.OPENAI);
-            assertThat(opening.getCause()).isEqualTo("RATE_LIMITED");
+            assertThat(opening.getCause()).isEqualTo("INVALID_RESPONSE");
             assertThat(opening.getOpenedAt()).isAfterOrEqualTo(before);
             assertThat(opening.getClosedAt()).isNull();
         });
@@ -118,6 +118,25 @@ class AiProviderCircuitsTest extends IntegrationTest {
         assertThat(circuits.openProviders()).containsExactly(AiProvider.ANTHROPIC);
         assertThat(circuit(AiProvider.ANTHROPIC).getNextProbeAt()).isAfterOrEqualTo(before.plusMinutes(5));
         assertThat(circuits.probesDueAt(LocalDateTime.now())).isEmpty();
+    }
+
+    /**
+     * 목적: 제공자가 기다릴 시간을 알려 주면, 그동안 작업이 그 제공자를 거치지 않고 다른 제공자로 가게 한다.
+     * 방법: 연속 실패로 세는 실패라도 대기 시간이 있으면 한 번에 끊고 그 시각에 회복을 확인하는지,
+     *      속도 제한은 대기 시간이 없어도 한 번에 끊는지 확인한다.
+     * 근거: backend/docs/비기능_요구사항.md의 AI 서비스 장애 전환.
+     */
+    @Test
+    @DisplayName("대기 시간을 알려 준 실패와 속도 제한은 한 번에 끊는다")
+    void opensImmediatelyWhenProviderAsksToWait() {
+        LocalDateTime before = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+
+        circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.PROVIDER_ERROR, Duration.ofMinutes(2));
+        circuits.recordFailure(AiProvider.GEMINI, AiGenerationFailure.RATE_LIMITED, null);
+
+        assertThat(circuits.openProviders()).containsExactlyInAnyOrder(AiProvider.OPENAI, AiProvider.GEMINI);
+        assertThat(circuit(AiProvider.OPENAI).getNextProbeAt()).isAfterOrEqualTo(before.plusMinutes(2));
+        assertThat(circuit(AiProvider.GEMINI).getNextProbeAt()).isBefore(before.plusMinutes(1));
     }
 
     /**

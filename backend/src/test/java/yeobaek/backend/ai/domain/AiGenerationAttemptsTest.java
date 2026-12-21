@@ -21,7 +21,7 @@ class AiGenerationAttemptsTest {
     void doublesReplyDelayUpToOneMinute(int failures, long expectedMillis) {
         var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, failures - 1);
 
-        assertThat(nextAttemptAt(attempts, FAILED_AT, null, AiRetryJitter.NONE))
+        assertThat(nextAttemptAt(attempts, FAILED_AT, AiRetryJitter.NONE))
                 .contains(FAILED_AT.plus(Duration.ofMillis(expectedMillis)));
     }
 
@@ -30,17 +30,8 @@ class AiGenerationAttemptsTest {
     void shortensDelayByJitter() {
         var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, 10);
 
-        assertThat(nextAttemptAt(attempts, FAILED_AT, null, new AiRetryJitter(0.4)))
+        assertThat(nextAttemptAt(attempts, FAILED_AT, new AiRetryJitter(0.4)))
                 .contains(FAILED_AT.plusSeconds(54));
-    }
-
-    @Test
-    @DisplayName("제공자가 기다릴 시간을 알려 주면 지터 없이 그 시간 뒤에 다시 시도한다")
-    void followsRetryAfter() {
-        var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, 0);
-
-        assertThat(nextAttemptAt(attempts, FAILED_AT, Duration.ofMinutes(3), new AiRetryJitter(0.5)))
-                .contains(FAILED_AT.plusMinutes(3));
     }
 
     @Test
@@ -49,12 +40,12 @@ class AiGenerationAttemptsTest {
         var attempts = new AiGenerationAttempts(FIRST_ATTEMPTED_AT, 25);
         LocalDateTime periodEnd = FIRST_ATTEMPTED_AT.plusHours(4);
 
-        assertThat(nextAttemptAt(attempts, periodEnd, null, AiRetryJitter.NONE)).isEmpty();
-        assertThat(nextAttemptAt(attempts, periodEnd.minusSeconds(1), null, AiRetryJitter.NONE)).isPresent();
+        assertThat(nextAttemptAt(attempts, periodEnd, AiRetryJitter.NONE)).isEmpty();
+        assertThat(nextAttemptAt(attempts, periodEnd.minusSeconds(1), AiRetryJitter.NONE)).isPresent();
     }
 
     private Optional<LocalDateTime> nextAttemptAt(AiGenerationAttempts attempts, LocalDateTime failedAt,
-                                                  Duration retryAfter, AiRetryJitter jitter) {
-        return attempts.nextAttemptAfterFailure(AiRetryBackoff.REPLY, failedAt, retryAfter, jitter);
+                                                  AiRetryJitter jitter) {
+        return attempts.nextAttemptAfterFailure(AiRetryBackoff.REPLY, failedAt, jitter);
     }
 }

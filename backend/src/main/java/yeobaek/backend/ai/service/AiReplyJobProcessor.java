@@ -64,7 +64,6 @@ public class AiReplyJobProcessor {
     private final AuthorBookRepository authors;
     private final CommentService commentService;
     private final AiCommentGenerators generators;
-    private final OpenAiCommentClient client;
     private final PlatformTransactionManager transactionManager;
 
     public void process(AiReplyJobs.Work work) {
@@ -293,7 +292,7 @@ public class AiReplyJobProcessor {
             return Optional.empty();
         }
         return work.attempts().nextAttemptAfterFailure(
-                AiRetryBackoff.REPLY, failedAt, generation.getRetryAfter(), AiRetryJitter.random());
+                AiRetryBackoff.REPLY, failedAt, AiRetryJitter.random());
     }
 
     private void retry(Work work, Progress progress, RuntimeException exception, LocalDateTime failedAt,

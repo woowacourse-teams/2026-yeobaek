@@ -81,8 +81,6 @@ class AiAutoCommentJobProcessorTest {
     @Mock
     private AiAutoCommentJobs jobs;
     @Mock
-    private OpenAiCommentClient client;
-    @Mock
     private AiCommentGenerators generators;
     @Mock
     private CommentService commentService;
@@ -116,7 +114,7 @@ class AiAutoCommentJobProcessorTest {
         assertThat(processor.requestOf(
                 new AiAutoCommentJob(AI_PARTICIPANT_ID, new PassageRange(2, 3), LocalDateTime.now())))
                 .isEqualTo(new AiGenerationRequest(null, null, null, "ai_expelled"));
-        verifyNoInteractions(client);
+        verifyNoInteractions(generators);
     }
 
     @Test
@@ -253,7 +251,7 @@ class AiAutoCommentJobProcessorTest {
             }
 
             @Test
-            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남긴다")
+            @DisplayName("재시도를 예약하면 WARN 로그에 연속 실패 수와 대기 시간을 남기고, 제공자가 알려 준 대기 시간 대신 기존 간격을 쓴다")
             void logsScheduledRetry() {
                 given(generators.generateAutoComment(any())).willThrow(new AiGenerationException(
                         AiGenerationFailure.RATE_LIMITED, "요청 한도 초과", 429, Duration.ofSeconds(2), null));
@@ -265,8 +263,9 @@ class AiAutoCommentJobProcessorTest {
                     var event = logs.event("aiAutoComment.process", "retry");
                     assertThat(event.getLevel()).isEqualTo(Level.WARN);
                     assertThat(List.of(logs.field(event, "jobStatus"), logs.field(event, "failureType"),
-                            logs.field(event, "consecutiveFailures"), logs.field(event, "retryDelayMs")))
-                            .containsExactly("PENDING", "RATE_LIMITED", 2, 2_000L);
+                            logs.field(event, "consecutiveFailures")))
+                            .containsExactly("PENDING", "RATE_LIMITED", 2);
+                    assertThat((Long) logs.field(event, "retryDelayMs")).isBetween(750L, 1_000L);
                 }
             }
 
@@ -469,7 +468,7 @@ class AiAutoCommentJobProcessorTest {
             assertThat(request.input()).contains("[1] 첫 문장이다.", "[2] 둘째 문장이다.");
             assertThat(request.outputFormat()).contains("\"sentenceNumber\"", "\"content\"");
             assertThat(request.isCancelled()).isFalse();
-            verifyNoInteractions(client);
+            verifyNoInteractions(generators);
         }
 
         /**

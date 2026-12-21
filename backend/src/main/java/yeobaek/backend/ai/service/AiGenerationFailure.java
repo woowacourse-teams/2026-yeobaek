@@ -12,7 +12,6 @@ import lombok.RequiredArgsConstructor;
 enum AiGenerationFailure {
 
     NOT_SENT(Retry.SAFE, Circuit.COUNT),
-    RATE_LIMITED(Retry.SAFE, Circuit.COUNT),
     NO_RESPONSE(Retry.BILLING_RISK, Circuit.COUNT),
     // OpenAI 문서에 5XX 요청의 과금 여부가 없어, 요청이 처리됐을 수 있다고 본다.
     PROVIDER_ERROR(Retry.BILLING_RISK, Circuit.COUNT),
@@ -21,7 +20,8 @@ enum AiGenerationFailure {
     // 제공자는 정상 응답했지만 모델 출력이 지침을 어겼다(출력 상한 잘림·길이 초과·없는 문장 번호).
     // 제공자를 바꿔도 풀리지 않으므로 브레이커에 세지 않고 그 작업만 다시 시도한다.
     UNUSABLE_OUTPUT(Retry.BILLED_AGAIN, Circuit.IGNORE),
-    // 계정 문제는 같은 제공자로는 풀리지 않지만, 제공자를 끊으면 다음 시도가 다른 제공자로 간다.
+    // 계정 단위로 걸리는 실패라 한 번만 나도 그 제공자를 끊고, 다음 시도는 다른 제공자로 간다.
+    RATE_LIMITED(Retry.SAFE, Circuit.OPEN),
     QUOTA_EXCEEDED(Retry.SAFE, Circuit.OPEN),
     UNAUTHORIZED(Retry.SAFE, Circuit.OPEN),
     INVALID_REQUEST(Retry.NONE, Circuit.IGNORE),
