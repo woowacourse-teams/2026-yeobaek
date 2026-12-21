@@ -84,7 +84,7 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
 [개발 Collector](../infra/dev/otel-collector.yaml), 운영은
 [운영 Compose](../infra/prod/docker-compose.prod.yml)와
 [운영 Collector](../infra/prod/otel-collector.yaml)를 사용한다.
-파일 배치·적용·백업·복구는 [배포 가이드](배포_가이드.md)를 따른다.
+신규 설치는 [서버 파일 배치](서버_구축과_이전.md#서버-파일)를, 기존 환경의 변경과 복구는 [배포 가이드](배포_가이드.md#서버-설정-변경)를 따른다.
 
 - 개발은 `dev`, 운영은 `prod` 프로필을 사용한다.
 - 두 환경 모두 `OBSERVABILITY_ENABLED=true`, `OBSERVABILITY_OTLP_ENDPOINT=http://otel-collector:4318`을 사용한다.
@@ -95,7 +95,7 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
   `BETTER_STACK_INFRA_*`는 인프라 소스의 URL·토큰이며 환경별 실제 값은 서로 다르다.
   endpoint는 `/v1/*`를 붙이지 않은 OTLP base URL이다. 앱에는 Better Stack 토큰을 전달하지 않는다.
 - `MYSQL_MONITOR_PASSWORD`는 `otel_monitor` 계정의 비밀번호다. 계정·권한은 별도 준비하고,
-  MySQL CPU 계측 활성화는 배포 가이드의 SQL과 시작 옵션으로 관리한다.
+  MySQL CPU 계측 활성화는 [관측 설정](서버_구축과_이전.md#관측-설정)의 SQL과 시작 옵션으로 관리한다.
 
 ## 배포 후 수신 확인
 
