@@ -84,8 +84,6 @@ class AiReplyJobProcessorTest {
     @Mock
     private AiReplyJobs jobs;
     @Mock
-    private OpenAiCommentClient client;
-    @Mock
     private AiCommentGenerators generators;
     @Mock
     private CommentService commentService;
@@ -584,7 +582,7 @@ class AiReplyJobProcessorTest {
             assertThat(request.input()).contains("앞 문단", "질문 대상 문장", "뒤 문단");
             assertThat(request.outputFormat()).contains("1000자 이내");
             assertThat(request.isCancelled()).isFalse();
-            verifyNoInteractions(client, jobs);
+            verifyNoInteractions(generators, jobs);
         }
     }
 
@@ -596,7 +594,7 @@ class AiReplyJobProcessorTest {
         given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.empty());
 
         assertThat(processor.requestOf(job)).isEqualTo(new AiGenerationRequest(null, null, null, "question_deleted"));
-        verifyNoInteractions(client);
+        verifyNoInteractions(generators);
     }
 
     @Nested

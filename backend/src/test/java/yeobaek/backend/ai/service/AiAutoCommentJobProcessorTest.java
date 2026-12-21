@@ -81,8 +81,6 @@ class AiAutoCommentJobProcessorTest {
     @Mock
     private AiAutoCommentJobs jobs;
     @Mock
-    private OpenAiCommentClient client;
-    @Mock
     private AiCommentGenerators generators;
     @Mock
     private CommentService commentService;
@@ -116,7 +114,7 @@ class AiAutoCommentJobProcessorTest {
         assertThat(processor.requestOf(
                 new AiAutoCommentJob(AI_PARTICIPANT_ID, new PassageRange(2, 3), LocalDateTime.now())))
                 .isEqualTo(new AiGenerationRequest(null, null, null, "ai_expelled"));
-        verifyNoInteractions(client);
+        verifyNoInteractions(generators);
     }
 
     @Test
@@ -470,7 +468,7 @@ class AiAutoCommentJobProcessorTest {
             assertThat(request.input()).contains("[1] 첫 문장이다.", "[2] 둘째 문장이다.");
             assertThat(request.outputFormat()).contains("\"sentenceNumber\"", "\"content\"");
             assertThat(request.isCancelled()).isFalse();
-            verifyNoInteractions(client);
+            verifyNoInteractions(generators);
         }
 
         /**

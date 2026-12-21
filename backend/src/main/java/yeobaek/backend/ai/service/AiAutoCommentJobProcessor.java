@@ -64,7 +64,6 @@ public class AiAutoCommentJobProcessor {
     private final AuthorBookRepository authors;
     private final CommentService commentService;
     private final AiCommentGenerators generators;
-    private final OpenAiCommentClient client;
     private final PlatformTransactionManager transactionManager;
 
     public void process(Work work) {
