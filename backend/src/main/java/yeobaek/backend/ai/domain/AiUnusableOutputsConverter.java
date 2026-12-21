@@ -7,7 +7,6 @@ import java.util.EnumMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-// "OPENAI:3,ANTHROPIC:1"처럼 제공자 순서대로 저장한다. 실패가 없으면 빈 문자열이다.
 @Converter
 public class AiUnusableOutputsConverter implements AttributeConverter<AiUnusableOutputs, String> {
 

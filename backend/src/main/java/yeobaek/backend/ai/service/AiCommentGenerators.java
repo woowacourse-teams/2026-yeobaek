@@ -90,7 +90,6 @@ class AiCommentGenerators {
         }
     }
 
-    // 모든 제공자에게 물어본 경우만 출력 실패로 끝내고, 남은 제공자가 끊겨 못 쓰는 경우는 제공자 장애로 끝낸다.
     private AiCommentGenerator generatorFor(AiGenerationAttempts attempts) {
         List<AiCommentGenerator> configured = generators.stream().filter(AiCommentGenerator::isConfigured).toList();
         List<AiCommentGenerator> remaining = configured.stream()
@@ -123,7 +122,6 @@ class AiCommentGenerators {
 
     record Generated<T>(T result, AiGenerationOrigin origin) {
 
-        // 생성 뒤 검증에서 쓸 수 없다고 판단한 출력도 그 출력을 낸 제공자의 실패로 센다.
         AiGenerationException attribute(AiGenerationException exception) {
             return exception.attributedTo(AiProvider.valueOf(origin.source().name()));
         }

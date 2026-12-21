@@ -29,11 +29,8 @@ class AiGenerationException extends RuntimeException {
         this.retryAfter = retryAfter;
     }
 
-    // 실패를 처음 낸 제공자만 남긴다.
     AiGenerationException attributedTo(AiProvider provider) {
-        if (this.provider == null) {
-            this.provider = provider;
-        }
+        this.provider = provider;
         return this;
     }
 
