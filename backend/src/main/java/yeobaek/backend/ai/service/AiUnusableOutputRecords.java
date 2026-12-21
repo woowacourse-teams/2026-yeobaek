@@ -20,7 +20,7 @@ import yeobaek.backend.ai.repository.AiUnusableOutputRepository;
 @RequiredArgsConstructor
 public class AiUnusableOutputRecords {
 
-    // 알림을 받고 원인을 살펴보기에 충분한 기간만 둔다. 지운 질문에서 나온 출력도 이 기간이 지나면 남지 않는다.
+    // 알림을 받고 원인을 살펴보는 데만 쓴다. 이 기간이 지난 기록은 활용할 곳이 없어 쌓이지 않게 지운다.
     static final Duration RETENTION = Duration.ofDays(30);
     private static final String RECORD_OPERATION = "aiUnusableOutput.record";
     private static final String PURGE_OPERATION = "aiUnusableOutput.purge";
