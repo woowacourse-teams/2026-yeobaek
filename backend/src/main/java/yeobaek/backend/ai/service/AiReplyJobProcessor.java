@@ -331,6 +331,13 @@ public class AiReplyJobProcessor {
         LoggingEventBuilder detailed = event.addKeyValue("errorType", exception.getClass().getSimpleName());
         if (exception instanceof AiGenerationException generation) {
             detailed = detailed.addKeyValue("failureType", generation.getFailure().name());
+            // 모델 출력 실패의 사유는 고정 문구와 종료 사유로만 만들어 원문이 섞이지 않는다.
+            if (generation.getFailure() == AiGenerationFailure.UNUSABLE_OUTPUT) {
+                detailed = detailed.addKeyValue("unusableOutputReason", generation.getMessage());
+            }
+            if (generation.getProvider() != null) {
+                detailed = detailed.addKeyValue("provider", generation.getProvider().name());
+            }
             if (generation.getProviderStatus() != null) {
                 detailed = detailed.addKeyValue("providerStatus", generation.getProviderStatus());
             }

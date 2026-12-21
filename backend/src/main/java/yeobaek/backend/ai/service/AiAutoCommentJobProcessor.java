@@ -80,13 +80,15 @@ public class AiAutoCommentJobProcessor {
             }
 
             long generationStartedAt = System.nanoTime();
-            Generated<AiAutoCommentDraft> generated = generators.generateAutoComment(prepared.orElseThrow().prompt(),
-                    work.attempts());
+            PreparedComment comment = prepared.orElseThrow();
+            Generated<ValidComment> generated = generators.generateAutoComment(comment.prompt(), work.attempts(),
+                    draft -> new ValidComment(comment.sentenceIdOf(draft.sentenceNumber()),
+                            validContent(draft.content())));
             progress.generationDurationMs = elapsedMs(generationStartedAt);
-            ValidComment comment = validComment(prepared.orElseThrow(), generated);
 
             Publication publication = new TransactionTemplate(transactionManager)
-                    .execute(status -> publish(work, comment.sentenceId(), comment.content(), generated.origin()));
+                    .execute(status -> publish(work, generated.result().sentenceId(), generated.result().content(),
+                            generated.origin()));
             if (publication == Publication.PUBLISHED_BY_ANOTHER_CLAIM) {
                 logPublishedByAnotherClaim(work, progress);
                 return;
@@ -189,15 +191,6 @@ public class AiAutoCommentJobProcessor {
         var prompt = new AiAutoCommentPrompt(participant.getPersona().getInstructions(), book.getTitle().value(),
                 authorNames, previousParagraph, paragraphs);
         return new PreparedComment(prompt, sentenceIds);
-    }
-
-    private ValidComment validComment(PreparedComment prepared, Generated<AiAutoCommentDraft> generated) {
-        AiAutoCommentDraft draft = generated.result();
-        try {
-            return new ValidComment(prepared.sentenceIdOf(draft.sentenceNumber()), validContent(draft.content()));
-        } catch (AiGenerationException exception) {
-            throw generated.attribute(exception);
-        }
     }
 
     private CommentContent validContent(String content) {
@@ -337,6 +330,13 @@ public class AiAutoCommentJobProcessor {
         LoggingEventBuilder detailed = event.addKeyValue("errorType", exception.getClass().getSimpleName());
         if (exception instanceof AiGenerationException generation) {
             detailed = detailed.addKeyValue("failureType", generation.getFailure().name());
+            // 모델 출력 실패의 사유는 고정 문구와 종료 사유로만 만들어 원문이 섞이지 않는다.
+            if (generation.getFailure() == AiGenerationFailure.UNUSABLE_OUTPUT) {
+                detailed = detailed.addKeyValue("unusableOutputReason", generation.getMessage());
+            }
+            if (generation.getProvider() != null) {
+                detailed = detailed.addKeyValue("provider", generation.getProvider().name());
+            }
             if (generation.getProviderStatus() != null) {
                 detailed = detailed.addKeyValue("providerStatus", generation.getProviderStatus());
             }
