@@ -534,7 +534,6 @@ class AiAutoCommentJobProcessorTest {
                 new AiGenerationAttempts(firstAttemptedAt, failures, AiUnusableOutputs.NONE));
     }
 
-    // 생성기는 AI가 만든 초안에 프로세서의 검증을 적용한 결과를 돌려준다.
     private static Answer<AiCommentGenerators.Generated<?>> generated(AiAutoCommentDraft draft) {
         return invocation -> {
             Function<AiAutoCommentDraft, ?> validate = invocation.getArgument(2);

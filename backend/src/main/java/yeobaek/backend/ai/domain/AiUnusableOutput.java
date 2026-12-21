@@ -15,7 +15,6 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-// 모델 출력은 매번 달라 다시 호출해도 같은 실패가 재현되지 않으므로, 실패한 출력을 그대로 남긴다.
 @Entity
 @Table(name = "ai_unusable_outputs")
 @Getter

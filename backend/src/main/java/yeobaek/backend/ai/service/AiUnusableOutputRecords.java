@@ -20,7 +20,6 @@ import yeobaek.backend.ai.repository.AiUnusableOutputRepository;
 @RequiredArgsConstructor
 public class AiUnusableOutputRecords {
 
-    // 알림을 받고 원인을 살펴보는 데만 쓴다. 이 기간이 지난 기록은 활용할 곳이 없어 쌓이지 않게 지운다.
     static final Duration RETENTION = Duration.ofDays(30);
     private static final String RECORD_OPERATION = "aiUnusableOutput.record";
     private static final String PURGE_OPERATION = "aiUnusableOutput.purge";
@@ -66,7 +65,6 @@ public class AiUnusableOutputRecords {
         return Optional.empty();
     }
 
-    // 기록하지 못해도 작업의 재시도·실패 처리는 이어 간다.
     private void save(AiUnusableOutput output) {
         try {
             outputs.save(output);

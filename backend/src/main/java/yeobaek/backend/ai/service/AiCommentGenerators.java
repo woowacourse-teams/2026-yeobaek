@@ -112,7 +112,6 @@ class AiCommentGenerators {
                         "사용할 수 있는 AI 제공자가 없습니다."));
     }
 
-    // 같은 서비스가 한 작업에서 쓸 수 없는 출력을 거듭 내면 모델이나 지침·호출 방식을 관리자가 살펴야 한다.
     private void countRepeatedUnusableOutput(String kind, AiProvider provider, AiGenerationAttempts attempts,
                                              AiGenerationException exception) {
         if (exception.getFailure() != AiGenerationFailure.UNUSABLE_OUTPUT

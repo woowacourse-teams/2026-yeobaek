@@ -303,11 +303,6 @@ class AiCommentGeneratorsTest {
                 .timer().count()).isEqualTo(1);
     }
 
-    /**
-     * 목적: 생성 뒤 검증에서 쓸 수 없다고 판단한 출력도 그 출력을 낸 서비스의 실패로 남겨, 관리자가 원인을 찾을 수 있게 한다.
-     * 방법: 검증이 모델 출력 실패를 내면 실패에 서비스를 붙이고 호출 지표에 실패 분류로 남는지 확인한다.
-     * 근거: docs/Better_Stack_연동.md의 AI 생성 작업 지표.
-     */
     @Test
     @DisplayName("생성 뒤 검증이 출력을 쓸 수 없다고 판단하면 그 서비스의 모델 출력 실패로 남긴다")
     void recordsValidationFailureAsProviderUnusableOutput() {
@@ -323,11 +318,6 @@ class AiCommentGeneratorsTest {
                 .timer().count()).isEqualTo(1);
     }
 
-    /**
-     * 목적: 같은 서비스가 한 작업에서 쓸 수 없는 출력을 거듭 내면 관리자가 모델이나 지침·호출 방식을 살펴볼 수 있게 한다.
-     * 방법: 그 작업에서 그 서비스의 모델 출력 실패가 정해진 횟수에 이르는 순간에만 지표가 오르는지 확인한다.
-     * 근거: docs/Better_Stack_연동.md의 AI 생성 작업 지표.
-     */
     @ParameterizedTest(name = "이전 실패 {0} → 지표 {1}")
     @CsvSource({"OPENAI=1, 0", "OPENAI=2, 1", "ANTHROPIC=2, 0"})
     @DisplayName("한 작업에서 같은 서비스의 모델 출력 실패가 3번째가 되면 반복 실패 지표를 올린다")

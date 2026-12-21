@@ -39,7 +39,6 @@ final class AiCommentOutputs {
         return new AiAutoCommentDraft(sentenceNumber.asInt(), content.asString().strip());
     }
 
-    // 생성 뒤 검증에서 버린 초안도 모델이 낸 형식 그대로 다시 볼 수 있게 한다.
     static String text(AiAutoCommentDraft draft) {
         return AiHttp.jsonMapper().writeValueAsString(draft);
     }

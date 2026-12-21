@@ -47,11 +47,6 @@ class AiUnusableOutputRecordsTest extends IntegrationTest {
         jobId = job.getId();
     }
 
-    /**
-     * 목적: 모델 출력은 매번 달라 다시 호출해도 재현되지 않으므로, 관리자가 실제로 나온 출력을 보고 원인을 고칠 수 있게 한다.
-     * 방법: 모델 출력 실패를 낸 서비스·모델·사유·출력을 작업에 묶어 저장하고 작업으로 다시 읽는지 확인한다.
-     * 근거: docs/Better_Stack_연동.md의 AI 생성 작업 지표.
-     */
     @Test
     @DisplayName("모델 출력 실패의 서비스·모델·사유·출력 원문을 작업에 묶어 남긴다")
     void recordsUnusableOutput() {
