@@ -55,7 +55,32 @@
             </div>
         </div>
     </section>
-    <footer>여백 관리자 · 통계는 조회 시점의 현황이며 과거 이력을 나타내지 않습니다.</footer>
+    <section class="data-panel" aria-labelledby="ai-providers-heading" id="ai-providers-panel">
+        <div class="section-header"><div><p class="eyebrow">04 / AI 제공자</p><h2 id="ai-providers-heading">AI 제공자 차단 이력</h2></div><button type="button" class="secondary" id="refresh-ai-providers">AI 제공자 새로고침</button></div>
+        <p class="section-note">AI 응답을 만드는 제공자가 연속 실패로 막혔던 기록입니다. 키가 없는 제공자는 막힌 것으로 기록되지 않으므로, 값은 막힌 제공자 수입니다. 몇 초짜리 차단도 그대로 셉니다.</p>
+        <p id="ai-providers-status" class="status" role="status" aria-live="polite">관리자 토큰을 입력한 뒤 조회해 주세요.</p>
+        <div id="ai-providers-content" hidden>
+            <h3>현재 상태</h3>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="제공자별 현재 상태"><table><caption class="sr-only">AI 제공자별 현재 차단 상태</caption><thead><tr><th scope="col">제공자</th><th scope="col">상태</th><th scope="col">막힌 시각</th><th scope="col">원인</th><th scope="col">다음 회복 확인</th></tr></thead><tbody id="ai-providers-body"></tbody></table></div>
+
+            <h3 class="subsection">최근 12개월 제공자별 차단</h3>
+            <p class="section-note">칸마다 차단 횟수, 총 차단 시간, 가용률(1 − 차단 시간 / 그 달 경과 시간)입니다. 여러 달에 걸친 차단은 걸친 달마다 한 번씩 세고 시간은 달마다 나눕니다. 이번 달은 지금까지를 기준으로 합니다.</p>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="제공자별 월간 차단"><table class="monthly"><caption class="sr-only">AI 제공자별 월간 차단 횟수, 시간, 가용률</caption><thead><tr id="ai-monthly-head"></tr></thead><tbody id="ai-monthly-body"></tbody></table></div>
+
+            <h3 class="subsection">최근 12개월 동시 차단</h3>
+            <p class="section-note">k곳 이상이 동시에 막혀 있던 누적 시간과 그 달 대비 비율입니다. 제공자가 k곳뿐이었다면 AI 응답이 멈췄을 시간으로 읽을 수 있고, 마지막 행은 모두 막힌 시간입니다.</p>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="월간 동시 차단"><table class="monthly"><caption class="sr-only">k곳 이상 동시 차단 월간 시간과 비율</caption><thead><tr id="ai-concurrent-head"></tr></thead><tbody id="ai-concurrent-body"></tbody></table></div>
+
+            <h3 class="subsection">월별 상세</h3>
+            <div class="month-picker"><label for="ai-month">조회할 달</label><select id="ai-month"></select></div>
+            <p id="ai-month-status" class="status" role="status" aria-live="polite">달을 고르면 그 달의 차단 이력을 보여 줍니다.</p>
+            <div id="ai-month-content" hidden>
+                <div class="table-scroll" tabindex="0" role="region" aria-label="동시 차단 구간"><table><caption class="sr-only">고른 달의 k곳 이상 동시 차단 구간 수와 최장 구간</caption><thead><tr><th scope="col">동시 차단</th><th scope="col" class="number">구간 수</th><th scope="col" class="number">최장 구간</th><th scope="col">최장 구간 시작</th></tr></thead><tbody id="ai-segments-body"></tbody></table></div>
+                <div class="table-scroll" tabindex="0" role="region" aria-label="차단 이력"><table><caption class="sr-only">고른 달의 차단 이력, 최근순</caption><thead><tr><th scope="col">제공자</th><th scope="col">원인</th><th scope="col">시작</th><th scope="col">종료</th><th scope="col" class="number">지속 시간</th></tr></thead><tbody id="ai-openings-body"></tbody></table></div>
+            </div>
+        </div>
+    </section>
+    <footer>여백 관리자 · 모임·도서·회원 통계는 조회 시점의 현황이며, AI 제공자 차단 이력만 과거 기록을 보여 줍니다.</footer>
 </main>
 </body>
 </html>
