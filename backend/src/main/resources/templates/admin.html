@@ -159,6 +159,17 @@
     <p>재처리는 처음 접수된 상태로 되돌려 워커가 다시 생성하게 합니다. 재처리로 풀 수 없으면 지시문·입력·출력 형식을 다른 AI 도구에 넣고,
         받은 응답 원문을 제출해 게시합니다. 세부 실패 원인은 로그에서 작업 ID로 찾습니다.</p>
     <button type="button" id="load-ai-jobs">실패 작업 불러오기</button>
+    <form id="ai-job-open-form">
+        <p>다른 AI 서비스로 넘어가 성공한 작업처럼 목록에 없는 작업은 로그의 작업 ID로 엽니다.</p>
+        <label for="ai-job-open-type">종류</label>
+        <select id="ai-job-open-type">
+            <option value="reply">답변</option>
+            <option value="autoComment">자동 댓글</option>
+        </select>
+        <label for="ai-job-open-id">작업 ID</label>
+        <input id="ai-job-open-id" type="number" min="1" required>
+        <button type="submit">작업 열기</button>
+    </form>
     <div class="inventory-table-scroll">
         <table>
             <thead>
@@ -171,6 +182,10 @@
         <h3 id="ai-job-title"></h3>
         <p id="ai-job-warning" class="error" hidden>서버 중단 복구 상한에 이른 작업입니다. 원인을 고치지 않고 재처리하면 서버를 다시 멈출 수 있습니다.</p>
         <button type="button" id="retry-ai-job">재처리</button>
+        <div id="ai-job-unusable-outputs" hidden>
+            <h4>쓸 수 없던 출력 (최근 30일)</h4>
+            <div id="ai-job-unusable-output-list"></div>
+        </div>
         <p id="ai-job-cancel-reason" hidden></p>
         <div id="ai-job-request">
             <p>워커가 AI 서비스에 보내는 요청입니다. 조회 시점의 데이터로 만듭니다.</p>

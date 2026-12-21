@@ -20,6 +20,7 @@ import yeobaek.backend.comment.domain.vo.CommentContent;
 class AiCommentGenerators {
 
     static final String GENERATION_DURATION = "yeobaek.ai.generation.duration";
+    static final String REPEATED_UNUSABLE_OUTPUTS = "yeobaek.ai.generation.repeated_unusable_outputs";
     // 같은 입력에 쓸 수 없는 출력이 반복되면 그 작업만 다음 제공자로 넘긴다. 같은 모델도 출력이 매번 달라 몇 번은 다시 시도한다.
     static final int UNUSABLE_OUTPUTS_PER_PROVIDER = 3;
     // 답변 대기 화면이 길어지는 것을 장애로 본다. 결과는 버리지 않고 쓴다.
@@ -60,8 +61,10 @@ class AiCommentGenerators {
     }
 
     // 자동 댓글은 기다리는 사용자가 없어 응답 대기 상한(30초)을 넘긴 경우만 실패로 센다.
-    Generated<AiAutoCommentDraft> generateAutoComment(AiAutoCommentPrompt prompt, AiGenerationAttempts attempts) {
-        return generate("auto_comment", null, attempts, generator -> generator.generateAutoComment(prompt));
+    <T> Generated<T> generateAutoComment(AiAutoCommentPrompt prompt, AiGenerationAttempts attempts,
+                                         Function<AiAutoCommentDraft, T> validate) {
+        return generate("auto_comment", null, attempts,
+                generator -> validate.apply(generator.generateAutoComment(prompt)));
     }
 
     Optional<AiCommentGenerator> generatorOf(AiProvider provider) {
@@ -85,7 +88,8 @@ class AiCommentGenerators {
         } catch (AiGenerationException exception) {
             record(kind, provider, exception.getFailure().name(), startedAt);
             circuits.recordFailure(provider, exception.getFailure(), exception.getRetryAfter());
-            exception.attributedTo(provider);
+            countRepeatedUnusableOutput(kind, provider, attempts, exception);
+            exception.attributedTo(provider, generator.model());
             throw exception;
         }
     }
@@ -108,6 +112,15 @@ class AiCommentGenerators {
                         "사용할 수 있는 AI 제공자가 없습니다."));
     }
 
+    private void countRepeatedUnusableOutput(String kind, AiProvider provider, AiGenerationAttempts attempts,
+                                             AiGenerationException exception) {
+        if (exception.getFailure() != AiGenerationFailure.UNUSABLE_OUTPUT
+                || attempts.unusableOutputs().of(provider) + 1 != UNUSABLE_OUTPUTS_PER_PROVIDER) {
+            return;
+        }
+        registry.counter(REPEATED_UNUSABLE_OUTPUTS, "kind", kind, "provider", provider.name()).increment();
+    }
+
     private Duration record(String kind, AiProvider provider, String result, long startedAt) {
         Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
         Timer.builder(GENERATION_DURATION)
@@ -121,9 +134,5 @@ class AiCommentGenerators {
     }
 
     record Generated<T>(T result, AiGenerationOrigin origin) {
-
-        AiGenerationException attribute(AiGenerationException exception) {
-            return exception.attributedTo(AiProvider.valueOf(origin.source().name()));
-        }
     }
 }

@@ -186,12 +186,16 @@ class OpenAiCommentClientTest {
         }
 
         @Test
-        @DisplayName("출력 한도로 응답이 중단되면 모델 출력 문제로 구분한다")
+        @DisplayName("출력 한도로 응답이 중단되면 받은 출력을 담아 모델 출력 문제로 구분한다")
         void outputLimitIsUnusableOutput() {
             respondWith(200, """
-                    {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}""");
+                    {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},
+                     "output":[{"type":"message","content":[{"type":"output_text","text":"잘린 답"}]}]}""");
 
-            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.UNUSABLE_OUTPUT);
+            assertThatThrownBy(() -> client().generateReply(REPLY_PROMPT))
+                    .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(List.of(
+                            exception.getFailure(), exception.getOutput()))
+                            .containsExactly(AiGenerationFailure.UNUSABLE_OUTPUT, "잘린 답"));
         }
 
         @Test

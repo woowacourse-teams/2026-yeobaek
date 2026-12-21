@@ -90,6 +90,8 @@ class AiReplyJobProcessorTest {
     private CommentService commentService;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private AiUnusableOutputRecords unusableOutputs;
     @InjectMocks
     private AiReplyJobProcessor processor;
 
@@ -221,18 +223,19 @@ class AiReplyJobProcessorTest {
         }
 
         @Test
-        @DisplayName("외부 AI 호출이 실패하면 실패 분류와 외부 응답 상태 코드를 로그에 남긴다")
+        @DisplayName("외부 AI 호출이 실패하면 실패 분류·서비스와 외부 응답 상태 코드를 로그에 남긴다")
         void logsGenerationFailureType() {
             given(generators.generateReply(any(), any())).willThrow(new AiGenerationException(
-                    AiGenerationFailure.INVALID_REQUEST, "잘못된 요청", 400, null));
+                    AiGenerationFailure.INVALID_REQUEST, "잘못된 요청", 400, null).attributedTo(AiProvider.OPENAI));
             given(jobs.fail(sameJob())).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
                 processor.process(WORK);
 
                 var event = logs.event("aiReply.process", "failure");
-                assertThat(List.of(logs.field(event, "failureType"), logs.field(event, "providerStatus")))
-                        .containsExactly("INVALID_REQUEST", 400);
+                assertThat(List.of(logs.field(event, "failureType"), logs.field(event, "provider"),
+                        logs.field(event, "providerStatus")))
+                        .containsExactly("INVALID_REQUEST", "OPENAI", 400);
             }
         }
 
@@ -260,6 +263,23 @@ class AiReplyJobProcessorTest {
                 assertThat(nextAttemptAt.getValue()).isAfter(before);
                 verify(jobs, never()).fail(any());
                 verifyNoInteractions(commentService);
+            }
+
+            @Test
+            @DisplayName("모델 출력 실패로 재시도하면 관리자가 원인을 찾도록 출력을 낸 서비스와 실패 사유를 로그에 남긴다")
+            void logsUnusableOutputReason() {
+                given(generators.generateReply(any(), any())).willThrow(new AiGenerationException(
+                        AiGenerationFailure.UNUSABLE_OUTPUT, "AI 응답이 출력 상한에 잘렸습니다.")
+                        .attributedTo(AiProvider.ANTHROPIC));
+                given(jobs.scheduleRetry(sameJob(), any(), any())).willReturn(true);
+
+                try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
+                    processor.process(WORK);
+
+                    var event = logs.event("aiReply.process", "retry");
+                    assertThat(List.of(logs.field(event, "provider"), logs.field(event, "unusableOutputReason")))
+                            .containsExactly("ANTHROPIC", "AI 응답이 출력 상한에 잘렸습니다.");
+                }
             }
 
             @Test

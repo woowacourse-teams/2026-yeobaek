@@ -115,11 +115,16 @@ class GeminiCommentClient implements AiCommentGenerator {
             throw new AiGenerationException(REFUSED, "AI가 응답을 거절했습니다: " + finishReason);
         }
         if (MAX_TOKENS.equals(finishReason) || RECITATION.equals(finishReason)) {
-            throw new AiGenerationException(UNUSABLE_OUTPUT, "AI 응답을 쓸 수 없습니다: " + finishReason);
+            throw new AiGenerationException(UNUSABLE_OUTPUT, "AI 응답을 쓸 수 없습니다: " + finishReason)
+                    .withOutput(collectText(response));
         }
         if (!STOP.equals(finishReason)) {
             throw new AiGenerationException(INVALID_RESPONSE, "AI 응답이 완료되지 않았습니다: " + finishReason);
         }
+        return collectText(response);
+    }
+
+    private String collectText(JsonNode response) {
         var text = new StringBuilder();
         for (JsonNode part : response.path("candidates").path(0).path("content").path("parts")) {
             if (!part.path("thought").asBoolean(false)) {

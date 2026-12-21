@@ -8,6 +8,7 @@ import yeobaek.backend.admin.dto.AdminAiGenerationRequestResponse;
 import yeobaek.backend.admin.dto.AdminAiJobSubmissionResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobDetailResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobResponse;
+import yeobaek.backend.admin.dto.AdminAiUnusableOutputResponse;
 import yeobaek.backend.admin.dto.AdminFailedAiJobsResponse;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
 import yeobaek.backend.ai.domain.AiReplyJob;
@@ -16,6 +17,7 @@ import yeobaek.backend.ai.service.AiAutoCommentJobs;
 import yeobaek.backend.ai.service.AiGenerationRequest;
 import yeobaek.backend.ai.service.AiReplyJobProcessor;
 import yeobaek.backend.ai.service.AiReplyJobs;
+import yeobaek.backend.ai.service.AiUnusableOutputRecords;
 
 @Service
 @RequiredArgsConstructor
@@ -25,6 +27,7 @@ public class AdminAiJobService {
     private final AiReplyJobProcessor replyProcessor;
     private final AiAutoCommentJobs autoCommentJobs;
     private final AiAutoCommentJobProcessor autoCommentProcessor;
+    private final AiUnusableOutputRecords unusableOutputs;
 
     public AdminFailedAiJobsResponse findFailed() {
         return new AdminFailedAiJobsResponse(
@@ -37,7 +40,8 @@ public class AdminAiJobService {
         AiGenerationRequest request = replyProcessor.requestOf(job);
         return new AdminAiReplyJobDetailResponse(AdminAiReplyJobResponse.of(job),
                 AdminAiGenerationRequestResponse.of(request),
-                request.cancelReason());
+                request.cancelReason(),
+                unusableOutputs.ofReplyJob(jobId).stream().map(AdminAiUnusableOutputResponse::of).toList());
     }
 
     public AdminAiAutoCommentJobDetailResponse findAutoCommentJob(Long jobId) {
@@ -45,7 +49,8 @@ public class AdminAiJobService {
         AiGenerationRequest request = autoCommentProcessor.requestOf(job);
         return new AdminAiAutoCommentJobDetailResponse(AdminAiAutoCommentJobResponse.of(job),
                 AdminAiGenerationRequestResponse.of(request),
-                request.cancelReason());
+                request.cancelReason(),
+                unusableOutputs.ofAutoCommentJob(jobId).stream().map(AdminAiUnusableOutputResponse::of).toList());
     }
 
     public void retryReplyJob(Long jobId) {

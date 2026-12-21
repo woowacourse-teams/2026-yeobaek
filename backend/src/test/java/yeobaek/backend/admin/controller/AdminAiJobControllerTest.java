@@ -27,6 +27,7 @@ import yeobaek.backend.admin.dto.AdminAiGenerationRequestResponse;
 import yeobaek.backend.admin.dto.AdminAiJobSubmissionResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobDetailResponse;
 import yeobaek.backend.admin.dto.AdminAiReplyJobResponse;
+import yeobaek.backend.admin.dto.AdminAiUnusableOutputResponse;
 import yeobaek.backend.admin.dto.AdminFailedAiJobsResponse;
 import yeobaek.backend.admin.service.AdminAiJobService;
 import yeobaek.backend.support.BadRequestException;
@@ -89,7 +90,9 @@ class AdminAiJobControllerTest extends ControllerTest {
     @DisplayName("답변 작업 상세에 제공자와 무관한 생성 요청을 담아 반환한다")
     void findReplyJob() throws Exception {
         given(jobService.findReplyJob(JOB_ID)).willReturn(new AdminAiReplyJobDetailResponse(REPLY_JOB,
-                new AdminAiGenerationRequestResponse("지시문", "입력", "출력 형식"), null));
+                new AdminAiGenerationRequestResponse("지시문", "입력", "출력 형식"), null,
+                List.of(new AdminAiUnusableOutputResponse(LocalDateTime.of(2026, 12, 21, 9, 0), "OPENAI",
+                        "gpt-4.1-mini", "AI 응답이 완료되지 않았습니다: max_output_tokens", "잘린 답"))));
 
         mockMvc.perform(get("/api/admin/ai-reply-jobs/{jobId}", JOB_ID).header("X-Admin-Token", TOKEN))
                 .andExpect(status().isOk())
@@ -98,7 +101,9 @@ class AdminAiJobControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.generationRequest.instructions").value("지시문"))
                 .andExpect(jsonPath("$.generationRequest.input").value("입력"))
                 .andExpect(jsonPath("$.generationRequest.outputFormat").value("출력 형식"))
-                .andExpect(jsonPath("$.cancelReason").value(nullValue()));
+                .andExpect(jsonPath("$.cancelReason").value(nullValue()))
+                .andExpect(jsonPath("$.unusableOutputs[0].provider").value("OPENAI"))
+                .andExpect(jsonPath("$.unusableOutputs[0].output").value("잘린 답"));
 
         verify(jobService, times(1)).findReplyJob(JOB_ID);
     }
@@ -107,7 +112,7 @@ class AdminAiJobControllerTest extends ControllerTest {
     @DisplayName("생성할 대상이 없는 자동 댓글 작업은 생성 요청 대신 취소 사유를 반환한다")
     void findAutoCommentJobWithoutTarget() throws Exception {
         given(jobService.findAutoCommentJob(8L)).willReturn(
-                new AdminAiAutoCommentJobDetailResponse(AUTO_COMMENT_JOB, null, "ai_expelled"));
+                new AdminAiAutoCommentJobDetailResponse(AUTO_COMMENT_JOB, null, "ai_expelled", List.of()));
 
         mockMvc.perform(get("/api/admin/ai-auto-comment-jobs/{jobId}", 8L).header("X-Admin-Token", TOKEN))
                 .andExpect(status().isOk())

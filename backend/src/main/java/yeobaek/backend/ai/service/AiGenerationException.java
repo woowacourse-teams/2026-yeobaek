@@ -12,6 +12,8 @@ class AiGenerationException extends RuntimeException {
     private final Integer providerStatus;
     private final Duration retryAfter;
     private AiProvider provider;
+    private String model;
+    private String output;
 
     AiGenerationException(AiGenerationFailure failure, String message) {
         this(failure, message, null, null);
@@ -31,6 +33,16 @@ class AiGenerationException extends RuntimeException {
 
     AiGenerationException attributedTo(AiProvider provider) {
         this.provider = provider;
+        return this;
+    }
+
+    AiGenerationException attributedTo(AiProvider provider, String model) {
+        this.model = model;
+        return attributedTo(provider);
+    }
+
+    AiGenerationException withOutput(String output) {
+        this.output = output;
         return this;
     }
 

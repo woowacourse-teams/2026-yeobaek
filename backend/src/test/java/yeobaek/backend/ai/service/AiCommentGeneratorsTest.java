@@ -205,7 +205,7 @@ class AiCommentGeneratorsTest {
         }).given(openAi).generateAutoComment(AUTO_COMMENT_PROMPT);
 
         new AiCommentGenerators(List.of(openAi, anthropic, gemini), circuits, registry, Duration.ofMillis(5))
-                .generateAutoComment(AUTO_COMMENT_PROMPT, FIRST_TRY);
+                .generateAutoComment(AUTO_COMMENT_PROMPT, FIRST_TRY, draft -> draft);
 
         verify(circuits).recordSuccess(AiProvider.OPENAI);
         verify(circuits, never()).recordSlow(any());
@@ -278,15 +278,16 @@ class AiCommentGeneratorsTest {
     }
 
     @Test
-    @DisplayName("생성 실패에는 그 실패를 낸 서비스를 붙인다")
+    @DisplayName("생성 실패에는 그 실패를 낸 서비스와 모델을 붙인다")
     void attributesFailureToProvider() {
         given(circuits.openProviders()).willReturn(Set.of());
         given(openAi.generateReply(PROMPT))
                 .willThrow(new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT, "출력 상한에 잘림"));
 
         assertThatThrownBy(() -> generators().generateReply(PROMPT, FIRST_TRY))
-                .isInstanceOfSatisfying(AiGenerationException.class,
-                        exception -> assertThat(exception.getProvider()).isEqualTo(AiProvider.OPENAI));
+                .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(List.of(
+                        exception.getProvider(), exception.getModel()))
+                        .containsExactly(AiProvider.OPENAI, "gpt-4.1-mini"));
     }
 
     @Test
@@ -300,6 +301,49 @@ class AiCommentGeneratorsTest {
         assertThat(registry.get(AiCommentGenerators.GENERATION_DURATION)
                 .tags("kind", "reply", "provider", "OPENAI", "result", "success")
                 .timer().count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("생성 뒤 검증이 출력을 쓸 수 없다고 판단하면 그 서비스의 모델 출력 실패로 남긴다")
+    void recordsValidationFailureAsProviderUnusableOutput() {
+        given(circuits.openProviders()).willReturn(Set.of());
+        given(openAi.generateAutoComment(AUTO_COMMENT_PROMPT)).willReturn(new AiAutoCommentDraft(9, "댓글"));
+
+        assertThatThrownBy(() -> generators().generateAutoComment(AUTO_COMMENT_PROMPT, FIRST_TRY, draft -> {
+            throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT, "문장 번호가 범위 밖입니다");
+        })).isInstanceOfSatisfying(AiGenerationException.class,
+                exception -> assertThat(exception.getProvider()).isEqualTo(AiProvider.OPENAI));
+        assertThat(registry.get(AiCommentGenerators.GENERATION_DURATION)
+                .tags("kind", "auto_comment", "provider", "OPENAI", "result", "UNUSABLE_OUTPUT")
+                .timer().count()).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "이전 실패 {0} → 지표 {1}")
+    @CsvSource({"OPENAI=1, 0", "OPENAI=2, 1", "ANTHROPIC=2, 0"})
+    @DisplayName("한 작업에서 같은 서비스의 모델 출력 실패가 3번째가 되면 반복 실패 지표를 올린다")
+    void countsRepeatedUnusableOutput(String unusableOutputs, double expected) {
+        given(circuits.openProviders()).willReturn(Set.of());
+        given(openAi.generateReply(PROMPT))
+                .willThrow(new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT, "출력 상한에 잘림"));
+
+        assertThatThrownBy(() -> generators().generateReply(PROMPT, afterUnusableOutputs(unusableOutputs)))
+                .isInstanceOf(AiGenerationException.class);
+
+        assertThat(registry.counter(AiCommentGenerators.REPEATED_UNUSABLE_OUTPUTS, "kind", "reply",
+                "provider", "OPENAI").count()).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("모델 출력 실패가 아닌 실패는 반복 실패 지표에 세지 않는다")
+    void doesNotCountOtherFailureAsRepeatedUnusableOutput() {
+        given(circuits.openProviders()).willReturn(Set.of());
+        given(openAi.generateReply(PROMPT))
+                .willThrow(new AiGenerationException(AiGenerationFailure.PROVIDER_ERROR, "서버 오류"));
+
+        assertThatThrownBy(() -> generators().generateReply(PROMPT, afterUnusableOutputs("OPENAI=2")))
+                .isInstanceOf(AiGenerationException.class);
+
+        assertThat(registry.find(AiCommentGenerators.REPEATED_UNUSABLE_OUTPUTS).counter()).isNull();
     }
 
     private static AiGenerationAttempts afterUnusableOutputs(String counts) {
