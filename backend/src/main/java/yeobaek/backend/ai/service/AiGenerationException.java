@@ -52,7 +52,7 @@ class AiGenerationException extends RuntimeException {
         return this;
     }
 
-    // 거부된 요청도 함께 센다. 한 작업의 입력만 거부되면 회복 확인은 성공하므로, 세지 않으면 그 작업이 제공자를 번갈아 계속 끊는다.
+    // 거부된 요청을 세지 않으면, 입력이 문제인 작업 하나가 회복 확인이 성공할 때마다 제공자를 다시 끊는다.
     static AiUnusableOutputs countUnusableOutput(AiGenerationException failure, AiUnusableOutputs outputs) {
         if (failure == null || !failure.usesUpProviderChance() || failure.provider == null) {
             return outputs;

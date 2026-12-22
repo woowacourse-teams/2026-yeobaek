@@ -3,7 +3,7 @@ package yeobaek.backend.ai.service;
 import java.io.Serializable;
 import org.slf4j.spi.LoggingEventBuilder;
 
-// 제공자가 요청을 거부한 원인을 오류 메시지 없이 상태 코드와 오류 식별자로만 나눈다. 메시지에는 입력 원문이 섞일 수 있다.
+// 제공자의 오류 메시지에는 입력 원문이 섞일 수 있어 담지 않는다.
 record AiRequestRejection(Cause cause, String errorCode, String errorParam) implements Serializable {
 
     static final String BLOCKED_PROMPT_CODE = "invalid_prompt";

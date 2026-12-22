@@ -24,9 +24,9 @@ enum AiGenerationFailure {
     RATE_LIMITED(Retry.SAFE, Circuit.OPEN),
     QUOTA_EXCEEDED(Retry.SAFE, Circuit.OPEN),
     UNAUTHORIZED(Retry.SAFE, Circuit.OPEN),
-    // 요청을 거부한 원인은 대부분 모델·옵션 설정이나 계정 문제라고 보고, 한 번만 나도 그 제공자를 끊는다.
+    // 대부분 그 작업의 입력이 아니라 모델·옵션 설정이나 계정 문제라고 본다.
     INVALID_REQUEST(Retry.SAFE, Circuit.OPEN),
-    // 정책 차단일 수 있어 다른 제공자에 다시 보내지 않는다. 입력 오류일 수도 있어 거절로 끝내지 않고 관리자가 확인한다.
+    // 정책 차단인지 입력 오류인지 응답만으로 구분할 수 없다.
     BLOCKED_PROMPT(Retry.NONE, Circuit.IGNORE),
     REFUSED(Retry.NONE, Circuit.IGNORE),
     NO_PROVIDER(Retry.NONE, Circuit.IGNORE),
