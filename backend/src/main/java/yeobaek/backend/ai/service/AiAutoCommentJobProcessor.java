@@ -350,6 +350,9 @@ public class AiAutoCommentJobProcessor {
             if (generation.getProviderStatus() != null) {
                 detailed = detailed.addKeyValue("providerStatus", generation.getProviderStatus());
             }
+            if (generation.getRejection() != null) {
+                detailed = generation.getRejection().addTo(detailed);
+            }
         }
         return detailed;
     }

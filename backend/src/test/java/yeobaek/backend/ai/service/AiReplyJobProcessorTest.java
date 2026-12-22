@@ -223,19 +223,22 @@ class AiReplyJobProcessorTest {
         }
 
         @Test
-        @DisplayName("외부 AI 호출이 실패하면 실패 분류·서비스와 외부 응답 상태 코드를 로그에 남긴다")
+        @DisplayName("외부 AI 호출이 실패하면 실패 분류·서비스와 외부 응답 상태 코드·거부 원인을 로그에 남긴다")
         void logsGenerationFailureType() {
             given(generators.generateReply(any(), any())).willThrow(new AiGenerationException(
-                    AiGenerationFailure.INVALID_REQUEST, "잘못된 요청", 400, null).attributedTo(AiProvider.OPENAI));
-            given(jobs.fail(sameJob())).willReturn(true);
+                    AiGenerationFailure.INVALID_REQUEST, "잘못된 요청", 400, null).attributedTo(AiProvider.OPENAI)
+                    .rejectedBy(AiRequestRejection.of(400, "unsupported_parameter", "reasoning.effort")));
+            given(jobs.scheduleRetry(sameJob(), any(), any())).willReturn(true);
 
             try (var logs = new LogCapture(AiReplyJobProcessor.class.getName())) {
                 processor.process(WORK);
 
-                var event = logs.event("aiReply.process", "failure");
+                var event = logs.event("aiReply.process", "retry");
                 assertThat(List.of(logs.field(event, "failureType"), logs.field(event, "provider"),
-                        logs.field(event, "providerStatus")))
-                        .containsExactly("INVALID_REQUEST", "OPENAI", 400);
+                        logs.field(event, "providerStatus"), logs.field(event, "rejectionCause"),
+                        logs.field(event, "providerErrorCode"), logs.field(event, "providerErrorParam")))
+                        .containsExactly("INVALID_REQUEST", "OPENAI", 400, "CONFIGURATION",
+                                "unsupported_parameter", "reasoning.effort");
             }
         }
 
@@ -305,7 +308,7 @@ class AiReplyJobProcessorTest {
             @DisplayName("재시도하지 않는 실패는 바로 실패로 기록한다")
             void failsImmediatelyForNonRetryableFailure() {
                 given(generators.generateReply(any(), any())).willThrow(
-                        new AiGenerationException(AiGenerationFailure.INVALID_REQUEST, "잘못된 요청"));
+                        new AiGenerationException(AiGenerationFailure.BLOCKED_PROMPT, "막힌 요청"));
                 given(jobs.fail(sameJob())).willReturn(true);
 
                 processor.process(WORK);

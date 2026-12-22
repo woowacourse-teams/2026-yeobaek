@@ -2,6 +2,7 @@ package yeobaek.backend.ai.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -106,6 +107,49 @@ class OpenAiCommentClientTest {
                         assertThat(exception.getFailure()).isEqualTo(AiGenerationFailure.QUOTA_EXCEEDED);
                         assertThat(exception.getProviderStatus()).isEqualTo(429);
                     });
+        }
+
+        @Test
+        @DisplayName("요청을 거부한 400 응답은 오류 코드와 문제가 된 항목으로 원인을 남긴다")
+        void keepsRejectionCause() {
+            respondWith(400, """
+                    {"error":{"code":"unsupported_parameter","type":"invalid_request_error","param":"reasoning.effort"}}""");
+
+            assertThat(rejectionOfFailure()).isEqualTo(new AiRequestRejection(
+                    AiRequestRejection.Cause.CONFIGURATION, "unsupported_parameter", "reasoning.effort"));
+        }
+
+        @Test
+        @DisplayName("모델이 없다는 404 응답은 문제가 된 항목이 null이어도 설정 문제로 남긴다")
+        void missingModelIsConfiguration() {
+            respondWith(404, """
+                    {"error":{"code":"model_not_found","type":"invalid_request_error","param":null}}""");
+
+            assertThat(rejectionOfFailure()).isEqualTo(new AiRequestRejection(
+                    AiRequestRejection.Cause.CONFIGURATION, "model_not_found", ""));
+        }
+
+        @Test
+        @DisplayName("200 응답이 막힌 요청으로 실패해도 서버 장애가 아니라 막힌 요청으로 남긴다")
+        void failedResponseWithBlockedPrompt() {
+            respondWith(200, """
+                    {"status":"failed","error":{"code":"invalid_prompt"},"output":[]}""");
+
+            assertFailure(() -> client().generateReply(REPLY_PROMPT), AiGenerationFailure.BLOCKED_PROMPT);
+            assertThat(rejectionOfFailure().cause()).isEqualTo(AiRequestRejection.Cause.POLICY_OR_INPUT);
+        }
+
+        @Test
+        @DisplayName("요청을 거부한 응답이 아니면 거부 원인을 남기지 않는다")
+        void hasNoRejectionForOtherFailure() {
+            respondWith(503, "{}");
+
+            assertThat(rejectionOfFailure()).isNull();
+        }
+
+        private AiRequestRejection rejectionOfFailure() {
+            return catchThrowableOfType(AiGenerationException.class, () -> client().generateReply(REPLY_PROMPT))
+                    .getRejection();
         }
 
         @Test

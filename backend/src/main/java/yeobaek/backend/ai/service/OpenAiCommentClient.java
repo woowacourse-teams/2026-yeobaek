@@ -1,5 +1,6 @@
 package yeobaek.backend.ai.service;
 
+import static yeobaek.backend.ai.service.AiGenerationFailure.BLOCKED_PROMPT;
 import static yeobaek.backend.ai.service.AiGenerationFailure.INVALID_RESPONSE;
 import static yeobaek.backend.ai.service.AiGenerationFailure.PROVIDER_ERROR;
 import static yeobaek.backend.ai.service.AiGenerationFailure.REFUSED;
@@ -132,6 +133,10 @@ class OpenAiCommentClient implements AiCommentGenerator {
                     .withOutput(replyText(response));
         }
         if (FAILED_STATUS.equals(status)) {
+            if (AiRequestRejection.BLOCKED_PROMPT_CODE.equals(response.path("error").path("code").asString(""))) {
+                throw new AiGenerationException(BLOCKED_PROMPT, "AI 서비스가 요청을 막았습니다.")
+                        .rejectedBy(AiRequestRejection.blockedPrompt());
+            }
             throw new AiGenerationException(PROVIDER_ERROR, "AI 응답 생성에 실패했습니다.");
         }
         if (!COMPLETED_STATUS.equals(status)) {
@@ -153,8 +158,9 @@ class OpenAiCommentClient implements AiCommentGenerator {
                     .body(JsonNode.class);
         } catch (RestClientResponseException exception) {
             JsonNode error = AiHttp.errorBody(exception).path("error");
+            String code = error.path("code").asString("");
             throw AiHttp.statusFailure(AiGenerationFailure.fromStatus(exception.getStatusCode().value(),
-                    error.path("code").asString(""), error.path("type").asString("")), exception);
+                    code, error.path("type").asString("")), exception, code, error.path("param").asString(""));
         } catch (RestClientException exception) {
             throw AiHttp.transportFailure(exception);
         }
