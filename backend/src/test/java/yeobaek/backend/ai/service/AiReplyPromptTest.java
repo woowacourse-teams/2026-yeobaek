@@ -23,6 +23,7 @@ class AiReplyPromptTest {
         assertThat(prompt.instructions()).contains(
                 "결말을 드러내지 마세요.",
                 "1000자 이내",
+                "마크다운 기호 없이 평문으로",
                 "따뜻한 말투로 답하세요."
         );
     }

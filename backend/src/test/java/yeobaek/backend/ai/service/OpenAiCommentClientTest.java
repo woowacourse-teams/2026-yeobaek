@@ -64,6 +64,17 @@ class OpenAiCommentClientTest {
         assertThat(client().generateReply(REPLY_PROMPT)).isEqualTo(new CommentContent("함께 생각해 봅시다."));
     }
 
+    @Test
+    @DisplayName("추론 없이 답하도록 요청한다")
+    void requestsWithoutReasoning() {
+        respondWith(200, completed("""
+                {"type":"output_text","text":"답변"}"""));
+
+        client().generateReply(REPLY_PROMPT);
+
+        assertThat(receivedBody).contains("\"reasoning\":{\"effort\":\"none\"}");
+    }
+
     @Nested
     @DisplayName("응답을 받지 못한 실패")
     class Transport {

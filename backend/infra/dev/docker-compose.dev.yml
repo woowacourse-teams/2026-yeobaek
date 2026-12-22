@@ -29,7 +29,7 @@ x-app-common: &app-common
     IMAGE_S3_PREFIX: ${IMAGE_S3_PREFIX:?IMAGE_S3_PREFIX is required}
     # 키가 설정된 제공자만 사용한다.
     OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-    OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+    OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
