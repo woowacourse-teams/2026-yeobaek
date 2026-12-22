@@ -154,7 +154,8 @@ class AnthropicCommentClient implements AiCommentGenerator {
                     .retrieve()
                     .body(JsonNode.class);
         } catch (RestClientResponseException exception) {
-            throw AiHttp.statusFailure(failureOf(exception), exception);
+            throw AiHttp.statusFailure(failureOf(exception), exception,
+                    AiHttp.errorBody(exception).path("error").path("type").asString(""), "");
         } catch (RestClientException exception) {
             throw AiHttp.transportFailure(exception);
         }

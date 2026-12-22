@@ -218,7 +218,8 @@ class AiAutoCommentJobProcessorTest {
         @DisplayName("작업이 실패하면 ERROR 로그에 작업과 오류 유형을 남기고 댓글 원문은 남기지 않는다")
         void logsFailureAsError() {
             given(generators.generateAutoComment(any(), any(), any())).willThrow(
-                    new AiGenerationException(AiGenerationFailure.INVALID_REQUEST, "잘못된 요청: " + CONTENT));
+                    new AiGenerationException(AiGenerationFailure.BLOCKED_PROMPT, "막힌 요청: " + CONTENT)
+                            .rejectedBy(AiRequestRejection.blockedPrompt()));
             given(jobs.fail(sameJob())).willReturn(true);
 
             try (var logs = new LogCapture(AiAutoCommentJobProcessor.class.getName())) {
@@ -227,8 +228,9 @@ class AiAutoCommentJobProcessorTest {
                 var event = logs.event("aiAutoComment.process", "failure");
                 assertThat(event.getLevel()).isEqualTo(Level.ERROR);
                 assertThat(List.of(logs.field(event, "aiAutoCommentJobId"), logs.field(event, "jobStatus"),
-                        logs.field(event, "errorType"), logs.field(event, "failureType")))
-                        .containsExactly(JOB_ID, "FAILED", "AiGenerationException", "INVALID_REQUEST");
+                        logs.field(event, "errorType"), logs.field(event, "failureType"),
+                        logs.field(event, "rejectionCause")))
+                        .containsExactly(JOB_ID, "FAILED", "AiGenerationException", "BLOCKED_PROMPT", "POLICY_OR_INPUT");
                 assertThat(logs.structuredText()).doesNotContain(CONTENT);
             }
         }

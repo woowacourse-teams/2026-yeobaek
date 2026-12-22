@@ -21,6 +21,7 @@ class AiCommentGenerators {
 
     static final String GENERATION_DURATION = "yeobaek.ai.generation.duration";
     static final String REPEATED_UNUSABLE_OUTPUTS = "yeobaek.ai.generation.repeated_unusable_outputs";
+    static final String REJECTED_REQUESTS = "yeobaek.ai.generation.rejected_requests";
     // 같은 입력에 쓸 수 없는 출력이 반복되면 그 작업만 다음 제공자로 넘긴다. 같은 모델도 출력이 매번 달라 몇 번은 다시 시도한다.
     static final int UNUSABLE_OUTPUTS_PER_PROVIDER = 3;
     // 답변 대기 화면이 길어지는 것을 장애로 본다. 결과는 버리지 않고 쓴다.
@@ -89,6 +90,7 @@ class AiCommentGenerators {
             record(kind, provider, exception.getFailure().name(), startedAt);
             circuits.recordFailure(provider, exception.getFailure(), exception.getRetryAfter());
             countRepeatedUnusableOutput(kind, provider, attempts, exception);
+            countRejectedRequest(kind, provider, exception.getRejection());
             exception.attributedTo(provider, generator.model());
             throw exception;
         }
@@ -102,7 +104,7 @@ class AiCommentGenerators {
                 .toList();
         if (!configured.isEmpty() && remaining.isEmpty()) {
             throw new AiGenerationException(AiGenerationFailure.UNUSABLE_OUTPUT_ON_ALL_PROVIDERS,
-                    "모든 AI 제공자가 이 작업에 쓸 수 없는 출력을 냈습니다.");
+                    "모든 AI 제공자가 이 작업에 쓸 수 없는 출력을 냈거나 요청을 거부했습니다.");
         }
         Set<AiProvider> open = circuits.openProviders();
         return remaining.stream()
@@ -119,6 +121,14 @@ class AiCommentGenerators {
             return;
         }
         registry.counter(REPEATED_UNUSABLE_OUTPUTS, "kind", kind, "provider", provider.name()).increment();
+    }
+
+    private void countRejectedRequest(String kind, AiProvider provider, AiRequestRejection rejection) {
+        if (rejection == null) {
+            return;
+        }
+        registry.counter(REJECTED_REQUESTS, "kind", kind, "provider", provider.name(),
+                "cause", rejection.cause().name()).increment();
     }
 
     private Duration record(String kind, AiProvider provider, String result, long startedAt) {

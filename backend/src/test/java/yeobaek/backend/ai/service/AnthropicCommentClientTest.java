@@ -156,6 +156,17 @@ class AnthropicCommentClientTest {
         assertThat(server.receivedBody()).isNull();
     }
 
+    @Test
+    @DisplayName("원인을 알 수 없는 400은 추정하지 않고 오류 식별자만 남긴다")
+    void keepsUnknownRejection() {
+        server.respondWith(400, """
+                {"type":"error","error":{"type":"invalid_request_error","message":"오류"}}""");
+
+        assertThatThrownBy(() -> client().generateReply(REPLY_PROMPT))
+                .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(exception.getRejection())
+                        .isEqualTo(new AiRequestRejection(AiRequestRejection.Cause.UNKNOWN, "invalid_request_error", "")));
+    }
+
     private AnthropicCommentClient client() {
         return new AnthropicCommentClient("test-key", "claude-haiku-5-5", server.baseUrl(), Duration.ofSeconds(1));
     }

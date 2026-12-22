@@ -29,7 +29,8 @@ class AiGenerationFailureTest {
                 "UNUSABLE_OUTPUT, BILLED_AGAIN",
                 "QUOTA_EXCEEDED, SAFE",
                 "UNAUTHORIZED, SAFE",
-                "INVALID_REQUEST, NONE",
+                "INVALID_REQUEST, SAFE",
+                "BLOCKED_PROMPT, NONE",
                 "REFUSED, NONE",
                 "NO_PROVIDER, NONE",
                 "UNUSABLE_OUTPUT_ON_ALL_PROVIDERS, NONE"
@@ -45,7 +46,7 @@ class AiGenerationFailureTest {
     class CircuitKind {
 
         /**
-         * 목적: 제공자 장애만 제공자를 끊는 근거로 삼아, 모델 출력이나 사용자 요청 문제로 멀쩡한 제공자를 끊지 않는다.
+         * 목적: 다른 제공자로 풀릴 실패는 제공자를 바꾸고, 모델 출력이나 정책 문제로는 멀쩡한 제공자를 끊지 않는다.
          * 방법: 실패 분류마다 연속 실패로 세는지, 바로 끊는지, 세지 않는지 확인한다.
          * 근거: backend/docs/비기능_요구사항.md의 AI 서비스 장애 전환.
          */
@@ -59,12 +60,13 @@ class AiGenerationFailureTest {
                 "UNUSABLE_OUTPUT, IGNORE",
                 "QUOTA_EXCEEDED, OPEN",
                 "UNAUTHORIZED, OPEN",
-                "INVALID_REQUEST, IGNORE",
+                "INVALID_REQUEST, OPEN",
+                "BLOCKED_PROMPT, IGNORE",
                 "REFUSED, IGNORE",
                 "NO_PROVIDER, IGNORE",
                 "UNUSABLE_OUTPUT_ON_ALL_PROVIDERS, IGNORE"
         })
-        @DisplayName("제공자 쪽 장애만 세고, 계정 문제는 바로 끊으며, 모델 출력·요청·거절은 세지 않는다")
+        @DisplayName("제공자 쪽 장애만 세고, 계정 문제와 거부된 요청은 바로 끊으며, 모델 출력·정책 문제는 세지 않는다")
         void belongsToCircuitKind(AiGenerationFailure failure, AiGenerationFailure.Circuit expected) {
             assertThat(failure.getCircuit()).isEqualTo(expected);
         }
@@ -89,6 +91,8 @@ class AiGenerationFailureTest {
                 "504, '', '', PROVIDER_ERROR",
                 "422, '', '', PROVIDER_ERROR",
                 "400, '', invalid_request_error, INVALID_REQUEST",
+                "400, unsupported_parameter, invalid_request_error, INVALID_REQUEST",
+                "400, invalid_prompt, invalid_request_error, BLOCKED_PROMPT",
                 "404, model_not_found, '', INVALID_REQUEST"
         })
         @DisplayName("상태 코드와 오류 코드로 재시도 가능성과 과금 위험이 다른 실패를 구분한다")

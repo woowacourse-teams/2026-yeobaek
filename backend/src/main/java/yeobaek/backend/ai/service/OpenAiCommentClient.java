@@ -1,5 +1,6 @@
 package yeobaek.backend.ai.service;
 
+import static yeobaek.backend.ai.service.AiGenerationFailure.BLOCKED_PROMPT;
 import static yeobaek.backend.ai.service.AiGenerationFailure.INVALID_RESPONSE;
 import static yeobaek.backend.ai.service.AiGenerationFailure.PROVIDER_ERROR;
 import static yeobaek.backend.ai.service.AiGenerationFailure.REFUSED;
@@ -33,6 +34,8 @@ class OpenAiCommentClient implements AiCommentGenerator {
     private static final int AUTO_COMMENT_MAX_OUTPUT_TOKENS = 500;
     // Responses API가 허용하는 출력 상한의 최솟값이다.
     private static final int PROBE_MAX_OUTPUT_TOKENS = 16;
+    // 지정하지 않으면 gpt-6-luna는 medium으로 추론한다.
+    private static final Map<String, Object> NO_REASONING = Map.of("effort", "none");
     private static final Map<String, Object> AUTO_COMMENT_FORMAT = Map.of(
             "type", "json_schema",
             "name", "auto_comment",
@@ -45,7 +48,7 @@ class OpenAiCommentClient implements AiCommentGenerator {
 
     @Autowired
     OpenAiCommentClient(@Value("${yeobaek.ai.openai-api-key:${OPENAI_API_KEY:}}") String apiKey,
-                        @Value("${yeobaek.ai.openai-model:${OPENAI_MODEL:gpt-4.1-mini}}") String model,
+                        @Value("${yeobaek.ai.openai-model:${OPENAI_MODEL:gpt-6-luna}}") String model,
                         @Value("${yeobaek.ai.openai-base-url:https://api.openai.com}") String baseUrl) {
         this(apiKey, model, baseUrl, AiHttp.READ_TIMEOUT);
     }
@@ -113,6 +116,7 @@ class OpenAiCommentClient implements AiCommentGenerator {
         body.put("instructions", instructions);
         body.put("input", input);
         body.put("max_output_tokens", maxOutputTokens);
+        body.put("reasoning", NO_REASONING);
         body.put("store", false);
         return body;
     }
@@ -132,6 +136,10 @@ class OpenAiCommentClient implements AiCommentGenerator {
                     .withOutput(replyText(response));
         }
         if (FAILED_STATUS.equals(status)) {
+            if (AiRequestRejection.BLOCKED_PROMPT_CODE.equals(response.path("error").path("code").asString(""))) {
+                throw new AiGenerationException(BLOCKED_PROMPT, "AI 서비스가 요청을 막았습니다.")
+                        .rejectedBy(AiRequestRejection.blockedPrompt());
+            }
             throw new AiGenerationException(PROVIDER_ERROR, "AI 응답 생성에 실패했습니다.");
         }
         if (!COMPLETED_STATUS.equals(status)) {
@@ -153,8 +161,9 @@ class OpenAiCommentClient implements AiCommentGenerator {
                     .body(JsonNode.class);
         } catch (RestClientResponseException exception) {
             JsonNode error = AiHttp.errorBody(exception).path("error");
+            String code = error.path("code").asString("");
             throw AiHttp.statusFailure(AiGenerationFailure.fromStatus(exception.getStatusCode().value(),
-                    error.path("code").asString(""), error.path("type").asString("")), exception);
+                    code, error.path("type").asString("")), exception, code, error.path("param").asString(""));
         } catch (RestClientException exception) {
             throw AiHttp.transportFailure(exception);
         }

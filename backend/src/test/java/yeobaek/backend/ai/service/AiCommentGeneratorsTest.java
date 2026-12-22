@@ -334,6 +334,21 @@ class AiCommentGeneratorsTest {
     }
 
     @Test
+    @DisplayName("거부된 요청은 종류·서비스·원인별 지표로 남긴다")
+    void countsRejectedRequestByCause() {
+        given(circuits.openProviders()).willReturn(Set.of());
+        given(openAi.generateReply(PROMPT))
+                .willThrow(new AiGenerationException(AiGenerationFailure.INVALID_REQUEST, "요청 거부")
+                        .rejectedBy(AiRequestRejection.of(404, "model_not_found", "")));
+
+        assertThatThrownBy(() -> generators().generateReply(PROMPT, FIRST_TRY))
+                .isInstanceOf(AiGenerationException.class);
+
+        assertThat(registry.counter(AiCommentGenerators.REJECTED_REQUESTS, "kind", "reply",
+                "provider", "OPENAI", "cause", "CONFIGURATION").count()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("모델 출력 실패가 아닌 실패는 반복 실패 지표에 세지 않는다")
     void doesNotCountOtherFailureAsRepeatedUnusableOutput() {
         given(circuits.openProviders()).willReturn(Set.of());

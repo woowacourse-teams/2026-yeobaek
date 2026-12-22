@@ -479,6 +479,24 @@ class AiReplyJobsTest extends IntegrationTest {
             assertThat(jobs.claimPendingJob().orElseThrow().attempts().unusableOutputs()).isEqualTo(AiUnusableOutputs.NONE);
         }
 
+        /**
+         * 목적: 한 작업의 입력만 거부될 때 그 작업이 제공자를 번갈아 끊으며 다른 생성까지 막지 않게 한다.
+         * 방법: 거부된 요청으로 예약한 재시도도 그 제공자를 쓸 수 있는 횟수에서 빼는지 확인한다.
+         * 근거: backend/docs/비기능_요구사항.md의 AI 서비스 장애 전환.
+         */
+        @Test
+        @DisplayName("거부된 요청도 그 제공자의 실패로 세어 다음 시도에 이어 준다")
+        void countsRejectedRequestAgainstProvider() {
+            enqueueQuestion();
+            jobs.scheduleRetry(jobs.claimPendingJob().orElseThrow(), LocalDateTime.now().minusSeconds(1),
+                    new AiGenerationException(AiGenerationFailure.INVALID_REQUEST, "요청 거부")
+                            .attributedTo(AiProvider.OPENAI));
+            entityManager.clear();
+
+            assertThat(jobs.claimPendingJob().orElseThrow().attempts().unusableOutputs())
+                    .isEqualTo(new AiUnusableOutputs(Map.of(AiProvider.OPENAI, 1)));
+        }
+
         @Test
         @DisplayName("취소된 작업은 재시도를 예약하지 않는다")
         void keepsCancellation() {

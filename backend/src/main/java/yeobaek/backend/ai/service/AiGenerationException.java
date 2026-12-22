@@ -14,6 +14,7 @@ class AiGenerationException extends RuntimeException {
     private AiProvider provider;
     private String model;
     private String output;
+    private AiRequestRejection rejection;
 
     AiGenerationException(AiGenerationFailure failure, String message) {
         this(failure, message, null, null);
@@ -46,10 +47,20 @@ class AiGenerationException extends RuntimeException {
         return this;
     }
 
+    AiGenerationException rejectedBy(AiRequestRejection rejection) {
+        this.rejection = rejection;
+        return this;
+    }
+
+    // 거부된 요청을 세지 않으면, 입력이 문제인 작업 하나가 회복 확인이 성공할 때마다 제공자를 다시 끊는다.
     static AiUnusableOutputs countUnusableOutput(AiGenerationException failure, AiUnusableOutputs outputs) {
-        if (failure == null || failure.failure != AiGenerationFailure.UNUSABLE_OUTPUT || failure.provider == null) {
+        if (failure == null || !failure.usesUpProviderChance() || failure.provider == null) {
             return outputs;
         }
         return outputs.plus(failure.provider);
+    }
+
+    private boolean usesUpProviderChance() {
+        return failure == AiGenerationFailure.UNUSABLE_OUTPUT || failure == AiGenerationFailure.INVALID_REQUEST;
     }
 }
