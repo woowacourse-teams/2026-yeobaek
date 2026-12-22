@@ -40,10 +40,21 @@ final class AiHttp {
                 "AI 서비스의 응답을 받지 못했습니다.", null, exception);
     }
 
-    static AiGenerationException statusFailure(AiGenerationFailure failure, RestClientResponseException exception) {
+    private static AiGenerationException statusFailure(AiGenerationFailure failure,
+                                                       RestClientResponseException exception) {
         int status = exception.getStatusCode().value();
         return new AiGenerationException(failure, "AI 서비스가 오류로 응답했습니다: " + status, status,
                 retryAfter(exception.getResponseHeaders()), exception);
+    }
+
+    static AiGenerationException statusFailure(AiGenerationFailure failure, RestClientResponseException exception,
+                                               String errorCode, String errorParam) {
+        AiGenerationException statusFailure = statusFailure(failure, exception);
+        if (failure == AiGenerationFailure.INVALID_REQUEST || failure == AiGenerationFailure.BLOCKED_PROMPT) {
+            statusFailure.rejectedBy(AiRequestRejection.of(
+                    exception.getStatusCode().value(), errorCode, errorParam));
+        }
+        return statusFailure;
     }
 
     static JsonNode errorBody(RestClientResponseException exception) {

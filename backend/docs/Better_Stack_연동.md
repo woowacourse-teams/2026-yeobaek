@@ -65,7 +65,8 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
 | --- | --- |
 | yeobaek.ai.jobs.failed{type=reply\|auto_comment} | 관리자 대응을 기다리는 실패(`FAILED`) 작업 수(gauge) |
 | yeobaek.ai.generation.duration{kind=reply\|auto_comment, provider, result} | 외부 AI 생성 호출 시간(timer). `result`는 성공이면 `success`, 실패면 실패 분류다. 자동 댓글의 문장 번호·길이 검증 실패도 `UNUSABLE_OUTPUT`이다 |
-| yeobaek.ai.generation.repeated_unusable_outputs{kind=reply\|auto_comment, provider} | 한 작업에서 같은 서비스가 쓸 수 없는 출력을 3번째 낸 횟수(counter). 그 작업은 다음 서비스로 넘어간다 |
+| yeobaek.ai.generation.repeated_unusable_outputs{kind=reply\|auto_comment, provider} | 한 작업에서 같은 서비스의 3번째 실패가 쓸 수 없는 출력인 횟수(counter). 앞선 두 번에는 거부된 요청도 포함된다. 그 작업은 다음 서비스로 넘어간다 |
+| yeobaek.ai.generation.rejected_requests{kind=reply\|auto_comment, provider, cause} | 외부 AI가 요청을 거부한 횟수(counter). `cause`는 거부 원인이다 |
 
 서버가 1분마다 DB에서 세어 둔 값이며, 지표를 읽을 때는 DB를 다시 세지 않는다. 정책 거절(`REJECTED`)과
 취소(`CANCELLED`)는 세지 않는다. 관리자가 재처리하거나 응답을 제출해 해결할 때까지 값이 남으므로,
@@ -77,6 +78,20 @@ MySQL digest의 누적 gauge는 같은 DB/digest의 두 시점 차이로 해석�
 알림은 `repeated_unusable_outputs`가 늘면 연다. 같은 시각의 `aiReply.process`·`aiAutoComment.process` 재시도 로그에서
 `provider`와 `unusableOutputReason`으로 작업 ID를 찾고, 관리자 페이지에서 그 작업을 열어 실제 출력 원문을 본다.
 출력 원문은 로그로 보내지 않고 DB에 30일 동안 둔다.
+
+거부된 요청은 원인이 대부분 설정·계정 문제라고 보고 그 서비스 전체를 끊는다. `rejected_requests`의 `cause`별 비율로 이 가정이 맞는지 확인한다.
+
+| `cause` | 의미 |
+| --- | --- |
+| `CONFIGURATION` | 모델이 없거나 입력이 아닌 요청 항목이 문제인 설정 오류 |
+| `POLICY_OR_INPUT` | OpenAI `invalid_prompt`. 응답만으로는 정책 차단과 입력 오류를 구분할 수 없다. 서비스를 끊지 않는다 |
+| `INPUT` | 입력이 너무 길거나 입력 항목이 문제인 오류. 비율이 높으면 그 작업만 다른 서비스로 넘기는 방식으로 바꿀지 검토한다 |
+| `UNKNOWN` | 오류 식별자로 원인을 알 수 없음. Anthropic과 Gemini의 400은 대부분 여기에 속한다 |
+
+- 비율은 `provider`별로 본다. 한 작업이 여러 서비스에서 거부되면 서비스마다 센다.
+- 설정·계정 문제는 서비스가 끊긴 뒤 호출하지 않으므로, 오래 이어져도 적게 세어진다. 회복 확인 요청의 실패는 세지 않는다.
+- 이미 `UNAUTHORIZED`·`QUOTA_EXCEEDED`로 분류하는 계정 문제는 세지 않는다. `generation.duration`의 `result`로 본다.
+- `UNKNOWN`은 관리자 통계 화면의 차단 이력에서 원인이 `INVALID_REQUEST`인 기간으로 짐작한다. 길게 이어지면 설정·계정 문제일 가능성이 높다. 첫 회복 확인에 바로 끝나면 그 요청만의 문제이거나, 회복 확인 요청에 없는 항목(자동 댓글의 응답 형식 등)의 설정 문제다.
 
 ## 환경별 설정
 

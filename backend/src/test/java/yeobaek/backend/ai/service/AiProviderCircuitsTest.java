@@ -73,12 +73,26 @@ class AiProviderCircuitsTest extends IntegrationTest {
                 .containsExactly(AiProvider.OPENAI, 2);
     }
 
+    /**
+     * 목적: 다른 서비스로 생성할 수 있는데도 거부된 요청 때문에 사용자가 실패를 겪지 않게 한다.
+     * 방법: 요청이 한 번 거부되면 그 서비스를 바로 끊어 다음 시도가 다른 서비스로 가게 하는지 확인한다.
+     * 근거: backend/docs/비기능_요구사항.md의 AI 서비스 장애 전환.
+     */
+    @Test
+    @DisplayName("요청이 한 번 거부되면 그 서비스를 바로 끊는다")
+    void opensOnRejectedRequest() {
+        circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.INVALID_REQUEST, null);
+
+        assertThat(circuits.openProviders()).containsExactly(AiProvider.OPENAI);
+    }
+
     @Test
     @DisplayName("모델 출력 문제와 정책 거절은 서비스 장애로 세지 않는다")
     void ignoresModelAndRefusalFailures() {
         for (int attempt = 0; attempt < 3; attempt++) {
             circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.UNUSABLE_OUTPUT, null);
             circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.REFUSED, null);
+            circuits.recordFailure(AiProvider.OPENAI, AiGenerationFailure.BLOCKED_PROMPT, null);
         }
 
         assertThat(circuits.openProviders()).isEmpty();

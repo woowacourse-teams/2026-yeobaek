@@ -142,6 +142,17 @@ class GeminiCommentClientTest {
                 .asInt()).isEqualTo(16);
     }
 
+    @Test
+    @DisplayName("원인을 알 수 없는 400은 추정하지 않고 오류 식별자만 남긴다")
+    void keepsUnknownRejection() {
+        server.respondWith(400, """
+                {"error":{"code":400,"status":"INVALID_ARGUMENT","message":"오류"}}""");
+
+        assertThatThrownBy(() -> client().generateReply(REPLY_PROMPT))
+                .isInstanceOfSatisfying(AiGenerationException.class, exception -> assertThat(exception.getRejection())
+                        .isEqualTo(new AiRequestRejection(AiRequestRejection.Cause.UNKNOWN, "INVALID_ARGUMENT", "")));
+    }
+
     private GeminiCommentClient client() {
         return new GeminiCommentClient("test-key", "gemini-3.5-flash-lite", server.baseUrl(), Duration.ofSeconds(1));
     }

@@ -24,11 +24,15 @@ enum AiGenerationFailure {
     RATE_LIMITED(Retry.SAFE, Circuit.OPEN),
     QUOTA_EXCEEDED(Retry.SAFE, Circuit.OPEN),
     UNAUTHORIZED(Retry.SAFE, Circuit.OPEN),
-    INVALID_REQUEST(Retry.NONE, Circuit.IGNORE),
+    // 대부분 그 작업의 입력이 아니라 모델·옵션 설정이나 계정 문제라고 본다.
+    INVALID_REQUEST(Retry.SAFE, Circuit.OPEN),
+    // 정책 차단인지 입력 오류인지 응답만으로 구분할 수 없다.
+    BLOCKED_PROMPT(Retry.NONE, Circuit.IGNORE),
     REFUSED(Retry.NONE, Circuit.IGNORE),
     NO_PROVIDER(Retry.NONE, Circuit.IGNORE),
     UNUSABLE_OUTPUT_ON_ALL_PROVIDERS(Retry.NONE, Circuit.IGNORE);
 
+    private static final int BAD_REQUEST_STATUS = 400;
     private static final int UNAUTHORIZED_STATUS = 401;
     private static final int FORBIDDEN_STATUS = 403;
     private static final int UNPROCESSABLE_STATUS = 422;
@@ -55,6 +59,9 @@ enum AiGenerationFailure {
         if (status == TOO_MANY_REQUESTS_STATUS) {
             boolean quota = QUOTA_ERROR_TYPE.equals(errorType) || QUOTA_ERROR_CODES.contains(errorCode);
             return quota ? QUOTA_EXCEEDED : RATE_LIMITED;
+        }
+        if (status == BAD_REQUEST_STATUS && AiRequestRejection.BLOCKED_PROMPT_CODE.equals(errorCode)) {
+            return BLOCKED_PROMPT;
         }
         if (status == FORBIDDEN_STATUS && POLICY_VIOLATION_CODE.equals(errorCode)) {
             return REFUSED;
