@@ -42,6 +42,22 @@ OTLP/HTTP로 `otel-collector:4318`에 전송하고, Better Stack 인증과 외�
 Java Agent, eBPF 자동 계측, Prometheus 재수집을 이 앱에 별도로 겹치지 않는다. 앱 로그 한 건을
 콘솔과 OTLP에 각각 쓰는 것 자체는 원격 중복 수집이 아니다.
 
+## 트레이스 샘플링
+
+앱은 모든 트레이스를 Collector로 보내고, Collector의 `tail_sampling`이 Better Stack으로 보낼 트레이스를 고른다.
+할 일이 없어도 짧은 주기로 도는 스케줄러가 수집 한도를 소진하지 않게 하기 위해서다.
+
+| 트레이스 | 전송 조건 |
+| --- | --- |
+| `@Scheduled` 실행 | 오류 상태의 span이 있거나, 1초를 넘긴 실행 |
+| 그 외(HTTP 요청, 별도 스레드의 AI 생성 등) | 모두 |
+
+- `@Scheduled` 실행은 Spring이 붙이는 span 이름(예: `task aiReplyWorker.processNext`)으로 구분한다. 새 스케줄러에도 설정 변경 없이 적용된다.
+- 예외를 잡아 로그만 남긴 실행은 실패한 SQL이 없고 1초를 넘지 않으면 트레이스가 남지 않는다. 이때는 경고·오류 로그로 확인한다.
+- 버린 트레이스에 속한 로그는 그대로 전송되므로, 로그의 trace ID로 트레이스를 찾지 못할 수 있다.
+- `@Scheduled`를 쓰지 않는 반복 작업에는 적용되지 않는다.
+- Collector가 트레이스를 모아 판단하므로 Better Stack에는 10초 이상 늦게 나타난다.
+
 ## 커넥션과 SQL 시간
 
 | 지표 | 의미 |
@@ -196,3 +212,4 @@ docker run --rm --network container:yeobaek-otel-collector curlimages/curl:8.16.
 - [공식 Logback appender 2.28.0 설정](https://github.com/open-telemetry/opentelemetry-java-instrumentation/blob/v2.28.0/instrumentation/logback/logback-appender-1.0/library/README.md)
 - [Datasource Micrometer 호환성](https://github.com/jdbc-observations/datasource-micrometer)
 - [Better Stack OTLP 수신](https://betterstack.com/docs/logs/open-telemetry/)
+- [Collector tail sampling 0.161.0](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/v0.161.0/processor/tailsamplingprocessor/README.md)

@@ -102,6 +102,29 @@ processors:
       - context: log
         statements:
           - set(attributes["memberId"], Int(attributes["memberId"])) where IsString(attributes["memberId"]) and IsMatch(attributes["memberId"], "^[0-9]+$")
+  # @Scheduled 실행은 실패했거나 느릴 때만 남기고, 나머지 트레이스는 모두 남긴다.
+  tail_sampling:
+    decision_wait: 10s
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: 1000
+      - name: not-scheduled
+        type: not
+        not:
+          not_sub_policy:
+            name: scheduled
+            type: ottl_condition
+            ottl_condition:
+              error_mode: ignore
+              span:
+                # Spring이 @Scheduled 실행의 span에 붙이는 이름이다.
+                - 'IsMatch(span.name, "^task ")'
   batch: {}
 exporters:
   otlphttp/betterstack_infra:
@@ -128,5 +151,5 @@ service:
       exporters: [otlphttp/betterstack_app]
     traces/app:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, tail_sampling, batch]
       exporters: [otlphttp/betterstack_app]
