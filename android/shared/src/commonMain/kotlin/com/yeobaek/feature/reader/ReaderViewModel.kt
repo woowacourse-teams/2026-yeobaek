@@ -21,6 +21,7 @@ import com.yeobaek.core.analytics.CommentCollectionFilterTrigger
 import com.yeobaek.core.analytics.CommentCollectionLoadCounts
 import com.yeobaek.core.analytics.CommentCollectionLoadTrigger
 import com.yeobaek.core.analytics.CommentCollectionLoaded
+import com.yeobaek.core.analytics.CommentPanelAction
 import com.yeobaek.core.analytics.CommentPassageJumped
 import com.yeobaek.core.analytics.CommentSentenceRevealTrigger
 import com.yeobaek.core.analytics.CommentSheetSource
@@ -250,6 +251,7 @@ class ReaderViewModel(
         onLikeUpdated = panelComments::updateLike,
         isCommentLikeEnabled = isCommentLikeEnabled,
         isPanelLikePending = panelComments::isLikePending,
+        onAiReplyOutsideSheet = panelComments::applyAiReplyResult,
     )
 
     private var readerLoadJob: Job? = null
@@ -1119,6 +1121,19 @@ class ReaderViewModel(
         commentSheet.setPanelPresentation(sentenceId, inPanel = true)
     }
 
+    fun onCommentPanelToggled(action: CommentPanelAction) {
+        commentAnalytics.panelToggled(action)
+        if (commentSpace !is CommentSpace.Group) return
+        when (action) {
+            CommentPanelAction.CLOSE -> commentSheet.onPanelClosed()
+
+            CommentPanelAction.REOPEN -> {
+                panelComments.onReopened()
+                commentSheet.onPanelReopened()
+            }
+        }
+    }
+
     private fun openSentenceComments(
         sentence: SentenceUiModel,
         cachedComments: List<CommentUiModel>?,
@@ -1474,7 +1489,15 @@ class ReaderViewModel(
         saveReadingProgress(ReaderSessionEnd.BACKGROUND)
     }
 
-    fun finishReadingSession() {
+    fun exitReader(onComplete: () -> Unit) {
+        finishReadingSession()
+        saveReadingProgress(ReaderSessionEnd.BACK) {
+            commentSheet.onReaderClosed()
+            onComplete()
+        }
+    }
+
+    private fun finishReadingSession() {
         commitFontSizeChange(closeReason = "reader_exit")
         readerTelemetry.foreground(false, "reader_exit")
         readerTelemetry.navigation.exited()

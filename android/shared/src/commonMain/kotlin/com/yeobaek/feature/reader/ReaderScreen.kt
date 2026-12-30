@@ -126,6 +126,7 @@ fun ReaderScreen(
     fontLibrary: ReaderFontLibrary = rememberReaderFontLibrary(),
     telemetry: ReaderTelemetry? = null,
     settingsDialogState: ReaderSettingsDialogState? = null,
+    waitingAiQuestionIds: Set<Long> = emptySet(),
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
@@ -204,7 +205,10 @@ fun ReaderScreen(
             panelThreadToRecord?.let(actions.onPanelThreadShown)
         }
         LaunchedEffect(notificationSentenceToReveal) {
-            if (notificationSentenceToReveal != null) isCommentPanelCollapsed = false
+            if (notificationSentenceToReveal != null && isCommentPanelCollapsed) {
+                isCommentPanelCollapsed = false
+                actions.onPanelToggled(CommentPanelAction.REOPEN)
+            }
         }
 
         PlatformBackHandler(
@@ -325,7 +329,7 @@ fun ReaderScreen(
             emptyList()
         }
         val sentencesToLoad = if (modalThread == null && !isReaderOverlayVisible) {
-            visibleCommentedSentences
+            visibleCommentedSentences.filterNot { it.sentenceId == panelThread?.sentenceId }
         } else {
             emptyList()
         }
@@ -408,7 +412,10 @@ fun ReaderScreen(
                                 if (areBarsVisible) Res.string.reader_bars_hide else Res.string.reader_bars_show,
                             ),
                             onSentenceClick = { sentence ->
-                                if (showReopenButton) isCommentPanelCollapsed = false
+                                if (showReopenButton) {
+                                    isCommentPanelCollapsed = false
+                                    actions.onPanelToggled(CommentPanelAction.REOPEN)
+                                }
                                 if (panelThread.canOpenSentence(sentence.sentenceId)) {
                                     if (canShowCommentPanel) {
                                         actions.onPanelThreadOpen(sentence)
@@ -454,6 +461,7 @@ fun ReaderScreen(
                                 panelLikeError = panelLikeError,
                                 onPanelLikeErrorConsumed = actions.onPanelLikeErrorConsumed,
                                 isLikeEnabled = isCommentLikeEnabled,
+                                waitingAiQuestionIds = waitingAiQuestionIds,
                                 isThreadVisible = !isReaderOverlayVisible,
                                 readingSessionId = readingSessionId.takeUnless {
                                     modalThread != null || commentSheet?.deletingCommentId != null
@@ -601,6 +609,7 @@ fun ReaderScreen(
                 actions = commentSheetActions,
                 isLikeEnabled = isCommentLikeEnabled,
                 onGoToText = actions.onMoveToComment,
+                waitingAiQuestionIds = waitingAiQuestionIds,
             )
         }
 

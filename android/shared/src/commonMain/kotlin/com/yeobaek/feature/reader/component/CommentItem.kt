@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.yeobaek.core.designsystem.component.AiPersonaAvatar
 import com.yeobaek.core.designsystem.component.AiPersonaBadge
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.data.model.AiReplyStatus
 import com.yeobaek.data.model.CommentWriterType
 import com.yeobaek.feature.reader.model.CommentUiModel
 
@@ -48,6 +51,7 @@ fun CommentItem(
     onLike: () -> Unit,
     modifier: Modifier = Modifier,
     reserveLikeCountSpace: Boolean = false,
+    isWaitingForAiReply: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     var isMenuExpanded by remember(comment.commentId) {
@@ -105,6 +109,11 @@ fun CommentItem(
                     reserveLikeCountSpace = reserveLikeCountSpace,
                 )
             }
+            AiReplyStatusLine(
+                status = comment.aiReplyStatus,
+                isWaiting = isWaitingForAiReply,
+                modifier = Modifier.padding(start = 42.dp, end = 16.dp),
+            )
         }
 
         CommentMenu(
@@ -162,6 +171,43 @@ private fun CommentContent(
             Spacer(modifier = Modifier.width(42.dp))
             Text(comment.content, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         }
+    }
+}
+
+@Composable
+private fun AiReplyStatusLine(
+    status: AiReplyStatus?,
+    isWaiting: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val text = when (status) {
+        AiReplyStatus.PENDING -> if (isWaiting) "AI가 답변을 준비하고 있어요" else "답변은 나중에 이 댓글창에서 확인할 수 있어요"
+        AiReplyStatus.FAILED -> "AI 답변을 생성하지 못했어요"
+        AiReplyStatus.REJECTED -> "AI가 답변을 거절했어요"
+        AiReplyStatus.CANCELLED -> "AI 답변을 볼 수 없어요"
+        AiReplyStatus.SUCCEEDED, null -> return
+    }
+    val warning = status == AiReplyStatus.FAILED || status == AiReplyStatus.REJECTED
+    Row(
+        modifier = modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isWaiting && status == AiReplyStatus.PENDING) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(12.dp).semantics { contentDescription = "AI 답변 대기 중" },
+                strokeWidth = 1.dp,
+                color = colors.tertiary,
+                trackColor = colors.outlineVariant,
+            )
+        }
+        Text(
+            text = text,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (warning) colors.error else colors.tertiary,
+        )
     }
 }
 

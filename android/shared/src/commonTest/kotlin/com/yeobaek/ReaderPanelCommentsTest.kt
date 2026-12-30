@@ -19,6 +19,33 @@ import kotlinx.coroutines.test.runTest
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderPanelCommentsTest {
     @Test
+    fun reopeningRefreshesACachedThreadOnceEvenWhenItsCountHasNotChanged() = runTest {
+        val response = CompletableDeferred<List<CommentUiModel>>()
+        var loads = 0
+        val panel = ReaderPanelComments(this) {
+            if (++loads == 1) listOf(comment(1)) else response.await()
+        }
+        val visible = listOf(SentenceUiModel(1, 1, "문장", 1))
+        panel.updateVisible(visible)
+        runCurrent()
+        panel.updateVisible(emptyList())
+
+        panel.onReopened()
+        panel.updateVisible(visible)
+        panel.updateVisible(visible)
+        runCurrent()
+
+        assertEquals(2, loads)
+        assertEquals(ReaderPanelThread.Loaded(listOf(comment(1))), panel.threads[1])
+        response.complete(listOf(comment(2)))
+        runCurrent()
+        panel.updateVisible(visible)
+        runCurrent()
+        assertEquals(ReaderPanelThread.Loaded(listOf(comment(2))), panel.threads[1])
+        assertEquals(2, loads)
+    }
+
+    @Test
     fun loadsEveryVisibleThreadAndReusesResultsOnReturn() = runTest {
         val requested = mutableListOf<Long>()
         val viewed = mutableListOf<Long>()

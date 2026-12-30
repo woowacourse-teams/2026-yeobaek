@@ -35,12 +35,16 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -177,6 +181,152 @@ class AiPersonaApiContractTest {
     }
 
     @Test
+    fun readerEndsTheFirstReplyWaitAtTwelveSecondsAndDoesNotRestartOnReentry() = runTest {
+        var lookupCount = 0
+        var detailCount = 0
+        var saved = false
+        var lookupCancelled = false
+        withAiPersonaMockApi({ request ->
+            when (request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" -> {
+                    detailCount++
+                    val list = if (saved) AI_QUESTION else ""
+                    respondJson("""{"comments":[$list]}""")
+                }
+
+                "/api/v2/clubs/2/sentences/9/comments" -> {
+                    saved = true
+                    respondJson(AI_QUESTION, HttpStatusCode.Created)
+                }
+
+                "/api/clubs/2/comments/32/ai-reply" -> {
+                    lookupCount++
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        lookupCancelled = true
+                    }
+                }
+
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            val sentence = SentenceUiModel(9, 1, "문장", 0)
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            controller.open(sentence, passageSequence = 1)
+            runCurrent()
+            controller.selectAiQuestionTarget(12)
+            controller.updateInput("질문")
+            controller.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+
+            assertEquals(setOf(32L), controller.waitingAiQuestionIds)
+            assertEquals(1, lookupCount)
+            advanceTimeBy(11_999)
+            runCurrent()
+            assertFalse(lookupCancelled)
+            advanceTimeBy(1)
+            runCurrent()
+            assertTrue(lookupCancelled)
+            assertTrue(controller.waitingAiQuestionIds.isEmpty())
+
+            controller.dismiss()
+            controller.open(sentence, passageSequence = 1)
+            runCurrent()
+            assertEquals(2, detailCount)
+            assertEquals(1, lookupCount)
+            assertEquals(AiReplyStatus.PENDING, controller.uiState?.comments?.single()?.aiReplyStatus)
+        }
+    }
+
+    @Test
+    fun readerMergesThePublishedReplyAndKeepsAUniqueCommentOnReentry() = runTest {
+        var lookupCount = 0
+        var detailCount = 0
+        var replyPublished = false
+        val questionWithReply = AI_QUESTION.replace("PENDING", "SUCCEEDED")
+        withAiPersonaMockApi({ request ->
+            when (request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" -> {
+                    detailCount++
+                    val list = if (replyPublished) "$questionWithReply,$AI_COMMENT" else ""
+                    respondJson("""{"comments":[$list]}""")
+                }
+
+                "/api/v2/clubs/2/sentences/9/comments" -> respondJson(AI_QUESTION, HttpStatusCode.Created)
+
+                "/api/clubs/2/comments/32/ai-reply" -> {
+                    lookupCount++
+                    replyPublished = true
+                    respondJson(AI_COMMENT)
+                }
+
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            val sentence = SentenceUiModel(9, 1, "문장", 0)
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            controller.open(sentence, passageSequence = 1)
+            runCurrent()
+            controller.selectAiQuestionTarget(12)
+            controller.updateInput("질문")
+            controller.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+
+            val comments = requireNotNull(controller.uiState).comments
+            assertEquals(listOf(32L, 33L), comments.map { it.commentId })
+            assertEquals(AiReplyStatus.SUCCEEDED, comments.first().aiReplyStatus)
+            assertEquals(1, detailCount)
+            assertTrue(controller.waitingAiQuestionIds.isEmpty())
+
+            controller.dismiss()
+            controller.open(sentence, passageSequence = 1)
+            runCurrent()
+            assertEquals(listOf(32L, 33L), controller.uiState?.comments?.map { it.commentId })
+            assertEquals(2, detailCount)
+            assertEquals(1, lookupCount)
+        }
+    }
+
+    @Test
+    fun closingThePortraitSheetCancelsTheReplyAlreadyInProgress() = runTest {
+        var cancelled = false
+        withAiPersonaMockApi({ request ->
+            when (request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" -> respondJson("""{"comments":[]}""")
+
+                "/api/v2/clubs/2/sentences/9/comments" -> respondJson(AI_QUESTION, HttpStatusCode.Created)
+
+                "/api/clubs/2/comments/32/ai-reply" -> try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            controller.open(SentenceUiModel(9, 1, "문장", 0), passageSequence = 1)
+            runCurrent()
+            controller.selectAiQuestionTarget(12)
+            controller.updateInput("질문")
+            controller.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+            assertEquals(setOf(32L), controller.waitingAiQuestionIds)
+
+            controller.dismiss()
+            runCurrent()
+
+            assertTrue(cancelled)
+            assertTrue(controller.waitingAiQuestionIds.isEmpty())
+        }
+    }
+
+    @Test
     fun readerSubmitsTheSelectedAiOnceAndShowsTheQuestionFromTheResponse() = runTest {
         val sent = mutableListOf<String>()
         val acceptQuestion = CompletableDeferred<Unit>()
@@ -194,6 +344,8 @@ class AiPersonaApiContractTest {
                     acceptQuestion.await()
                     respondJson(AI_QUESTION, HttpStatusCode.Created)
                 }
+
+                "/api/clubs/2/comments/32/ai-reply" -> respond("", HttpStatusCode.NoContent)
 
                 else -> error("Unexpected path: ${request.url.encodedPath}")
             }
@@ -221,6 +373,7 @@ class AiPersonaApiContractTest {
                 listOf(
                     "/api/v2/clubs/2/sentences/9/comment-detail-views",
                     "/api/v2/clubs/2/sentences/9/comments",
+                    "/api/clubs/2/comments/32/ai-reply",
                 ),
                 sent,
             )

@@ -35,6 +35,8 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
     var aiParticipants: List<AiParticipantModel> = emptyList()
     var detailCalls = 0
         private set
+    var createdComment: CommentModel? = null
+    var replyResult: suspend () -> AiReplyLookupResult = { error("Not used") }
 
     override suspend fun getBooks(keyword: String): List<BookModel> = error("Not used")
     override suspend fun getBook(bookId: Long): BookModel = error("Not used")
@@ -90,9 +92,9 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
         content: String,
         questionTargetAiParticipantId: Long?,
     ): CommentModel =
-        error("Not used")
+        requireNotNull(createdComment)
 
-    override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long): AiReplyLookupResult = error("Not used")
+    override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long): AiReplyLookupResult = replyResult()
     override suspend fun updateComment(commentId: Long, content: String): CommentModel = error("Not used")
     override suspend fun deleteComment(commentId: Long): Unit = error("Not used")
     override suspend fun setCommentLiked(commentId: Long, liked: Boolean): CommentLikeModel = error("Not used")

@@ -13,7 +13,6 @@ import androidx.navigation.NavOptions
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.yeobaek.core.analytics.CommentCollectionFilterTrigger
-import com.yeobaek.core.analytics.ReaderSessionEnd
 import com.yeobaek.core.app.AppContainer
 import com.yeobaek.core.common.TrackScreen
 import com.yeobaek.core.common.TrackedScreen
@@ -158,10 +157,7 @@ private fun ReaderRoute(
         ReaderActions(
             onRetryReader = readerViewModel::retryReader,
             onRetryPassageLoad = readerViewModel::retryPassageLoad,
-            onBackClick = {
-                readerViewModel.finishReadingSession()
-                readerViewModel.saveReadingProgress(ReaderSessionEnd.BACK, onComplete = onBackClick)
-            },
+            onBackClick = { readerViewModel.exitReader(onBackClick) },
             onSentenceClick = readerViewModel::openSentenceComments,
             onTableOfContentsClick = readerViewModel::openTableOfContents,
             onTableOfContentsDismiss = readerViewModel::dismissTableOfContents,
@@ -208,7 +204,7 @@ private fun ReaderRoute(
             onPanelLikeErrorConsumed = readerViewModel::consumePanelLikeError,
             onProgressSaveErrorDismiss = readerViewModel::dismissProgressSaveError,
             onPanelContentsShown = readerViewModel.commentAnalytics::panelContentsShown,
-            onPanelToggled = readerViewModel.commentAnalytics::panelToggled,
+            onPanelToggled = readerViewModel::onCommentPanelToggled,
         )
     }
     val commentSheetActions = remember(commentSheet) {
@@ -245,5 +241,6 @@ private fun ReaderRoute(
         readingSessionId = readerViewModel.commentAnalytics.activeReadingSessionId,
         telemetry = readerViewModel.readerTelemetry,
         settingsDialogState = readerViewModel.settingsDialogState,
+        waitingAiQuestionIds = commentSheet.waitingAiQuestionIds,
     )
 }

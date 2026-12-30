@@ -3,6 +3,7 @@ package com.yeobaek
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.yeobaek.core.analytics.AnalyticsTracker
+import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.NoOpAnalyticsClient
 import com.yeobaek.core.analytics.ReaderSessionEnd
 import com.yeobaek.core.crashlytics.CrashSink
@@ -17,6 +18,8 @@ import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.core.readingprogress.ReadingSpace
 import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.model.AiParticipantModel
+import com.yeobaek.data.model.AiReplyStatus
+import com.yeobaek.data.model.CommentModel
 import com.yeobaek.feature.reader.ReaderCommentTarget
 import com.yeobaek.feature.reader.ReaderLoadState
 import com.yeobaek.feature.reader.ReaderProgressPersistence
@@ -38,6 +41,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -49,6 +53,47 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelProgressTest {
+    @Test
+    fun backgroundKeepsTheFirstAiReplyRequestButExplicitReaderExitCancelsIt() = runTest {
+        var requestCancelled = false
+        withReader(
+            configureRepositories = {
+                aiParticipants = listOf(AiParticipantModel(12, "셜록 홈즈", null))
+                createdComment = CommentModel(
+                    32, 7, "독자", "질문", "2026-12-18T09:01:00", null, true,
+                    questionTargetAiParticipantId = 12,
+                    aiReplyStatus = AiReplyStatus.PENDING,
+                )
+                replyResult = {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        requestCancelled = true
+                    }
+                }
+            },
+        ) { vm, _, _ ->
+            vm.onScreenStarted()
+            vm.openSentenceComments(vm.uiState.passages.items.first().sentences.first())
+            runCurrent()
+            vm.commentSheet.selectAiQuestionTarget(12)
+            vm.commentSheet.updateInput("질문")
+            vm.commentSheet.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+            assertEquals(setOf(32L), vm.commentSheet.waitingAiQuestionIds)
+
+            vm.onScreenStopped()
+            runCurrent()
+            assertFalse(requestCancelled)
+            assertEquals(setOf(32L), vm.commentSheet.waitingAiQuestionIds)
+
+            vm.exitReader {}
+            runCurrent()
+            assertTrue(requestCancelled)
+            assertTrue(vm.commentSheet.waitingAiQuestionIds.isEmpty())
+        }
+    }
+
     @Test
     fun usesTheAiParticipantsFromReaderEntryWhenOpeningSentenceComments() = runTest {
         val holmes = AiParticipantModel(12, "셜록 홈즈", null)

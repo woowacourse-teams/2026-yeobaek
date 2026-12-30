@@ -97,6 +97,7 @@ fun ReaderCommentPanel(
     isThreadVisible: Boolean,
     readingSessionId: String?,
     onContentsShown: () -> Unit,
+    waitingAiQuestionIds: Set<Long> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -296,6 +297,7 @@ fun ReaderCommentPanel(
                                     },
                                     modifier = Modifier.padding(bottom = if (isBeforeWriteAction) 6.dp else 12.dp),
                                     reserveLikeCountSpace = true,
+                                    isWaitingForAiReply = comment.commentId in waitingAiQuestionIds,
                                 )
                             }
                         }

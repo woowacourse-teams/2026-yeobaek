@@ -54,6 +54,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.lifecycleScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yeobaek.core.analytics.CommentSheetSource
+import com.yeobaek.core.analytics.CommentPanelAction
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
@@ -89,6 +90,7 @@ import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import com.yeobaek.feature.reader.model.toUiModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -114,6 +116,41 @@ class ReaderCommentPresentationTest {
 
         rule.onNodeWithText("AI가 남긴 감상").assertIsDisplayed()
         rule.onNodeWithText("AI").assertIsDisplayed()
+    }
+
+    @Test
+    fun portraitShowsDeferredGuidanceForAPendingQuestionLoadedFromTheList() {
+        showLoadedAiQuestion(IntSize(600, 1_000))
+
+        rule.onNodeWithText("AI에게 남긴 질문").assertIsDisplayed()
+        rule.onNodeWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").assertIsDisplayed()
+        rule.onNodeWithText("AI가 답변을 준비하고 있어요").assertDoesNotExist()
+    }
+
+    @Test
+    fun landscapeShowsDeferredGuidanceForAPendingQuestionLoadedFromTheList() {
+        showLoadedAiQuestion(IntSize(1_194, 834))
+
+        rule.onNodeWithText("AI에게 남긴 질문").assertIsDisplayed()
+        rule.onNodeWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").assertIsDisplayed()
+        rule.onNodeWithText("AI가 답변을 준비하고 있어요").assertDoesNotExist()
+    }
+
+    private fun showLoadedAiQuestion(size: IntSize) {
+        val pending = comment(10, "AI에게 남긴 질문").copy(
+            questionTargetAiParticipantId = 12,
+            aiReplyStatus = AiReplyStatus.PENDING,
+        )
+        val sentence = SentenceUiModel(1, 1, selectedThread.sentenceContent, 1)
+        setReaderContent(
+            windowSize = mutableStateOf(size),
+            thread = mutableStateOf(
+                if (size.width > size.height) null else selectedThread.copy(comments = listOf(pending)),
+            ),
+            passages = LoadedPassages(listOf(PassageUiModel(1, 1, 1, listOf(sentence)))),
+            panelThreads = mapOf(1L to ReaderPanelThread.Loaded(listOf(pending))),
+            suppressKeyboard = true,
+        )
     }
 
     @Test
@@ -164,10 +201,123 @@ class ReaderCommentPresentationTest {
         }
     }
 
+    @Test
+    fun portraitFirstWaitStopsAt204AndShowsTheLaterAnswerAfterReopening() {
+        val replyGate = CompletableDeferred<AiReplyLookupResult>()
+        val repository = CommentMutationRepository().apply { replyResult = { replyGate.await() } }
+        val (controller, _) = showAiQuestionEditor(
+            size = IntSize(600, 1_000),
+            participants = listOf(AiParticipantModel(12, "셜록 홈즈", null)),
+            repository = repository,
+        )
+        registerAiQuestion("첫 질문입니다")
+        rule.onNodeWithText("AI가 답변을 준비하고 있어요").assertIsDisplayed()
+        rule.onNodeWithContentDescription("AI 답변 대기 중").assertIsDisplayed()
+        rule.runOnIdle { replyGate.complete(AiReplyLookupResult.NoReplyYet) }
+        rule.onNodeWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").assertIsDisplayed()
+        rule.onNodeWithContentDescription("AI 답변 대기 중").assertDoesNotExist()
+
+        rule.runOnIdle {
+            controller.dismiss()
+            val question = repository.comments.last()
+            repository.comments[repository.comments.lastIndex] = question.copy(aiReplyStatus = AiReplyStatus.SUCCEEDED)
+            repository.comments += CommentModel(
+                20,
+                null,
+                "셜록 홈즈",
+                "나중에 도착한 답변",
+                "2026-11-16T12:00:10",
+                null,
+                false,
+                writerType = CommentWriterType.AI,
+                aiParticipantId = 12,
+            )
+            controller.open(SentenceUiModel(1, 1, selectedThread.sentenceContent, 4), passageSequence = 1)
+        }
+        rule.onNodeWithText("나중에 도착한 답변").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf(12L), repository.replyQuestionIds) }
+    }
+
+    @Test
+    fun landscapeClosingThePanelCancelsReplyAndReopeningRefreshesTheSameCount() {
+        var cancelled = false
+        val repository = CommentMutationRepository().apply {
+            replyResult = {
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            }
+        }
+        showAiQuestionEditor(
+            size = IntSize(1_194, 834),
+            participants = listOf(AiParticipantModel(12, "셜록 홈즈", null)),
+            repository = repository,
+        )
+        registerAiQuestion("가로 패널에 남긴 질문")
+        rule.onNodeWithText("AI가 답변을 준비하고 있어요").assertIsDisplayed()
+        rule.onNodeWithContentDescription("문장 댓글 닫기").performClick()
+
+        rule.runOnIdle {
+            assertTrue(cancelled)
+            val question = repository.comments.last()
+            repository.comments[repository.comments.lastIndex] = question.copy(aiReplyStatus = AiReplyStatus.REJECTED)
+        }
+        rule.onNodeWithContentDescription("문장 댓글 열기").performClick()
+        rule.onNodeWithText("AI가 답변을 거절했어요").assertIsDisplayed()
+        rule.onNodeWithContentDescription("AI 답변 대기 중").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf(12L), repository.replyQuestionIds)
+            assertEquals(2, repository.detailCalls)
+        }
+    }
+
+    @Test
+    fun aPublishedReplyAppearsInTheOpenLandscapePanelWithoutAnotherDetailRequest() {
+        val gate = CompletableDeferred<AiReplyLookupResult>()
+        val repository = CommentMutationRepository().apply { replyResult = { gate.await() } }
+        showAiQuestionEditor(
+            size = IntSize(1_194, 834),
+            participants = listOf(AiParticipantModel(12, "셜록 홈즈", null)),
+            repository = repository,
+        )
+        registerAiQuestion("가로 패널에 남긴 질문")
+        rule.onNodeWithText("AI가 답변을 준비하고 있어요").assertIsDisplayed()
+
+        rule.runOnIdle {
+            gate.complete(
+                AiReplyLookupResult.Published(
+                    CommentModel(
+                        20, null, "셜록 홈즈", "첫 조회에서 받은 답변", "2026-11-16T12:00:10", null, false,
+                        writerType = CommentWriterType.AI,
+                        aiParticipantId = 12,
+                    ),
+                ),
+            )
+        }
+
+        rule.onNodeWithText("첫 조회에서 받은 답변").assertIsDisplayed()
+        rule.onNodeWithText("AI").assertIsDisplayed()
+        rule.onNodeWithContentDescription("AI 답변 대기 중").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf(12L), repository.replyQuestionIds)
+            assertEquals(1, repository.detailCalls)
+        }
+    }
+
+    private fun registerAiQuestion(content: String) {
+        rule.onNodeWithText("AI에게 묻기").performClick()
+        rule.onNodeWithContentDescription("댓글 입력").performTextReplacement(content)
+        rule.onNodeWithText("등록").performClick()
+    }
+
     private fun showAiQuestionEditor(
         size: IntSize,
         participants: List<AiParticipantModel>,
         repository: CommentMutationRepository = CommentMutationRepository(),
+        openEditor: Boolean = true,
     ): Pair<CommentSheetController, CommentMutationRepository> {
         val sentence = SentenceUiModel(1, 1, selectedThread.sentenceContent, repository.comments.size)
         val loaded = mutableStateOf(LoadedPassages(listOf(PassageUiModel(1, 1, 1, listOf(sentence)))))
@@ -188,11 +338,12 @@ class ReaderCommentPresentationTest {
             analytics = CommentSheetAnalytics({}, ReadingSessionTracker({}), { 1L }, { 1 }, { false }),
             isCommentLikeEnabled = { true },
             isPanelLikePending = { false },
+            onAiReplyOutsideSheet = panel::applyAiReplyResult,
         )
         val isLandscape = size.width > size.height
         rule.runOnUiThread {
             controller.setAiParticipants(participants)
-            controller.open(sentence, passageSequence = 1, openedInPanel = isLandscape)
+            if (openEditor) controller.open(sentence, passageSequence = 1, openedInPanel = isLandscape)
         }
         setReaderContent(
             windowSize = mutableStateOf(size),
@@ -202,6 +353,16 @@ class ReaderCommentPresentationTest {
             controller = controller,
             livePassages = loaded,
             onVisiblePanelSentences = panel::updateVisible,
+            onPanelToggled = { action ->
+                when (action) {
+                    CommentPanelAction.CLOSE -> controller.onPanelClosed()
+
+                    CommentPanelAction.REOPEN -> {
+                        panel.onReopened()
+                        controller.onPanelReopened()
+                    }
+                }
+            },
         )
         return controller to repository
     }
@@ -825,6 +986,7 @@ class ReaderCommentPresentationTest {
         controller: CommentSheetController? = null,
         livePassages: MutableState<LoadedPassages>? = null,
         onVisiblePanelSentences: (List<SentenceUiModel>) -> Unit = {},
+        onPanelToggled: (CommentPanelAction) -> Unit = {},
     ) {
         val commentActions = createCommentActions(
             onDismiss = {
@@ -836,6 +998,7 @@ class ReaderCommentPresentationTest {
         val readerActions = createReaderActions(
             onPanelLike = onPanelLike,
             onVisiblePanelSentences = onVisiblePanelSentences,
+            onPanelToggled = onPanelToggled,
             onPanelThreadShown = { sentenceId ->
                 thread.value = thread.value?.let {
                     if (it.sentenceId == sentenceId) it.copy(openedInPanel = true) else it
@@ -865,6 +1028,7 @@ class ReaderCommentPresentationTest {
                         commentSheetActions = commentActions,
                         isCommentLikeEnabled = true,
                         panelThreads = panelThreads,
+                        waitingAiQuestionIds = controller?.waitingAiQuestionIds.orEmpty(),
                     )
                 }
             }
@@ -899,6 +1063,7 @@ class ReaderCommentPresentationTest {
         onPanelThreadShown: (Long) -> Unit,
         onPanelCommentAction: (SentenceUiModel, Long, ReaderPanelCommentAction) -> Unit = { _, _, _ -> },
         onVisiblePanelSentences: (List<SentenceUiModel>) -> Unit = {},
+        onPanelToggled: (CommentPanelAction) -> Unit = {},
         onSentenceClick: (SentenceUiModel) -> Unit,
     ) = ReaderActions(
         onBackClick = {},
@@ -927,6 +1092,7 @@ class ReaderCommentPresentationTest {
         onPanelThreadShown = onPanelThreadShown,
         onPanelCommentAction = onPanelCommentAction,
         onVisibleCommentSentencesChange = onVisiblePanelSentences,
+        onPanelToggled = onPanelToggled,
     )
 
     private fun createCommentActions(
@@ -952,12 +1118,19 @@ class ReaderCommentPresentationTest {
 
     private class CommentMutationRepository : CommentRepository {
         val questionTargets = mutableListOf<Long?>()
+        var replyResult: suspend () -> AiReplyLookupResult = { AiReplyLookupResult.NoReplyYet }
+        val replyQuestionIds = mutableListOf<Long>()
+        var detailCalls = 0
+            private set
         val comments = mutableListOf(
             CommentModel(10, 1, "독자", "첫 댓글", "2026-11-16T12:00:00", null, true),
             CommentModel(11, 1, "독자", "둘째 댓글", "2026-11-16T12:00:00", null, true),
         )
 
-        override suspend fun getComments(space: CommentSpace, sentenceId: Long) = CommentsModel(comments.toList())
+        override suspend fun getComments(space: CommentSpace, sentenceId: Long): CommentsModel {
+            detailCalls++
+            return CommentsModel(comments.toList())
+        }
 
         override suspend fun updateComment(commentId: Long, content: String): CommentModel {
             val index = comments.indexOfFirst { it.commentId == commentId }
@@ -989,7 +1162,10 @@ class ReaderCommentPresentationTest {
             ).also { comments.add(it) }
         }
 
-        override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long) = AiReplyLookupResult.NoReplyYet
+        override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long): AiReplyLookupResult {
+            replyQuestionIds += questionCommentId
+            return replyResult()
+        }
 
         override suspend fun setCommentLiked(commentId: Long, liked: Boolean): Nothing = error("Unexpected like")
 

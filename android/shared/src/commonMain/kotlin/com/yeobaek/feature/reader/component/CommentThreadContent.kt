@@ -46,6 +46,7 @@ fun CommentThreadContent(
     isLikeEnabled: Boolean,
     onGoToText: () -> Unit,
     modifier: Modifier = Modifier,
+    waitingAiQuestionIds: Set<Long> = emptySet(),
     isVisible: Boolean = true,
     compact: Boolean = false,
 ) {
@@ -90,6 +91,7 @@ fun CommentThreadContent(
                 onDelete = actions.onDelete,
                 onReport = actions.onReport,
                 onLike = actions.onLike,
+                waitingAiQuestionIds = waitingAiQuestionIds,
                 onRetry = actions.onRetry,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 listState = commentListState,

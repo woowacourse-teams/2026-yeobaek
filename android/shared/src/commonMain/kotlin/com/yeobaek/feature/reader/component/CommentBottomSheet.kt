@@ -30,6 +30,7 @@ fun CommentBottomSheet(
     isLikeEnabled: Boolean,
     onGoToText: () -> Unit,
     modifier: Modifier = Modifier,
+    waitingAiQuestionIds: Set<Long> = emptySet(),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val landscape = isLandscape()
@@ -65,6 +66,7 @@ fun CommentBottomSheet(
             actions = actions,
             isLikeEnabled = isLikeEnabled,
             onGoToText = onGoToText,
+            waitingAiQuestionIds = waitingAiQuestionIds,
             isVisible = sheetState.isVisible,
             compact = landscape,
             modifier = Modifier.fillMaxWidth().fillMaxHeight(if (landscape) 1f else 0.72f),

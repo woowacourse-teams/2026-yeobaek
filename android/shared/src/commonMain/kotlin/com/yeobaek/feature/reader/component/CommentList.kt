@@ -36,6 +36,7 @@ fun CommentList(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    waitingAiQuestionIds: Set<Long> = emptySet(),
 ) {
     if (uiState.loadError != null && uiState.comments.isNotEmpty()) {
         Column(modifier) {
@@ -47,6 +48,7 @@ fun CommentList(
             CommentList(
                 uiState.copy(loadError = null), isLikeEnabled, onEdit, onDelete, onReport, onLike, onRetry,
                 modifier = Modifier.weight(1f), listState = listState,
+                waitingAiQuestionIds = waitingAiQuestionIds,
             )
         }
         return
@@ -90,6 +92,7 @@ fun CommentList(
                         onDelete = { onDelete(comment.commentId) },
                         onReport = { onReport(comment.commentId) },
                         onLike = { onLike(comment.commentId) },
+                        isWaitingForAiReply = comment.commentId in waitingAiQuestionIds,
                     )
                 }
             }

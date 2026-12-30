@@ -3,6 +3,7 @@ package com.yeobaek.feature.reader
 import androidx.compose.runtime.mutableStateMapOf
 import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.apiError
+import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.feature.reader.model.CommentUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
@@ -41,6 +42,7 @@ class ReaderPanelComments(
     private val cachedCounts = mutableMapOf<Long, Int>()
     private val requests = mutableMapOf<Long, Request>()
     private val pendingLikes = mutableMapOf<Long, CommentUiModel>()
+    private val refreshWhenVisible = mutableSetOf<Long>()
     private val permits = Semaphore(3)
 
     fun updateVisible(sentences: List<SentenceUiModel>) {
@@ -49,13 +51,20 @@ class ReaderPanelComments(
 
         (requests.keys - visibleCounts.keys).forEach(::cancel)
         visibleCounts.forEach { (id, count) ->
-            if (cachedCounts[id] != count ||
+            val refreshAfterReopening = id in refreshWhenVisible
+            if (refreshAfterReopening ||
+                cachedCounts[id] != count ||
                 (id !in previouslyVisible && (entries[id] as? ReaderPanelThread.Failed)?.error?.canRetry == true)
             ) {
-                load(id, count)
+                load(id, count, keepCacheOnFailure = refreshAfterReopening)
             }
         }
         trimCache()
+    }
+
+    fun onReopened() {
+        refreshWhenVisible.addAll(entries.keys)
+        refreshWhenVisible.forEach(::cancel)
     }
 
     fun refresh(sentenceId: Long) {
@@ -70,7 +79,16 @@ class ReaderPanelComments(
 
     fun replace(sentenceId: Long, comments: List<CommentUiModel>) {
         cancel(sentenceId)
+        refreshWhenVisible.remove(sentenceId)
         save(sentenceId, comments.size, ReaderPanelThread.Loaded(comments))
+    }
+
+    fun applyAiReplyResult(sentenceId: Long, questionId: Long, result: AiReplyLookupResult): Int? {
+        val thread = entries[sentenceId] as? ReaderPanelThread.Loaded ?: return null
+        val comments = thread.comments.withAiReplyResult(questionId, result)
+        if (comments == thread.comments) return null
+        replace(sentenceId, comments)
+        return comments.size.takeIf { it != thread.comments.size }
     }
 
     fun isLikePending(commentId: Long): Boolean = commentId in pendingLikes
@@ -106,7 +124,7 @@ class ReaderPanelComments(
         if (!liked.isLikePending && sentenceId in requests) refresh(sentenceId)
     }
 
-    private fun load(sentenceId: Long, expectedCount: Int) {
+    private fun load(sentenceId: Long, expectedCount: Int, keepCacheOnFailure: Boolean = false) {
         if (requests[sentenceId]?.expectedCount == expectedCount) return
         cancel(sentenceId)
         if (entries[sentenceId] is ReaderPanelThread.Failed) entries.remove(sentenceId)
@@ -116,13 +134,20 @@ class ReaderPanelComments(
             try {
                 val comments = permits.withPermit { fetch(sentenceId) }
                 currentCoroutineContext().ensureActive()
+                refreshWhenVisible.remove(sentenceId)
                 save(sentenceId, expectedCount, ReaderPanelThread.Loaded(comments))
                 onCommentsViewed(sentenceId)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
                 currentCoroutineContext().ensureActive()
-                save(sentenceId, expectedCount, ReaderPanelThread.Failed(exception.apiError("댓글을 불러오지 못했어요.")))
+                refreshWhenVisible.remove(sentenceId)
+                val cached = (entries[sentenceId] as? ReaderPanelThread.Loaded).takeIf { keepCacheOnFailure }
+                save(
+                    sentenceId,
+                    expectedCount,
+                    cached ?: ReaderPanelThread.Failed(exception.apiError("댓글을 불러오지 못했어요.")),
+                )
             } finally {
                 if (requests[sentenceId]?.job === ownJob) requests.remove(sentenceId)
             }
@@ -156,6 +181,7 @@ class ReaderPanelComments(
         cachedCounts.keys.filterNot(visibleCounts::containsKey).take(excess).forEach { id ->
             cachedCounts.remove(id)
             entries.remove(id)
+            refreshWhenVisible.remove(id)
         }
     }
 
