@@ -27,7 +27,12 @@ class PendingCommentCreationTest {
         val comments = mutableListOf<CommentModel>()
         val repository = object : CommentRepository by ReaderTestRepositories() {
             override suspend fun getComments(space: CommentSpace, sentenceId: Long) = CommentsModel(comments.toList())
-            override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
+            override suspend fun createComment(
+                space: CommentSpace,
+                sentenceId: Long,
+                content: String,
+                questionTargetAiParticipantId: Long?,
+            ): CommentModel {
                 val id = ++posts
                 if (id == 1) firstRequest.await()
                 return CommentModel(id.toLong(), 7, "닉네임", content, "2026-12-08T12:00:00", null, true).also {

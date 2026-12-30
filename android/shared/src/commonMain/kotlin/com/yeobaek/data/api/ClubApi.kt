@@ -24,7 +24,7 @@ interface ClubApi {
     ): Response<Unit>
 
     @Headers("Content-Type: application/json")
-    @GET("api/clubs/{clubId}")
+    @GET("api/v2/clubs/{clubId}")
     suspend fun getClubDetail(
         @Path("clubId") clubId: Long,
     ): Response<ClubDetailResponse>

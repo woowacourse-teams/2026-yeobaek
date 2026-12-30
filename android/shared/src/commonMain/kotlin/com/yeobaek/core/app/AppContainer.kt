@@ -38,6 +38,7 @@ import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.local.SurveyPreferences
 import com.yeobaek.data.local.UpdatePolicyPreferences
 import com.yeobaek.data.local.UserPreferences
+import com.yeobaek.data.repository.AiParticipantRepository
 import com.yeobaek.data.repository.AppConfigRepository
 import com.yeobaek.data.repository.BookRepository
 import com.yeobaek.data.repository.CommentRepository
@@ -47,6 +48,7 @@ import com.yeobaek.data.repository.PublicRoomRepository
 import com.yeobaek.data.repository.ReaderRepository
 import com.yeobaek.data.repository.SurveyRepository
 import com.yeobaek.data.repository.UserRepository
+import com.yeobaek.data.repositoryImpl.remote.AiParticipantRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.AppConfigRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.BookRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.CommentRepositoryImpl
@@ -193,6 +195,9 @@ class AppContainer(
     )
     val groupRepository: GroupRepository = GroupRepositoryImpl(
         clubApi = apiProvider.clubApi,
+    )
+    val aiParticipantRepository: AiParticipantRepository = AiParticipantRepositoryImpl(
+        api = apiProvider.aiParticipantApi,
     )
     val publicRoomRepository: PublicRoomRepository = PublicRoomRepositoryImpl(
         publicRoomApi = apiProvider.publicRoomApi,

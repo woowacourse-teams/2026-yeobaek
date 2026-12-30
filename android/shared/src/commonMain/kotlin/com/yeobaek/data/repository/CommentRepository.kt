@@ -1,5 +1,6 @@
 package com.yeobaek.data.repository
 
+import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
@@ -18,7 +19,10 @@ interface CommentRepository {
         space: CommentSpace,
         sentenceId: Long,
         content: String,
+        questionTargetAiParticipantId: Long? = null,
     ): CommentModel
+
+    suspend fun awaitAiReply(clubId: Long, questionCommentId: Long): AiReplyLookupResult
 
     suspend fun updateComment(
         commentId: Long,

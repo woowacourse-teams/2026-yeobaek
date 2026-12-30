@@ -17,18 +17,24 @@ import de.jensklingenberg.ktorfit.http.Path
 import de.jensklingenberg.ktorfit.http.Query
 
 interface CommentApi {
-    @POST("api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
+    @POST("api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
     suspend fun getGroupComments(
         @Path("clubId") clubId: Long,
         @Path("sentenceId") sentenceId: Long,
     ): Response<CommentsResponse>
 
     @Headers("Content-Type: application/json")
-    @POST("api/clubs/{clubId}/sentences/{sentenceId}/comments")
+    @POST("api/v2/clubs/{clubId}/sentences/{sentenceId}/comments")
     suspend fun createGroupComment(
         @Path("clubId") clubId: Long,
         @Path("sentenceId") sentenceId: Long,
         @Body request: CommentRequest,
+    ): Response<CommentResponse>
+
+    @GET("api/clubs/{clubId}/comments/{questionCommentId}/ai-reply")
+    suspend fun getAiReply(
+        @Path("clubId") clubId: Long,
+        @Path("questionCommentId") questionCommentId: Long,
     ): Response<CommentResponse>
 
     @Headers("Content-Type: application/json")

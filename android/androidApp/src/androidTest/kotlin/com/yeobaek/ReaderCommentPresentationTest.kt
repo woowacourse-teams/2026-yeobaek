@@ -57,6 +57,7 @@ import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSettings
+import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.CommentedSentenceFilter
@@ -776,11 +777,18 @@ class ReaderCommentPresentationTest {
             check(comments.removeAll { it.commentId == commentId })
         }
 
-        override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
+        override suspend fun createComment(
+            space: CommentSpace,
+            sentenceId: Long,
+            content: String,
+            questionTargetAiParticipantId: Long?,
+        ): CommentModel {
             val commentId = (comments.maxOfOrNull { it.commentId } ?: 11L) + 1
             return CommentModel(commentId, 1, "독자", content, "2026-11-16T12:00:00", null, true)
                 .also { comments.add(it) }
         }
+
+        override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long) = AiReplyLookupResult.NoReplyYet
 
         override suspend fun setCommentLiked(commentId: Long, liked: Boolean): Nothing = error("Unexpected like")
 

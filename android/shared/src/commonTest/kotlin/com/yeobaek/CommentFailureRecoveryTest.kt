@@ -37,7 +37,12 @@ class CommentFailureRecoveryTest {
                 if (failRead) throw ApiException(ApiFailureKind.CONNECTION)
                 return CommentsModel(emptyList())
             }
-            override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
+            override suspend fun createComment(
+                space: CommentSpace,
+                sentenceId: Long,
+                content: String,
+                questionTargetAiParticipantId: Long?,
+            ): CommentModel {
                 posts++
                 return response.await()
             }
@@ -74,7 +79,12 @@ class CommentFailureRecoveryTest {
         var posts = 0
         val repository = object : CommentRepository by ReaderTestRepositories() {
             override suspend fun getComments(space: CommentSpace, sentenceId: Long) = CommentsModel(comments.toList())
-            override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
+            override suspend fun createComment(
+                space: CommentSpace,
+                sentenceId: Long,
+                content: String,
+                questionTargetAiParticipantId: Long?,
+            ): CommentModel {
                 posts++
                 comments += CommentModel(1, 7, "닉네임", content, "2026-12-08T12:00:00", null, true)
                 throw ApiException(ApiFailureKind.TIMEOUT)
@@ -111,7 +121,12 @@ class CommentFailureRecoveryTest {
                 if (reads == 2) pendingRefresh.await()
                 return CommentsModel(emptyList())
             }
-            override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
+            override suspend fun createComment(
+                space: CommentSpace,
+                sentenceId: Long,
+                content: String,
+                questionTargetAiParticipantId: Long?,
+            ): CommentModel {
                 posts++
                 throw ApiException(ApiFailureKind.REJECTED, 400, "INVALID_REQUEST")
             }
@@ -163,6 +178,7 @@ class CommentFailureRecoveryTest {
                     space: CommentSpace,
                     sentenceId: Long,
                     content: String,
+                    questionTargetAiParticipantId: Long?,
                 ): CommentModel {
                     posts++
                     if (savedOnServer) {
@@ -221,7 +237,12 @@ class CommentFailureRecoveryTest {
                 if (failRead) throw ApiException(ApiFailureKind.CONNECTION)
                 return CommentsModel(comments.toList())
             }
-            override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel {
+            override suspend fun createComment(
+                space: CommentSpace,
+                sentenceId: Long,
+                content: String,
+                questionTargetAiParticipantId: Long?,
+            ): CommentModel {
                 posts++
                 comments += CommentModel(1, 7, "닉네임", content, "2026-12-03T12:00:00", null, true)
                 throw ApiException(ApiFailureKind.TIMEOUT)

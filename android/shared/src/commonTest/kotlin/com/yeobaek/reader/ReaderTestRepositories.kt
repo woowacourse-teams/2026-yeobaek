@@ -1,5 +1,6 @@
 package com.yeobaek.reader
 
+import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.BookDetailModel
 import com.yeobaek.data.model.BookModel
 import com.yeobaek.data.model.BookSummaryModel
@@ -30,7 +31,6 @@ import com.yeobaek.data.repository.ReaderRepository
 internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderRepository, CommentRepository {
     var passageCount = 100
     var beforePassages: suspend (Int, Int) -> Unit = { _, _ -> }
-
     override suspend fun getBooks(keyword: String): List<BookModel> = error("Not used")
     override suspend fun getBook(bookId: Long): BookModel = error("Not used")
     override suspend fun getBookDetail(bookId: Long) = BookDetailModel(
@@ -75,8 +75,15 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
         error("ViewModel must not save directly through ReaderRepository")
 
     override suspend fun getComments(space: CommentSpace, sentenceId: Long) = CommentsModel(emptyList())
-    override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel =
+    override suspend fun createComment(
+        space: CommentSpace,
+        sentenceId: Long,
+        content: String,
+        questionTargetAiParticipantId: Long?,
+    ): CommentModel =
         error("Not used")
+
+    override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long): AiReplyLookupResult = error("Not used")
     override suspend fun updateComment(commentId: Long, content: String): CommentModel = error("Not used")
     override suspend fun deleteComment(commentId: Long): Unit = error("Not used")
     override suspend fun setCommentLiked(commentId: Long, liked: Boolean): CommentLikeModel = error("Not used")
