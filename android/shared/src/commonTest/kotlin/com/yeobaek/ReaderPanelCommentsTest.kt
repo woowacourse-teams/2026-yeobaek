@@ -46,6 +46,55 @@ class ReaderPanelCommentsTest {
     }
 
     @Test
+    fun failedReopenKeepsCachedCommentsAndAllowsOneManualRetryAtATime() = runTest {
+        val retryStarted = CompletableDeferred<Unit>()
+        var loads = 0
+        val panel = ReaderPanelComments(this) {
+            when (++loads) {
+                1 -> listOf(comment(1))
+
+                2 -> error("Reopen refresh failed")
+
+                3 -> {
+                    retryStarted.await()
+                    error("Manual refresh failed")
+                }
+
+                else -> listOf(comment(2))
+            }
+        }
+        val visible = listOf(SentenceUiModel(1, 1, "문장", 1))
+        panel.updateVisible(visible)
+        runCurrent()
+        panel.updateVisible(emptyList())
+        panel.onReopened()
+        panel.updateVisible(visible)
+        runCurrent()
+
+        val stale = panel.threads[1] as ReaderPanelThread.Loaded
+        assertEquals(listOf(comment(1)), stale.comments)
+        assertTrue(assertNotNull(stale.refreshError).canRetry)
+        panel.updateVisible(emptyList())
+        panel.updateVisible(visible)
+        runCurrent()
+        assertEquals(2, loads)
+
+        panel.retry(1)
+        panel.retry(1)
+        runCurrent()
+        assertEquals(3, loads)
+        assertEquals(stale, panel.threads[1])
+        retryStarted.complete(Unit)
+        runCurrent()
+        assertEquals(stale, panel.threads[1])
+
+        panel.retry(1)
+        runCurrent()
+        assertEquals(4, loads)
+        assertEquals(ReaderPanelThread.Loaded(listOf(comment(2))), panel.threads[1])
+    }
+
+    @Test
     fun loadsEveryVisibleThreadAndReusesResultsOnReturn() = runTest {
         val requested = mutableListOf<Long>()
         val viewed = mutableListOf<Long>()

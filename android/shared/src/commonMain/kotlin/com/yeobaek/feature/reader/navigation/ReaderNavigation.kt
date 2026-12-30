@@ -201,7 +201,7 @@ private fun ReaderRoute(
             onVisibleCommentSentencesChange = readerViewModel.panelComments::updateVisible,
             onPanelThreadOpen = readerViewModel::openPanelThread,
             onPanelThreadShown = readerViewModel::onPanelThreadShown,
-            onPanelThreadRetry = readerViewModel.panelComments::refresh,
+            onPanelThreadRetry = readerViewModel.panelComments::retry,
             onPanelCommentAction = readerViewModel::handlePanelCommentAction,
             onPanelLike = readerViewModel::togglePanelCommentLike,
             onPanelLikeErrorConsumed = readerViewModel::consumePanelLikeError,

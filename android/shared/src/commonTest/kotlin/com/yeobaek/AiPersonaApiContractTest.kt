@@ -583,7 +583,9 @@ class AiPersonaApiContractTest {
             val sentence = SentenceUiModel(9, 1, "문장", 1)
             val participants = listOf(AiParticipantModel(12, "설록 홈즈", null))
             val first = commentController(
-                repository, SavedStateHandle(), AiQuestionRetryStore(storage, memberId = 110, clubId = 2),
+                repository,
+                SavedStateHandle(),
+                AiQuestionRetryStore(storage, memberId = 110, clubId = 2),
             )
             first.setAiParticipants(participants)
             first.open(sentence, passageSequence = 1)
@@ -599,7 +601,9 @@ class AiPersonaApiContractTest {
             assertEquals(editedContent, first.uiState?.comments?.single()?.content)
 
             val reopened = commentController(
-                repository, SavedStateHandle(), AiQuestionRetryStore(storage, memberId = 110, clubId = 2),
+                repository,
+                SavedStateHandle(),
+                AiQuestionRetryStore(storage, memberId = 110, clubId = 2),
             )
             reopened.setAiParticipants(participants)
             reopened.open(sentence, passageSequence = 1)

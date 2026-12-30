@@ -75,7 +75,11 @@ internal class ReaderAiQuestionRetry(
                 }
                 val replacement = existing ?: run {
                     val commentIds = refreshedComments?.map(CommentModel::commentId) ?: thread.map { it.commentId }
-                    val registration = PendingAiQuestionRegistration(commentIds.toSet() + questionId, question.content, target)
+                    val registration = PendingAiQuestionRegistration(
+                        commentIds = commentIds.toSet() + questionId,
+                        content = question.content,
+                        targetAiParticipantId = target,
+                    )
                     if (retryStore == null) {
                         uncertainCreations[questionId] = registration
                     } else {

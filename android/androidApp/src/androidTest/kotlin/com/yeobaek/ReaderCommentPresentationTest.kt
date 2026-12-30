@@ -431,6 +431,46 @@ class ReaderCommentPresentationTest {
     }
 
     @Test
+    fun landscapeCanReloadCachedCommentsAfterAReopenRefreshFails() {
+        val repository = CommentMutationRepository().apply {
+            val question = comments.first().copy(
+                content = "AI에게 남긴 질문",
+                aiReplyStatus = AiReplyStatus.PENDING,
+                questionTargetAiParticipantId = 12L,
+            )
+            comments.clear()
+            comments.add(question)
+        }
+        showAiQuestionEditor(
+            size = IntSize(1_194, 834),
+            participants = listOf(AiParticipantModel(12, "셜록 홈즈", null)),
+            repository = repository,
+            openEditor = false,
+        )
+        rule.onNodeWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").assertIsDisplayed()
+        rule.onNodeWithContentDescription("문장 댓글 닫기").performClick()
+        rule.runOnIdle { repository.detailFailure = ApiException(ApiFailureKind.CONNECTION) }
+        rule.onNodeWithContentDescription("문장 댓글 열기").performClick()
+
+        rule.onNodeWithText("AI에게 남긴 질문").assertIsDisplayed()
+        val reload = rule.onNodeWithText("다시 불러오기")
+        reload.performScrollTo().assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(2, repository.detailCalls)
+            repository.detailFailure = null
+            repository.comments[0] = repository.comments.single().copy(aiReplyStatus = AiReplyStatus.REJECTED)
+        }
+        reload.performClick()
+
+        rule.onNodeWithText("AI가 답변을 거절했어요").assertIsDisplayed()
+        reload.assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(3, repository.detailCalls)
+            assertTrue(repository.replyQuestionIds.isEmpty())
+        }
+    }
+
+    @Test
     fun aPublishedReplyAppearsInTheOpenLandscapePanelWithoutAnotherDetailRequest() {
         val gate = CompletableDeferred<AiReplyLookupResult>()
         val repository = CommentMutationRepository().apply { replyResult = { gate.await() } }
@@ -577,6 +617,7 @@ class ReaderCommentPresentationTest {
             controller = controller,
             livePassages = loaded,
             onVisiblePanelSentences = panel::updateVisible,
+            onPanelThreadRetry = panel::retry,
             onPanelToggled = { action ->
                 when (action) {
                     CommentPanelAction.CLOSE -> controller.onPanelClosed()
@@ -1214,6 +1255,7 @@ class ReaderCommentPresentationTest {
         controller: CommentSheetController? = null,
         livePassages: MutableState<LoadedPassages>? = null,
         onVisiblePanelSentences: (List<SentenceUiModel>) -> Unit = {},
+        onPanelThreadRetry: (Long) -> Unit = {},
         onPanelToggled: (CommentPanelAction) -> Unit = {},
         onAiCommentShown: (Long, Long, Long, CommentPresentation) -> Unit = { _, _, _, _ -> },
     ) {
@@ -1228,6 +1270,7 @@ class ReaderCommentPresentationTest {
         val readerActions = createReaderActions(
             onPanelLike = onPanelLike,
             onVisiblePanelSentences = onVisiblePanelSentences,
+            onPanelThreadRetry = onPanelThreadRetry,
             onPanelToggled = onPanelToggled,
             onPanelThreadShown = { sentenceId ->
                 thread.value = thread.value?.let {
@@ -1295,6 +1338,7 @@ class ReaderCommentPresentationTest {
         onPanelThreadShown: (Long) -> Unit,
         onPanelCommentAction: (SentenceUiModel, Long, ReaderPanelCommentAction) -> Unit = { _, _, _ -> },
         onVisiblePanelSentences: (List<SentenceUiModel>) -> Unit = {},
+        onPanelThreadRetry: (Long) -> Unit = {},
         onPanelToggled: (CommentPanelAction) -> Unit = {},
         onOpenCollections: () -> Unit = {},
         onCloseCollections: () -> Unit = {},
@@ -1324,6 +1368,7 @@ class ReaderCommentPresentationTest {
         onMoveToComment = {},
         onReturnToPreviousReadingPosition = {},
         onPanelLike = onPanelLike,
+        onPanelThreadRetry = onPanelThreadRetry,
         onPanelThreadShown = onPanelThreadShown,
         onPanelCommentAction = onPanelCommentAction,
         onVisibleCommentSentencesChange = onVisiblePanelSentences,
@@ -1358,6 +1403,7 @@ class ReaderCommentPresentationTest {
         val questionTargets = mutableListOf<Long?>()
         val mutations = mutableListOf<String>()
         var beforeCreate: suspend () -> Unit = {}
+        var detailFailure: Exception? = null
         var replyResult: suspend () -> AiReplyLookupResult = { AiReplyLookupResult.NoReplyYet }
         val replyQuestionIds = mutableListOf<Long>()
         var detailCalls = 0
@@ -1369,6 +1415,7 @@ class ReaderCommentPresentationTest {
 
         override suspend fun getComments(space: CommentSpace, sentenceId: Long): CommentsModel {
             detailCalls++
+            detailFailure?.let { throw it }
             return CommentsModel(comments.toList())
         }
 

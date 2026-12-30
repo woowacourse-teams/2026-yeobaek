@@ -117,6 +117,7 @@ fun CommentListError(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     canRetry: Boolean = true,
+    retryText: String = "다시 시도",
 ) {
     Column(
         modifier = modifier,
@@ -129,7 +130,7 @@ fun CommentListError(
             style = MaterialTheme.typography.bodyMedium,
         )
         if (canRetry) {
-            TextButton(onClick = onRetry) { Text("다시 시도") }
+            TextButton(onClick = onRetry) { Text(retryText) }
         }
     }
 }

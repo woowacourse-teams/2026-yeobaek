@@ -5,6 +5,7 @@ import android.shared.generated.resources.ic_close
 import android.shared.generated.resources.ic_reader_comment_panel
 import android.shared.generated.resources.reader_cancel_sentence_comment
 import android.shared.generated.resources.reader_comment_list_empty_message
+import android.shared.generated.resources.reader_reload_sentence_comments
 import android.shared.generated.resources.reader_sentence_comment_group_count
 import android.shared.generated.resources.reader_sentence_comments_close
 import android.shared.generated.resources.reader_sentence_comments_open
@@ -337,6 +338,8 @@ fun ReaderCommentPanel(
                                             font = layout.font,
                                             modifier = Modifier.padding(bottom = 12.dp),
                                         )
+                                    }
+                                    if (!hasComments || group.loadError != null) {
                                         PanelCommentStatus(group) {
                                             if (active == null) onPreviewRetry(id) else actions.onRetry()
                                         }
@@ -440,6 +443,16 @@ private data class PanelCommentGroup(
     val comments: List<CommentUiModel> =
         activeThread?.comments ?: (preview as? ReaderPanelThread.Loaded)?.comments.orEmpty()
 
+    val loadError = if (activeThread != null) {
+        activeThread.loadError
+    } else {
+        when (preview) {
+            is ReaderPanelThread.Loaded -> preview.refreshError
+            is ReaderPanelThread.Failed -> preview.error
+            null -> null
+        }
+    }
+
     val quoteKey = "sentence-${sentence.sentenceId}"
     val writingKey = if (comments.isEmpty()) quoteKey else "action-${sentence.sentenceId}"
     val itemCount = if (comments.isEmpty()) 1 else 2 + comments.size
@@ -467,11 +480,7 @@ private fun List<PanelCommentGroup>.itemIndexOf(key: Any): Int? {
 private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
     val active = group.activeThread
     val isLoading = active?.isLoading ?: (group.preview == null)
-    val error = if (active == null) {
-        (group.preview as? ReaderPanelThread.Failed)?.error
-    } else {
-        active.loadError
-    }
+    val error = group.loadError
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -484,6 +493,7 @@ private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
                 onRetry,
                 Modifier.fillMaxWidth(),
                 canRetry = error.canRetry,
+                retryText = stringResource(Res.string.reader_reload_sentence_comments),
             )
 
             else -> CommentListMessage(stringResource(Res.string.reader_comment_list_empty_message))

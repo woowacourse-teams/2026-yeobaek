@@ -20,7 +20,11 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 sealed interface ReaderPanelThread {
-    data class Loaded(val comments: List<CommentUiModel>) : ReaderPanelThread
+    data class Loaded(
+        val comments: List<CommentUiModel>,
+        val refreshError: ApiErrorUi? = null,
+    ) : ReaderPanelThread
+
     data class Failed(val error: ApiErrorUi) : ReaderPanelThread
 }
 
@@ -56,7 +60,8 @@ class ReaderPanelComments(
                 cachedCounts[id] != count ||
                 (id !in previouslyVisible && (entries[id] as? ReaderPanelThread.Failed)?.error?.canRetry == true)
             ) {
-                load(id, count, keepCacheOnFailure = refreshAfterReopening)
+                val hasStaleCache = (entries[id] as? ReaderPanelThread.Loaded)?.refreshError != null
+                load(id, count, keepCacheOnFailure = refreshAfterReopening || hasStaleCache)
             }
         }
         trimCache()
@@ -65,6 +70,11 @@ class ReaderPanelComments(
     fun onReopened() {
         refreshWhenVisible.addAll(entries.keys)
         refreshWhenVisible.forEach(::cancel)
+    }
+
+    fun retry(sentenceId: Long) {
+        val count = visibleCounts[sentenceId] ?: return
+        load(sentenceId, count, keepCacheOnFailure = true)
     }
 
     fun refresh(sentenceId: Long) {
@@ -143,10 +153,11 @@ class ReaderPanelComments(
                 currentCoroutineContext().ensureActive()
                 refreshWhenVisible.remove(sentenceId)
                 val cached = (entries[sentenceId] as? ReaderPanelThread.Loaded).takeIf { keepCacheOnFailure }
+                val error = exception.apiError("댓글을 불러오지 못했어요.")
                 save(
                     sentenceId,
                     expectedCount,
-                    cached ?: ReaderPanelThread.Failed(exception.apiError("댓글을 불러오지 못했어요.")),
+                    cached?.copy(refreshError = error) ?: ReaderPanelThread.Failed(error),
                 )
             } finally {
                 if (requests[sentenceId]?.job === ownJob) requests.remove(sentenceId)
