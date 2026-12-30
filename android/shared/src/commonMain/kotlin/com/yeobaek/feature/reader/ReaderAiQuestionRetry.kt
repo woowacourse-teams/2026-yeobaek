@@ -7,6 +7,7 @@ import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.network.asApiFailure
 import com.yeobaek.data.local.AiQuestionRetryStore
+import com.yeobaek.data.local.PendingAiQuestionRegistration
 import com.yeobaek.data.model.AiReplyStatus
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
@@ -39,7 +40,7 @@ internal class ReaderAiQuestionRetry(
     var retryingQuestionIds by mutableStateOf<Set<Long>>(emptySet())
         private set
 
-    private val uncertainCreations = mutableMapOf<Long, Set<Long>>()
+    private val uncertainCreations = mutableMapOf<Long, PendingAiQuestionRegistration>()
     private val pendingDeletes = retryStore?.pendingDeletes().orEmpty().toMutableMap()
     private val replacedIds = pendingDeletes.keys.toMutableSet()
     private val deletingIds = mutableSetOf<Long>()
@@ -60,23 +61,25 @@ internal class ReaderAiQuestionRetry(
         scope.launch {
             var posted = false
             try {
-                val previousIds = retryStore?.commentIdsBeforeRegistration(questionId) ?: uncertainCreations[questionId]
-                // If a prior POST had no conclusive response, look for its result before another POST.
-                val refreshedComments = previousIds?.let { repository.getComments(group, sentenceId).comments }
+                val previous = retryStore?.pendingRegistration(questionId) ?: uncertainCreations[questionId]
+                val submittedContent = previous?.content ?: question.content
+                val submittedTarget = previous?.targetAiParticipantId ?: target
+                // The original question may have been edited since the previous POST.
+                val refreshedComments = previous?.let { repository.getComments(group, sentenceId).comments }
                 val existing = refreshedComments?.firstOrNull { comment ->
                     comment.commentId != questionId &&
-                        comment.commentId !in previousIds.orEmpty() &&
+                        comment.commentId !in previous.commentIds &&
                         comment.mine &&
-                        comment.content == question.content &&
-                        comment.questionTargetAiParticipantId == target
+                        comment.content == submittedContent &&
+                        comment.questionTargetAiParticipantId == submittedTarget
                 }
                 val replacement = existing ?: run {
                     val commentIds = refreshedComments?.map(CommentModel::commentId) ?: thread.map { it.commentId }
-                    val baseline = commentIds.toSet() + questionId
+                    val registration = PendingAiQuestionRegistration(commentIds.toSet() + questionId, question.content, target)
                     if (retryStore == null) {
-                        uncertainCreations[questionId] = baseline
+                        uncertainCreations[questionId] = registration
                     } else {
-                        retryStore.recordRegistration(questionId, baseline)
+                        retryStore.recordRegistration(questionId, registration)
                     }
                     posted = true
                     repository.createComment(group, sentenceId, question.content, target)

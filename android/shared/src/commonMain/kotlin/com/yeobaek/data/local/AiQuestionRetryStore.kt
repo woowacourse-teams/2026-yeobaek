@@ -1,6 +1,15 @@
 package com.yeobaek.data.local
 
 import com.russhwolf.settings.Settings
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+internal data class PendingAiQuestionRegistration(
+    val commentIds: Set<Long>,
+    val content: String? = null,
+    val targetAiParticipantId: Long? = null,
+)
 
 class AiQuestionRetryStore(
     private val settings: Settings,
@@ -27,14 +36,18 @@ class AiQuestionRetryStore(
         settings.remove("$deletePrefix$questionId")
     }
 
-    internal fun commentIdsBeforeRegistration(questionId: Long): Set<Long>? =
+    internal fun pendingRegistration(questionId: Long): PendingAiQuestionRegistration? =
         settings.getStringOrNull("$registrationPrefix$questionId")
-            ?.split(',')
-            ?.mapNotNull(String::toLongOrNull)
-            ?.toSet()
+            ?.let { saved ->
+                if (saved.startsWith('{')) {
+                    runCatching { Json.decodeFromString<PendingAiQuestionRegistration>(saved) }.getOrNull()
+                } else {
+                    PendingAiQuestionRegistration(saved.split(',').mapNotNull(String::toLongOrNull).toSet())
+                }
+            }
 
-    internal fun recordRegistration(questionId: Long, commentIds: Set<Long>) {
-        settings.putString("$registrationPrefix$questionId", commentIds.joinToString(","))
+    internal fun recordRegistration(questionId: Long, registration: PendingAiQuestionRegistration) {
+        settings.putString("$registrationPrefix$questionId", Json.encodeToString(registration))
     }
 
     internal fun clearRegistration(questionId: Long) {

@@ -544,6 +544,76 @@ class AiPersonaApiContractTest {
     }
 
     @Test
+    fun retryRecoversTheSubmittedQuestionAfterTheOriginalIsEdited() = runTest {
+        var createCalls = 0
+        var original = FAILED_QUESTION
+        val deletedIds = mutableListOf<Long>()
+        val storage = ReaderTestSettings()
+        val editedContent = "수정한 질문"
+        withAiPersonaMockApi({ request ->
+            when (val path = request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" -> {
+                    val replacement = if (createCalls > 0) ",$REPLACEMENT_QUESTION" else ""
+                    respondJson("""{"comments":[$original$replacement]}""")
+                }
+
+                "/api/v2/clubs/2/sentences/9/comments" -> {
+                    createCalls++
+                    respondJson("""{"code":"SERVER_ERROR"}""", HttpStatusCode.InternalServerError)
+                }
+
+                "/api/comments/32" -> when (request.method) {
+                    HttpMethod.Put -> {
+                        original = FAILED_QUESTION.replace("\"content\":\"질문\"", "\"content\":\"$editedContent\"")
+                        respondJson(original)
+                    }
+
+                    HttpMethod.Delete -> {
+                        deletedIds += 32L
+                        respond("", HttpStatusCode.NoContent)
+                    }
+
+                    else -> error("Unexpected method: ${request.method}")
+                }
+
+                else -> error("Unexpected path: $path")
+            }
+        }) { ktorfit ->
+            val repository = CommentRepositoryImpl(ktorfit.createCommentApi())
+            val sentence = SentenceUiModel(9, 1, "문장", 1)
+            val participants = listOf(AiParticipantModel(12, "설록 홈즈", null))
+            val first = commentController(
+                repository, SavedStateHandle(), AiQuestionRetryStore(storage, memberId = 110, clubId = 2),
+            )
+            first.setAiParticipants(participants)
+            first.open(sentence, passageSequence = 1)
+            runCurrent()
+            first.retryAiQuestion(9, 32)
+            runCurrent()
+            assertEquals(1, createCalls)
+
+            first.startEditing(32)
+            first.updateInput(editedContent)
+            first.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+            assertEquals(editedContent, first.uiState?.comments?.single()?.content)
+
+            val reopened = commentController(
+                repository, SavedStateHandle(), AiQuestionRetryStore(storage, memberId = 110, clubId = 2),
+            )
+            reopened.setAiParticipants(participants)
+            reopened.open(sentence, passageSequence = 1)
+            runCurrent()
+            reopened.retryAiQuestion(9, 32)
+            runCurrent()
+
+            assertEquals(1, createCalls)
+            assertEquals(listOf(32L), deletedIds)
+            assertEquals(listOf(34L), reopened.uiState?.comments?.map { it.commentId })
+        }
+    }
+
+    @Test
     fun retryAfterRestartReusesTheReplacementCommittedBeforeTheResponseArrived() = runTest {
         var createCalls = 0
         val deletedIds = mutableListOf<Long>()
