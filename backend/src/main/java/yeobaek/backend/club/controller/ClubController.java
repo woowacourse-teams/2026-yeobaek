@@ -124,12 +124,14 @@ public class ClubController {
                 .addKeyValue(CLUB_ID, clubId).log("모임 상세 API 처리를 시작합니다.");
         ClubDetailV2Response response = clubService.findDetailV2(memberId, clubId);
         Integer progressRate = response.myProgress() == null ? null : response.myProgress().progressRate();
+        int memberCount = (int) response.members().stream().filter(participant -> "MEMBER".equals(participant.type()))
+                .count();
         analyticsTracker.track(memberId, AnalyticsEvent.clubView(
-                response.clubId(), response.book().bookId(), response.members().size(),
+                response.clubId(), response.book().bookId(), memberCount,
                 progressRate, response.book().status().name()));
         log.atInfo().addKeyValue(OPERATION, "club.findDetailV2").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId)
-                .addKeyValue("memberCount", response.members().size()).log("모임 상세 API 처리를 완료했습니다.");
+                .addKeyValue("memberCount", memberCount).log("모임 상세 API 처리를 완료했습니다.");
         return response;
     }
 }

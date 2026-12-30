@@ -300,7 +300,7 @@ class ClubControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.members[1].profileImageUrl").value("https://images.test/ai-profile"));
 
         verify(clubService).findDetailV2(memberId, clubId);
-        verify(analyticsTracker).track(memberId, AnalyticsEvent.clubView(clubId, bookId, 2, null, "ACTIVE"));
+        verify(analyticsTracker).track(memberId, AnalyticsEvent.clubView(clubId, bookId, 1, null, "ACTIVE"));
     }
 
     @Test

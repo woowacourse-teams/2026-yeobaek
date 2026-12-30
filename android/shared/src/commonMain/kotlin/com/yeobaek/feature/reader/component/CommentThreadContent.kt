@@ -55,6 +55,18 @@ fun CommentThreadContent(
     val commentListState = rememberLazyListState()
     val snackbarHostState = rememberCommentThreadFeedback(uiState, actions, isVisible)
     val focusManager = LocalFocusManager.current
+    val aiComments: Map<Any, AiCommentExposure> = remember(uiState.sentenceId, uiState.comments) {
+        uiState.comments.mapNotNull { it.aiExposure(uiState.sentenceId) }.associateBy { it.commentId }
+    }
+    TrackAiCommentExposure(
+        listState = commentListState,
+        isVisible = isVisible && !uiState.isLoading,
+        commentsByKey = aiComments,
+        visitKey = uiState.sentenceId,
+        onShown = {
+            actions.onAiCommentShown(it.sentenceId, it.commentId, it.aiParticipantId, CommentPresentation.BOTTOM_SHEET)
+        },
+    )
 
     LaunchedEffect(
         uiState.sentenceId,

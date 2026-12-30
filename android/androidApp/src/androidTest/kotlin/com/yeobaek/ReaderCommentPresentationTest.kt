@@ -59,6 +59,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.test.platform.app.InstrumentationRegistry
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.CommentPanelAction
+import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
@@ -218,18 +219,59 @@ class ReaderCommentPresentationTest {
 
     @Test
     fun portraitShowsAnAiBadgeNextToTheAiComment() {
-        showAiComment(IntSize(600, 1_000))
+        val exposures = mutableListOf<Pair<Long, CommentPresentation>>()
+        showAiComment(IntSize(600, 1_000)) { sentenceId, commentId, participantId, presentation ->
+            assertEquals(1L, sentenceId)
+            assertEquals(12L, participantId)
+            exposures += commentId to presentation
+        }
 
         rule.onNodeWithText("AI가 남긴 감상").assertIsDisplayed()
         rule.onNodeWithText("AI").assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(listOf(10L to CommentPresentation.BOTTOM_SHEET), exposures)
+        }
     }
 
     @Test
     fun landscapePanelShowsAnAiBadgeNextToTheAiComment() {
-        showAiComment(IntSize(1_194, 834))
+        val exposures = mutableListOf<Pair<Long, CommentPresentation>>()
+        showAiComment(IntSize(1_194, 834)) { sentenceId, commentId, participantId, presentation ->
+            assertEquals(1L, sentenceId)
+            assertEquals(12L, participantId)
+            exposures += commentId to presentation
+        }
 
         rule.onNodeWithText("AI가 남긴 감상").assertIsDisplayed()
         rule.onNodeWithText("AI").assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(listOf(10L to CommentPresentation.SIDE_PANEL), exposures)
+        }
+    }
+
+    @Test
+    fun portraitRecordsAnAiCommentOnlyAfterItScrollsIntoView() {
+        val exposures = mutableListOf<Long>()
+        val humanComments = (1L..15L).map { id -> comment(id, "회원 댓글 $id") }
+        val aiComment = comment(20, "목록 아래에 있는 AI 댓글").copy(
+            memberId = null,
+            writerType = CommentWriterType.AI,
+            aiParticipantId = 12L,
+        )
+        setReaderContent(
+            windowSize = mutableStateOf(IntSize(600, 1_000)),
+            thread = mutableStateOf(selectedThread.copy(comments = humanComments + aiComment, input = "")),
+            onAiCommentShown = { _, commentId, _, _ -> exposures += commentId },
+        )
+
+        rule.onNodeWithText("회원 댓글 1").assertIsDisplayed()
+        rule.runOnIdle { assertTrue(exposures.isEmpty()) }
+        val commentList = rule.onNode(hasScrollAction() and !SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
+        commentList.performScrollToIndex(humanComments.size)
+        rule.onNodeWithText("목록 아래에 있는 AI 댓글").assertIsDisplayed()
+        commentList.performScrollToIndex(0)
+        commentList.performScrollToIndex(humanComments.size)
+        rule.runOnIdle { assertEquals(listOf(20L), exposures) }
     }
 
     @Test
@@ -549,7 +591,10 @@ class ReaderCommentPresentationTest {
         return controller to repository
     }
 
-    private fun showAiComment(size: IntSize) {
+    private fun showAiComment(
+        size: IntSize,
+        onAiCommentShown: (Long, Long, Long, CommentPresentation) -> Unit,
+    ) {
         val aiComment = comment(10, "AI가 남긴 감상").copy(
             memberId = null,
             nickname = "셜록 홈즈",
@@ -564,6 +609,7 @@ class ReaderCommentPresentationTest {
             passages = LoadedPassages(listOf(PassageUiModel(1, 1, 1, listOf(sentence)))),
             panelThreads = mapOf(1L to ReaderPanelThread.Loaded(listOf(aiComment))),
             suppressKeyboard = true,
+            onAiCommentShown = onAiCommentShown,
         )
     }
 
@@ -1169,6 +1215,7 @@ class ReaderCommentPresentationTest {
         livePassages: MutableState<LoadedPassages>? = null,
         onVisiblePanelSentences: (List<SentenceUiModel>) -> Unit = {},
         onPanelToggled: (CommentPanelAction) -> Unit = {},
+        onAiCommentShown: (Long, Long, Long, CommentPresentation) -> Unit = { _, _, _, _ -> },
     ) {
         val commentActions = createCommentActions(
             onDismiss = {
@@ -1176,6 +1223,7 @@ class ReaderCommentPresentationTest {
                 thread.value = null
             },
             controller = controller,
+            onAiCommentShown = onAiCommentShown,
         )
         val readerActions = createReaderActions(
             onPanelLike = onPanelLike,
@@ -1285,6 +1333,7 @@ class ReaderCommentPresentationTest {
     private fun createCommentActions(
         onDismiss: () -> Unit,
         controller: CommentSheetController? = null,
+        onAiCommentShown: (Long, Long, Long, CommentPresentation) -> Unit = { _, _, _, _ -> },
     ) = CommentSheetActions(
         onDismiss = onDismiss,
         onRetry = {},
@@ -1302,6 +1351,7 @@ class ReaderCommentPresentationTest {
         onLikeErrorConsumed = {},
         onAiQuestionTargetSelected = { id -> controller?.selectAiQuestionTarget(id) },
         onRetryAiQuestion = { sentenceId, questionId -> controller?.retryAiQuestion(sentenceId, questionId) },
+        onAiCommentShown = onAiCommentShown,
     )
 
     private class CommentMutationRepository : CommentRepository {

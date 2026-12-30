@@ -96,4 +96,10 @@ class CommentSheetActions(
     val onComposeStarted: (Long, CommentPresentation) -> Unit = { _, _ -> },
     val onAiQuestionTargetSelected: (Long?) -> Unit = {},
     val onRetryAiQuestion: (sentenceId: Long, questionId: Long) -> Unit = { _, _ -> },
+    val onAiCommentShown: (
+        sentenceId: Long,
+        commentId: Long,
+        aiParticipantId: Long,
+        presentation: CommentPresentation,
+    ) -> Unit = { _, _, _, _ -> },
 )

@@ -122,6 +122,18 @@ fun ReaderCommentPanel(
         )
     }
     val currentGroups by rememberUpdatedState(groups)
+    val aiComments: Map<Any, AiCommentExposure> = remember(groups) {
+        groups.flatMap { group -> group.comments.mapNotNull { it.aiExposure(group.sentence.sentenceId) } }
+            .associateBy { panelCommentKey(it.commentId) }
+    }
+    TrackAiCommentExposure(
+        listState = listState,
+        isVisible = isThreadVisible,
+        commentsByKey = aiComments,
+        onShown = {
+            actions.onAiCommentShown(it.sentenceId, it.commentId, it.aiParticipantId, CommentPresentation.SIDE_PANEL)
+        },
+    )
     val selectedIndex = groups.indexOfFirst { it.activeThread != null }
     val selectedGroup = groups.getOrNull(selectedIndex)
     val selectedStart = if (selectedIndex >= 0) groups.take(selectedIndex).sumOf { it.itemCount } else 0

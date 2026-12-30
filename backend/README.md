@@ -247,7 +247,7 @@ unset POSTHOG_ENABLED POSTHOG_API_KEY POSTHOG_HOST
 | `backend_club_join` | `POST /api/clubs/join` | `club_id`, `book_id` |
 | `backend_club_leave` | `DELETE /api/clubs/{clubId}/members/me` | `club_id` |
 | `backend_clubs_view` | `GET /api/clubs` | `club_count` |
-| `backend_club_view` | `GET /api/clubs/{clubId}` | `club_id`, `book_id`, `member_count`, `has_progress`, `progress_rate`(진도가 있을 때), `book_status` |
+| `backend_club_view` | 모임 상세 v1 · v2 | `club_id`, `book_id`, `member_count`(회원 수), `has_progress`, `progress_rate`(진도가 있을 때), `book_status` |
 | `backend_ai_personas_view` | `GET /api/clubs/{clubId}/ai-personas/invitable` | `club_id`, `result_count` |
 | `backend_ai_participants_view` | `GET /api/clubs/{clubId}/ai-participants` | `club_id`, `result_count` |
 | `backend_ai_participant_invite` | `POST /api/clubs/{clubId}/ai-participants` | `club_id`, `persona_id`, `ai_participant_id` |
@@ -258,12 +258,21 @@ unset POSTHOG_ENABLED POSTHOG_API_KEY POSTHOG_HOST
 | `backend_new_comment_count_view` | `GET /api/clubs/{clubId}/comments/new-count` | `club_id`, `current_passage_id`, `new_comment_count` |
 | `backend_commented_sentences_view` | `GET /api/clubs/{clubId}/commented-sentences`, `GET /api/v2/clubs/{clubId}/commented-sentences` | `club_id`, `current_passage_id`, `commented_sentence_count` |
 | `backend_comments_view` | 댓글 상세 조회 POST와 deprecated GET | `club_id`, `sentence_id`, `comment_count`, `api_variant` (`explicit_post` 또는 `deprecated_get`) |
-| `backend_comment_create` | `POST /api/clubs/{clubId}/sentences/{sentenceId}/comments` | `club_id`, `sentence_id`, `comment_id` |
+| `backend_comment_create` | 모임 댓글 등록 v1 · v2 | `club_id`, `sentence_id`, `comment_id`, `is_ai_question`, `question_target_ai_participant_id`(AI 질문일 때) |
 | `backend_comment_update` | `PUT /api/comments/{commentId}` | `comment_id` |
 | `backend_comment_delete` | `DELETE /api/comments/{commentId}` | `comment_id` |
 | `backend_comment_report` | `POST /api/comments/{commentId}/reports` | `comment_id` |
 
 모든 이벤트에는 `source=backend`, 활성 Spring 프로파일인 `environment`, `event_schema_version=2`, `$process_person_profile=false`가 붙습니다. `outcome`, 오류 코드, HTTP 상태, 지연 시간은 전송하지 않습니다. 회원 식별에는 내부 숫자 ID를 문자열로 변환한 `distinct_id`만 사용합니다. 닉네임, 차단 대상 회원 ID, 모임 이름, 참여 코드, 검색어 원문, 책 제목, 문장·댓글 원문은 전송하지 않습니다.
+
+AI 백그라운드 이벤트의 `distinct_id`는 `club:{club_id}`다. 자동 댓글 작업 생성과 댓글 게시가 커밋된 뒤 다음 이벤트를 전송한다.
+
+| 이벤트 | 기록 시점 | 개별 속성 |
+|---|---|---|
+| `backend_ai_auto_comment_eligible` | 읽기 진도 갱신 또는 AI 초대로 자동 댓글 작업을 생성한 때 | `club_id`, `persona_id`, `ai_participant_id`, `auto_comment_job_id`, `from_passage_sequence`, `to_passage_sequence`, `trigger`(`reading_progress` 또는 `invitation`) |
+| `backend_ai_comment_published` | AI 자동 댓글 또는 질문 답변이 게시된 때 | `club_id`, `sentence_id`, `comment_id`, `persona_id`, `ai_participant_id`, `comment_type`(`auto` 또는 `reply`), `auto_comment_job_id`(자동 댓글), `question_comment_id`(질문 답변) |
+
+자동 댓글 작업은 본문 구간 단위로 생성된다. 게시 이벤트의 문장 ID와 작업 ID를 연결하면 게시까지 이어진 구간을 찾을 수 있다. Android의 `ai_comment_shown`은 `club_id`, `sentence_id`, `comment_id`로 게시 이벤트와 연결한다.
 
 현재 운영 수집은 실제 사용자가 없는 기간의 내부 테스트 계정에만 허용합니다. 운영 서버의 `.env`에서 PostHog를 활성화하고 재기동한 뒤 대상 API를 호출하면 US Cloud 프로젝트의 Activity에서 위 이벤트를 확인할 수 있습니다. 실제 사용자 유입 전에는 `POSTHOG_ENABLED=false`로 되돌리거나 국외 이전 동의 기능을 먼저 구현해야 합니다. 회원 로그인 도입 시에는 프론트엔드와 백엔드가 같은 `distinct_id`를 사용하도록 식별 정책을 함께 정합니다.
 

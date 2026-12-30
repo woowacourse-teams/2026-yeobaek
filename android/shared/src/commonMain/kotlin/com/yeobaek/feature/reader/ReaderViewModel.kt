@@ -199,6 +199,7 @@ class ReaderViewModel(
         passageSequenceOf = { sentenceId -> uiState.passages.findPassageSequenceBySentenceId(sentenceId) },
         isAfterJump = { uiState.returnPassageSequence != null },
         isCommentLikeEnabled = isCommentLikeEnabled,
+        clubId = (commentSpace as? CommentSpace.Group)?.groupId,
     )
 
     val commentSheet = CommentSheetController(

@@ -35,6 +35,8 @@ public record AnalyticsEvent(
     private static final String AI_PARTICIPANT_INVITE = "backend_ai_participant_invite";
     private static final String AI_PARTICIPANT_EXPEL = "backend_ai_participant_expel";
     private static final String AI_REPLY_VIEW = "backend_ai_reply_view";
+    private static final String AI_COMMENT_PUBLISHED = "backend_ai_comment_published";
+    private static final String AI_AUTO_COMMENT_ELIGIBLE = "backend_ai_auto_comment_eligible";
 
     private static final String CLUB_ID = "club_id";
     private static final String BOOK_ID = "book_id";
@@ -42,6 +44,7 @@ public record AnalyticsEvent(
     private static final String SENTENCE_ID = "sentence_id";
     private static final String COMMENT_ID = "comment_id";
     private static final String AI_PARTICIPANT_ID = "ai_participant_id";
+    private static final String PERSONA_ID = "persona_id";
     private static final String CURRENT_PASSAGE_ID = "current_passage_id";
     private static final String PROGRESS_RATE = "progress_rate";
     private static final String LAST_READ_PASSAGE_SEQUENCE = "last_read_passage_sequence";
@@ -129,6 +132,33 @@ public record AnalyticsEvent(
                 CLUB_ID, clubId,
                 "question_comment_id", questionCommentId,
                 "reply_comment_id", replyCommentId
+        ));
+    }
+
+    public static AnalyticsEvent aiAutoCommentEligible(Long clubId, Long personaId, Long participantId,
+                                                        Long jobId, int from, int to, String trigger) {
+        return event(AI_AUTO_COMMENT_ELIGIBLE, Map.of(
+                CLUB_ID, clubId, PERSONA_ID, personaId, AI_PARTICIPANT_ID, participantId,
+                "auto_comment_job_id", jobId, "from_passage_sequence", from, "to_passage_sequence", to,
+                "trigger", trigger
+        ));
+    }
+
+    public static AnalyticsEvent aiAutoCommentPublished(Long clubId, Long sentenceId, Long commentId,
+                                                         Long personaId, Long participantId, Long jobId) {
+        return event(AI_COMMENT_PUBLISHED, Map.of(
+                CLUB_ID, clubId, SENTENCE_ID, sentenceId, COMMENT_ID, commentId,
+                PERSONA_ID, personaId, AI_PARTICIPANT_ID, participantId,
+                "comment_type", "auto", "auto_comment_job_id", jobId
+        ));
+    }
+
+    public static AnalyticsEvent aiReplyPublished(Long clubId, Long sentenceId, Long commentId,
+                                                   Long personaId, Long participantId, Long questionCommentId) {
+        return event(AI_COMMENT_PUBLISHED, Map.of(
+                CLUB_ID, clubId, SENTENCE_ID, sentenceId, COMMENT_ID, commentId,
+                PERSONA_ID, personaId, AI_PARTICIPANT_ID, participantId,
+                "comment_type", "reply", "question_comment_id", questionCommentId
         ));
     }
 
@@ -220,11 +250,20 @@ public record AnalyticsEvent(
     }
 
     public static AnalyticsEvent commentCreate(Long clubId, Long sentenceId, Long commentId) {
-        return event(COMMENT_CREATE, Map.of(
-                CLUB_ID, clubId,
-                SENTENCE_ID, sentenceId,
-                COMMENT_ID, commentId
-        ));
+        return commentCreate(clubId, sentenceId, commentId, null);
+    }
+
+    public static AnalyticsEvent commentCreate(Long clubId, Long sentenceId, Long commentId,
+                                               Long questionTargetAiParticipantId) {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(CLUB_ID, clubId);
+        properties.put(SENTENCE_ID, sentenceId);
+        properties.put(COMMENT_ID, commentId);
+        properties.put("is_ai_question", questionTargetAiParticipantId != null);
+        if (questionTargetAiParticipantId != null) {
+            properties.put("question_target_ai_participant_id", questionTargetAiParticipantId);
+        }
+        return event(COMMENT_CREATE, properties);
     }
 
     public static AnalyticsEvent commentUpdate(Long commentId) {

@@ -3,8 +3,11 @@ package yeobaek.backend.ai.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static yeobaek.backend.ai.domain.AiReplyJob.Status.FAILED;
 
 import jakarta.persistence.EntityManager;
@@ -38,6 +41,8 @@ import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.member.domain.Member;
 import yeobaek.backend.member.domain.vo.Nickname;
 import yeobaek.backend.support.DatabaseCleaningIntegrationTest;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
+import yeobaek.backend.support.analytics.AnalyticsTracker;
 
 // 게시 트랜잭션이 실제로 롤백된 뒤 별도 조회에서 댓글과 작업 상태를 확인한다.
 class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest {
@@ -56,6 +61,8 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
     private AiReplyJobRepository jobRepository;
     @MockitoBean
     private AiCommentGenerators generators;
+    @MockitoBean
+    private AnalyticsTracker analyticsTracker;
 
     /**
      * 목적: 답변 게시 도중 실패하면 완료 기록 없이 답변 댓글만 남는 것을 방지한다.
@@ -81,6 +88,24 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
         AiReplyJob result = jobRepository.findById(work.id()).orElseThrow();
         assertThat(result.getStatus()).isEqualTo(FAILED);
         assertThat(result.getReplyCommentId()).isNull();
+        verify(analyticsTracker, never()).trackForClub(eq(target.clubId()), any());
+    }
+
+    @Test
+    @DisplayName("답변 게시가 커밋되면 모임 단위 게시 이벤트를 전송한다")
+    void tracksReplyPublicationAfterCommit() {
+        QuestionTarget target = transactionTemplate.execute(status -> saveQuestionAndJob());
+        AiReplyJobs.Work work = jobs.claimPendingJob().orElseThrow();
+        given(generators.generateReply(any(), any())).willReturn(new AiCommentGenerators.Generated<>(
+                new CommentContent("생성한 답변"), AiGenerationOrigin.of(AiProvider.OPENAI, "gpt-4.1-mini")));
+
+        processor.process(work);
+
+        AiReplyJob result = jobRepository.findById(work.id()).orElseThrow();
+        assertThat(result.getReplyCommentId()).isNotNull();
+        verify(analyticsTracker).trackForClub(target.clubId(), AnalyticsEvent.aiReplyPublished(
+                target.clubId(), target.sentenceId(), result.getReplyCommentId(), target.personaId(),
+                target.participantId(), target.questionId()));
     }
 
     private QuestionTarget saveQuestionAndJob() {
@@ -106,9 +131,10 @@ class AiReplyPublicationTransactionTest extends DatabaseCleaningIntegrationTest 
         jobs.enqueue(club.getId(), question.getId(), writer.getId(), participant.getId());
 
         return new QuestionTarget(writer.getId(), club.getId(), passage.getSentences().getFirst().getId(),
-                question.getId());
+                question.getId(), persona.getId(), participant.getId());
     }
 
-    private record QuestionTarget(Long writerId, Long clubId, Long sentenceId, Long questionId) {
+    private record QuestionTarget(Long writerId, Long clubId, Long sentenceId, Long questionId,
+                                  Long personaId, Long participantId) {
     }
 }

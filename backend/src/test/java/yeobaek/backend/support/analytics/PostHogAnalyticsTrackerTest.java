@@ -45,6 +45,23 @@ class PostHogAnalyticsTrackerTest {
     }
 
     @Test
+    @DisplayName("백그라운드 AI 게시 이벤트는 회원 대신 모임 식별자로 전송한다")
+    void captureClubEventWithoutMemberIdentity() {
+        PostHogInterface postHog = mock(PostHogInterface.class);
+        var tracker = new PostHogAnalyticsTracker(postHog, "prod");
+        var event = AnalyticsEvent.aiAutoCommentPublished(CLUB_ID, 50L, 30L, 3L, 12L, 9L);
+
+        tracker.trackForClub(CLUB_ID, event);
+
+        var optionsCaptor = ArgumentCaptor.forClass(PostHogCaptureOptions.class);
+        verify(postHog).capture(eq("club:10"), eq("backend_ai_comment_published"), optionsCaptor.capture());
+        assertThat(optionsCaptor.getValue().getProperties())
+                .containsEntry("club_id", CLUB_ID)
+                .containsEntry("$process_person_profile", false)
+                .doesNotContainKeys("member_id", "content");
+    }
+
+    @Test
     @DisplayName("PostHog 전송 실패를 격리하고 민감한 SDK 상세 없이 진단 경고를 남긴다")
     void logsCaptureFailureWithDiagnosticFields() {
         PostHogInterface postHog = mock(PostHogInterface.class);

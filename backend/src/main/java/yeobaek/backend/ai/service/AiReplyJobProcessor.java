@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.spi.LoggingEventBuilder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +38,8 @@ import yeobaek.backend.comment.repository.CommentRepository;
 import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
+import yeobaek.backend.support.analytics.ClubAnalyticsEvent;
 
 @Service
 @RequiredArgsConstructor
@@ -66,6 +69,7 @@ public class AiReplyJobProcessor {
     private final AiCommentGenerators generators;
     private final AiUnusableOutputRecords unusableOutputs;
     private final PlatformTransactionManager transactionManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     public void process(AiReplyJobs.Work work) {
         var progress = new Progress(System.nanoTime());
@@ -227,8 +231,14 @@ public class AiReplyJobProcessor {
             return Publication.cancelled(QUESTION_DELETED);
         }
 
-        Comment reply = commentService.publishAiReply(question.orElseThrow(), participant.orElseThrow(), content);
+        AiParticipant activeParticipant = participant.orElseThrow();
+        Comment originalQuestion = question.orElseThrow();
+        Comment reply = commentService.publishAiReply(originalQuestion, activeParticipant, content);
         jobs.succeed(work, reply.getId(), origin);
+        Long clubId = activeParticipant.getClub().getId();
+        eventPublisher.publishEvent(new ClubAnalyticsEvent(clubId, AnalyticsEvent.aiReplyPublished(
+                clubId, originalQuestion.getSentence().getId(), reply.getId(), activeParticipant.getPersona().getId(),
+                work.aiParticipantId(), work.questionCommentId())));
         return new Publication(reply.getId(), null);
     }
 

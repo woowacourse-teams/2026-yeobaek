@@ -230,6 +230,7 @@ private fun ReaderRoute(
             onComposeStarted = commentSheet::startComposing,
             onAiQuestionTargetSelected = commentSheet::selectAiQuestionTarget,
             onRetryAiQuestion = commentSheet::retryAiQuestion,
+            onAiCommentShown = readerViewModel.commentAnalytics::aiCommentShown,
         )
     }
 

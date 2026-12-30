@@ -233,8 +233,8 @@ public class CommentController {
         logCommentAttempt("comment.create", clubId, sentenceId);
         CommentResponseV2 response = commentService.createV2(memberId, clubId, sentenceId, request.content(),
                 request.questionTargetAiParticipantId());
-        analyticsTracker.track(memberId,
-                AnalyticsEvent.commentCreate(clubId, sentenceId, response.commentId()));
+        analyticsTracker.track(memberId, AnalyticsEvent.commentCreate(
+                clubId, sentenceId, response.commentId(), response.questionTargetAiParticipantId()));
         logCommentSuccess("comment.create", clubId, sentenceId, null);
         return response;
     }

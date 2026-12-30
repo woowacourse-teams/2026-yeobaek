@@ -1,5 +1,6 @@
 package com.yeobaek.feature.reader
 
+import com.yeobaek.core.analytics.AiCommentShown
 import com.yeobaek.core.analytics.AnalyticsEvent
 import com.yeobaek.core.analytics.CommentCollectionCardContext
 import com.yeobaek.core.analytics.CommentComposeStarted
@@ -34,6 +35,7 @@ class CommentSheetAnalytics(
     private val passageSequenceOf: (sentenceId: Long) -> Int?,
     private val isAfterJump: () -> Boolean,
     private val isCommentLikeEnabled: () -> Boolean = { true },
+    private val clubId: Long? = null,
 ) {
     val activeReadingSessionId: String?
         get() = readingSession.sessionId.takeIf { readingSession.isActive }
@@ -49,6 +51,11 @@ class CommentSheetAnalytics(
 
     fun panelToggled(action: CommentPanelAction) {
         trackEvent(CommentPanelToggled(bookId(), activeReadingSessionId, action))
+    }
+
+    fun aiCommentShown(sentenceId: Long, commentId: Long, aiParticipantId: Long, presentation: CommentPresentation) {
+        val groupId = clubId ?: return
+        trackEvent(AiCommentShown(groupId, sentenceId, commentId, aiParticipantId, presentation))
     }
 
     fun composeStarted(sheet: CommentSheetUiState, presentation: CommentPresentation) {
