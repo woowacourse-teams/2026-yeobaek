@@ -6,8 +6,9 @@ import androidx.compose.runtime.setValue
 import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.network.asApiFailure
-import com.yeobaek.data.local.PendingAiQuestionDeletes
+import com.yeobaek.data.local.AiQuestionRetryStore
 import com.yeobaek.data.model.AiReplyStatus
+import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.CommentWriterType
 import com.yeobaek.data.repository.CommentRepository
@@ -32,14 +33,14 @@ data class AiQuestionRetryUiState(
 internal class ReaderAiQuestionRetry(
     private val scope: CoroutineScope,
     private val repository: CommentRepository,
-    private val deletionStore: PendingAiQuestionDeletes?,
+    private val retryStore: AiQuestionRetryStore?,
     private val onFailure: (Exception, CrashOperation, Long) -> Unit,
 ) {
     var retryingQuestionIds by mutableStateOf<Set<Long>>(emptySet())
         private set
 
     private val uncertainCreations = mutableMapOf<Long, Set<Long>>()
-    private val pendingDeletes = deletionStore?.load().orEmpty().toMutableMap()
+    private val pendingDeletes = retryStore?.pendingDeletes().orEmpty().toMutableMap()
     private val replacedIds = pendingDeletes.keys.toMutableSet()
     private val deletingIds = mutableSetOf<Long>()
 
@@ -48,7 +49,7 @@ internal class ReaderAiQuestionRetry(
         sentenceId: Long,
         question: CommentUiModel,
         thread: List<CommentUiModel>,
-        onRegistered: (CommentUiModel) -> Unit,
+        onRegistered: (replacement: CommentUiModel, newlyRegistered: Boolean) -> Unit,
         onParticipantMissing: (Long) -> Unit,
     ) {
         val questionId = question.commentId
@@ -59,33 +60,39 @@ internal class ReaderAiQuestionRetry(
         scope.launch {
             var posted = false
             try {
-                val previousIds = uncertainCreations[questionId]
+                val previousIds = retryStore?.commentIdsBeforeRegistration(questionId) ?: uncertainCreations[questionId]
                 // If a prior POST had no conclusive response, look for its result before another POST.
-                val existing = previousIds?.let { ids ->
-                    repository.getComments(group, sentenceId).comments.firstOrNull { comment ->
-                        comment.commentId !in ids &&
-                            comment.mine &&
-                            comment.content == question.content &&
-                            comment.questionTargetAiParticipantId == target
-                    }
+                val refreshedComments = previousIds?.let { repository.getComments(group, sentenceId).comments }
+                val existing = refreshedComments?.firstOrNull { comment ->
+                    comment.commentId != questionId &&
+                        comment.commentId !in previousIds.orEmpty() &&
+                        comment.mine &&
+                        comment.content == question.content &&
+                        comment.questionTargetAiParticipantId == target
                 }
                 val replacement = existing ?: run {
-                    uncertainCreations[questionId] = previousIds ?: thread.map { it.commentId }.toSet()
+                    val commentIds = refreshedComments?.map(CommentModel::commentId) ?: thread.map { it.commentId }
+                    val baseline = commentIds.toSet() + questionId
+                    if (retryStore == null) {
+                        uncertainCreations[questionId] = baseline
+                    } else {
+                        retryStore.recordRegistration(questionId, baseline)
+                    }
                     posted = true
                     repository.createComment(group, sentenceId, question.content, target)
                 }
                 ensureActive()
-                uncertainCreations.remove(questionId)
+                retryStore?.queueDelete(questionId, sentenceId)
+                clearRegistration(questionId)
                 replacedIds.add(questionId)
                 pendingDeletes[questionId] = sentenceId
-                deletionStore?.add(questionId, sentenceId)
                 deleteReplacedQuestion(questionId, sentenceId)
-                onRegistered(replacement.toUiModel())
+                onRegistered(replacement.toUiModel(), existing == null)
             } catch (exception: CancellationException) {
                 throw exception
             } catch (exception: Exception) {
                 val failure = exception.asApiFailure()
-                if (posted && failure.kind == ApiFailureKind.REJECTED) uncertainCreations.remove(questionId)
+                if (posted && failure.kind == ApiFailureKind.REJECTED) clearRegistration(questionId)
                 if (failure.code == "AI_PARTICIPANT_NOT_FOUND") onParticipantMissing(target)
                 onFailure(exception, CrashOperation.COMMENT_SAVE_FAILED, sentenceId)
             } finally {
@@ -124,6 +131,11 @@ internal class ReaderAiQuestionRetry(
 
     private fun finishDelete(questionId: Long) {
         pendingDeletes.remove(questionId)
-        deletionStore?.remove(questionId)
+        retryStore?.finishDelete(questionId)
+    }
+
+    private fun clearRegistration(questionId: Long) {
+        uncertainCreations.remove(questionId)
+        retryStore?.clearRegistration(questionId)
     }
 }

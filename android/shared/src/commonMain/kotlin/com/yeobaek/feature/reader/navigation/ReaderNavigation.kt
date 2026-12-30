@@ -121,8 +121,8 @@ private fun ReaderRoute(
             readerRepository = appContainer.readerRepository,
             readerPreferences = appContainer.readerPreferences,
             commentRepository = appContainer.commentRepository,
-            pendingAiQuestionDeletes = (readerTarget as? ReaderTarget.Group)?.let { target ->
-                appContainer.pendingAiQuestionDeletes(target.id)
+            aiQuestionRetryStore = (readerTarget as? ReaderTarget.Group)?.let { target ->
+                appContainer.aiQuestionRetryStore(target.id)
             },
             crashReporter = appContainer.crashReporter,
             analyticsTracker = appContainer.analyticsTracker,

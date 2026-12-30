@@ -16,7 +16,7 @@ import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
 import com.yeobaek.core.network.ApiException
 import com.yeobaek.core.network.CrashReporter
-import com.yeobaek.data.local.PendingAiQuestionDeletes
+import com.yeobaek.data.local.AiQuestionRetryStore
 import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.AiReplyStatus
@@ -53,7 +53,7 @@ class CommentSheetController(
     private val analytics: CommentSheetAnalytics,
     private val isCommentLikeEnabled: () -> Boolean,
     private val isPanelLikePending: (Long) -> Boolean,
-    pendingAiQuestionDeletes: PendingAiQuestionDeletes? = null,
+    aiQuestionRetryStore: AiQuestionRetryStore? = null,
     private val panelCommentsFor: (Long) -> List<CommentUiModel>? = { null },
     private val onAiReplyOutsideSheet: (Long, Long, AiReplyLookupResult) -> Int? = { _, _, _ -> null },
 ) {
@@ -69,7 +69,7 @@ class CommentSheetController(
     private val submissionSavedState = CommentSubmissionSavedState(savedStateHandle)
     private val aiReplyRequests = ReaderAiReplyRequests(scope, commentRepository::awaitAiReply, ::applyAiReplyResult)
     private val aiQuestionRetry =
-        ReaderAiQuestionRetry(scope, commentRepository, pendingAiQuestionDeletes, ::recordFailure)
+        ReaderAiQuestionRetry(scope, commentRepository, aiQuestionRetryStore, ::recordFailure)
     private var activeAiParticipants by mutableStateOf<List<AiParticipantModel>>(emptyList())
     private var panelClosed = false
     private var panelCloseVersion = 0L
@@ -720,14 +720,15 @@ class CommentSheetController(
             sentenceId = sentenceId,
             question = question,
             thread = comments,
-            onRegistered = { replacement ->
+            onRegistered = { replacement, newlyRegistered ->
                 replaceAiQuestion(sentenceId, questionId, replacement, comments)
                 val isStillVisible = if (inPanel) {
                     !panelClosed
                 } else {
                     uiState?.sentenceId == sentenceId && sheetVersion == requestSheetVersion
                 }
-                if (isStillVisible &&
+                if (newlyRegistered &&
+                    isStillVisible &&
                     panelCloseVersion == requestPanelCloseVersion &&
                     !leavingReader &&
                     replacement.aiReplyStatus == AiReplyStatus.PENDING

@@ -9,9 +9,10 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.yeobaek.analytics.AndroidPostHogAnalyticsClient
 import com.yeobaek.core.app.AppContainer
 import com.yeobaek.core.network.AndroidNetworkMonitor
-import com.yeobaek.data.local.readingprogress.createReadingProgressStore
 import com.yeobaek.core.notification.ACTIVITY_NOTIFICATION_CHANNEL_ID
 import com.yeobaek.data.local.AndroidInstallationIdStore
+import com.yeobaek.data.local.createAiQuestionRetryStoreFactory
+import com.yeobaek.data.local.readingprogress.createReadingProgressStore
 import com.yeobaek.update.FirebaseUpdatePolicySource
 import com.yeobaek.update.RecommendedUpdatePreferences
 import com.yeobaek.update.RecommendedUpdateSession
@@ -50,6 +51,7 @@ class YeobaekApplication : Application() {
             analyticsClient = AndroidPostHogAnalyticsClient(
                 application = this,
             ),
+            aiQuestionRetryStoreFactory = createAiQuestionRetryStoreFactory(this),
         )
         appContainer.startUpdatePolicyUpdates()
 

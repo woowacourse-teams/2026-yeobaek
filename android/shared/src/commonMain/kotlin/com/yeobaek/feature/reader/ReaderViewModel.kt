@@ -62,7 +62,7 @@ import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.core.readersettings.layout
 import com.yeobaek.core.readingprogress.ReadingProgress
 import com.yeobaek.core.readingprogress.ReadingProgressSyncReason
-import com.yeobaek.data.local.PendingAiQuestionDeletes
+import com.yeobaek.data.local.AiQuestionRetryStore
 import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.data.model.CommentSpace
@@ -112,7 +112,7 @@ class ReaderViewModel(
     private val progressPersistence: ReaderProgressPersistence,
     private val commentTarget: ReaderCommentTarget? = null,
     private val notificationOpenId: String? = null,
-    pendingAiQuestionDeletes: PendingAiQuestionDeletes? = null,
+    aiQuestionRetryStore: AiQuestionRetryStore? = null,
 ) : ViewModel() {
     var uiState by mutableStateOf(
         ReaderUiState(
@@ -256,7 +256,7 @@ class ReaderViewModel(
         onLikeUpdated = panelComments::updateLike,
         isCommentLikeEnabled = isCommentLikeEnabled,
         isPanelLikePending = panelComments::isLikePending,
-        pendingAiQuestionDeletes = pendingAiQuestionDeletes,
+        aiQuestionRetryStore = aiQuestionRetryStore,
         panelCommentsFor = { sentenceId -> (panelComments.threads[sentenceId] as? ReaderPanelThread.Loaded)?.comments },
         onAiReplyOutsideSheet = panelComments::applyAiReplyResult,
     )
@@ -1711,7 +1711,7 @@ class ReaderViewModel(
             progressPersistence: ReaderProgressPersistence,
             commentTarget: ReaderCommentTarget? = null,
             notificationOpenId: String? = null,
-            pendingAiQuestionDeletes: PendingAiQuestionDeletes? = null,
+            aiQuestionRetryStore: AiQuestionRetryStore? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReaderViewModel(
@@ -1730,7 +1730,7 @@ class ReaderViewModel(
                     progressPersistence = progressPersistence,
                     commentTarget = commentTarget,
                     notificationOpenId = notificationOpenId,
-                    pendingAiQuestionDeletes = pendingAiQuestionDeletes,
+                    aiQuestionRetryStore = aiQuestionRetryStore,
                 )
             }
         }
