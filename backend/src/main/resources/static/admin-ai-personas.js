@@ -7,6 +7,8 @@
     const result = document.getElementById('ai-persona-result');
     const saveButton = document.getElementById('save-ai-persona');
     const loadButton = document.getElementById('load-ai-personas');
+    const deleteButton = document.getElementById('delete-ai-persona');
+    const deletionReason = document.getElementById('ai-persona-deletion-reason');
     let personas = [];
 
     async function api(path, method, body) {
@@ -18,7 +20,7 @@
             },
             body: body === undefined ? undefined : JSON.stringify(body)
         });
-        const data = await response.json();
+        const data = response.status === 204 ? null : await response.json();
         if (!response.ok) {
             throw new Error(data.code + ': ' + data.message);
         }
@@ -30,7 +32,16 @@
         result.className = 'result ' + (failed ? 'error' : 'ok');
     }
 
+    function updateDeletionState() {
+        const persona = personas.find(item => String(item.personaId) === select.value);
+        deleteButton.hidden = !persona;
+        deleteButton.disabled = !persona?.deletable;
+        deletionReason.textContent = persona?.deletionBlockedReason ?? '';
+        deletionReason.hidden = !persona?.deletionBlockedReason;
+    }
+
     function displaySelection() {
+        updateDeletionState();
         const persona = personas.find(item => String(item.personaId) === select.value);
         nameInput.value = persona?.name ?? '';
         instructions.value = persona?.instructions ?? '';
@@ -71,17 +82,62 @@
 
     loadButton.addEventListener('click', async () => {
         loadButton.disabled = true;
+        deleteButton.disabled = true;
+        saveButton.disabled = true;
+        select.disabled = true;
         try {
             await loadPersonas();
             showResult('페르소나 목록을 불러왔습니다.', false);
         } catch (error) {
             showResult(error.message, true);
         } finally {
+            saveButton.disabled = false;
+            select.disabled = false;
             loadButton.disabled = false;
+            updateDeletionState();
         }
     });
 
     select.addEventListener('change', displaySelection);
+    deleteButton.addEventListener('click', async () => {
+        const persona = personas.find(item => String(item.personaId) === select.value);
+        if (!persona?.deletable || !window.confirm('"' + persona.name + '" 페르소나를 영구 삭제하시겠습니까?')) {
+            return;
+        }
+        deleteButton.disabled = true;
+        saveButton.disabled = true;
+        select.disabled = true;
+        loadButton.disabled = true;
+        try {
+            try {
+                await api('/api/admin/ai-personas/' + persona.personaId, 'DELETE');
+            } catch (error) {
+                let message = error.message;
+                try {
+                    await loadPersonas(persona.personaId);
+                } catch (refreshError) {
+                    message += ' 목록 갱신 실패: ' + refreshError.message;
+                }
+                showResult(message, true);
+                return;
+            }
+            try {
+                await loadPersonas();
+                showResult('페르소나를 삭제했습니다.', false);
+            } catch (error) {
+                personas = personas.filter(item => item.personaId !== persona.personaId);
+                select.querySelector('option[value="' + persona.personaId + '"]')?.remove();
+                select.value = '';
+                displaySelection();
+                showResult('삭제는 완료했지만 목록 갱신에 실패했습니다. ' + error.message, true);
+            }
+        } finally {
+            saveButton.disabled = false;
+            select.disabled = false;
+            loadButton.disabled = false;
+            updateDeletionState();
+        }
+    });
     document.getElementById('ai-persona-form').addEventListener('submit', async event => {
         event.preventDefault();
         const personaId = select.value;
@@ -89,6 +145,7 @@
         saveButton.disabled = true;
         select.disabled = true;
         loadButton.disabled = true;
+        deleteButton.disabled = true;
         try {
             const body = { name: nameInput.value, instructions: instructions.value };
             if (file) {
@@ -106,6 +163,7 @@
             saveButton.disabled = false;
             select.disabled = false;
             loadButton.disabled = false;
+            updateDeletionState();
         }
     });
     displaySelection();
