@@ -229,6 +229,7 @@ private fun ReaderRoute(
             onLikeErrorConsumed = commentSheet::consumeLikeError,
             onContentsShown = readerViewModel::onCommentSheetContentsShown,
             onComposeStarted = commentSheet::startComposing,
+            onAiQuestionTargetSelected = commentSheet::selectAiQuestionTarget,
         )
     }
 

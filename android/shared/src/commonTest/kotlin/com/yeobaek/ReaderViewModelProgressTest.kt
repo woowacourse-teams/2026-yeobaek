@@ -16,6 +16,7 @@ import com.yeobaek.core.readingprogress.ReadingProgressStore
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.core.readingprogress.ReadingSpace
 import com.yeobaek.data.local.ReaderPreferences
+import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.feature.reader.ReaderCommentTarget
 import com.yeobaek.feature.reader.ReaderLoadState
 import com.yeobaek.feature.reader.ReaderProgressPersistence
@@ -48,6 +49,28 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelProgressTest {
+    @Test
+    fun usesTheAiParticipantsFromReaderEntryWhenOpeningSentenceComments() = runTest {
+        val holmes = AiParticipantModel(12, "셜록 홈즈", null)
+        lateinit var repositories: ReaderTestRepositories
+        withReader(
+            configureRepositories = {
+                aiParticipants = listOf(holmes)
+                repositories = this
+            },
+        ) { vm, _, _ ->
+            val firstSentence = vm.uiState.passages.items.first().sentences.first()
+            vm.openSentenceComments(firstSentence)
+            runCurrent()
+            vm.commentSheet.selectAiQuestionTarget(12)
+
+            val sheet = assertNotNull(vm.commentSheet.uiState)
+            assertEquals(listOf(holmes), sheet.aiParticipants)
+            assertEquals(12L, sheet.questionTargetAiParticipantId)
+            assertEquals(1, repositories.detailCalls)
+        }
+    }
+
     @Test
     fun snapshotReadFailureIsReportedAndReaderOpensAtServerPosition() = runTest {
         val failure = IllegalStateException("entry snapshot unavailable")

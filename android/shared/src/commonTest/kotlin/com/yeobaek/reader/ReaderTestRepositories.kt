@@ -1,5 +1,6 @@
 package com.yeobaek.reader
 
+import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.BookDetailModel
 import com.yeobaek.data.model.BookModel
@@ -31,6 +32,10 @@ import com.yeobaek.data.repository.ReaderRepository
 internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderRepository, CommentRepository {
     var passageCount = 100
     var beforePassages: suspend (Int, Int) -> Unit = { _, _ -> }
+    var aiParticipants: List<AiParticipantModel> = emptyList()
+    var detailCalls = 0
+        private set
+
     override suspend fun getBooks(keyword: String): List<BookModel> = error("Not used")
     override suspend fun getBook(bookId: Long): BookModel = error("Not used")
     override suspend fun getBookDetail(bookId: Long) = BookDetailModel(
@@ -48,14 +53,18 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
     override suspend fun createGroup(groupName: String, bookId: Long): Unit = error("Not used")
     override suspend fun joinGroup(joinCode: String): Unit = error("Not used")
     override suspend fun exitGroup(groupId: Long): Unit = error("Not used")
-    override suspend fun getGroupDetail(groupId: Long) = GroupDetailModel(
-        book = BookSummaryModel(listOf("Author"), 11, passageCount, "Test book", null),
-        groupId = groupId,
-        joinCode = "",
-        members = emptyList(),
-        myProgress = MyProgressModel("2026-11-23", 1, 1),
-        name = "Test group",
-    )
+    override suspend fun getGroupDetail(groupId: Long): GroupDetailModel {
+        detailCalls++
+        return GroupDetailModel(
+            book = BookSummaryModel(listOf("Author"), 11, passageCount, "Test book", null),
+            groupId = groupId,
+            joinCode = "",
+            members = emptyList(),
+            myProgress = MyProgressModel("2026-11-23", 1, 1),
+            name = "Test group",
+            aiParticipants = aiParticipants,
+        )
+    }
 
     override suspend fun getPassages(groupId: Long, from: Int, to: Int): PassagesModel {
         beforePassages(from, to)

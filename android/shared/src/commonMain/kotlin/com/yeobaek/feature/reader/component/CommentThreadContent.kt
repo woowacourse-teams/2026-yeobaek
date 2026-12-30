@@ -47,6 +47,7 @@ fun CommentThreadContent(
     onGoToText: () -> Unit,
     modifier: Modifier = Modifier,
     isVisible: Boolean = true,
+    compact: Boolean = false,
 ) {
     val commentListState = rememberLazyListState()
     val snackbarHostState = rememberCommentThreadFeedback(uiState, actions, isVisible)
@@ -79,8 +80,9 @@ fun CommentThreadContent(
                 content = uiState.sentenceContent,
                 font = layout.font,
                 modifier = Modifier.padding(horizontal = 24.dp),
+                maxLines = if (compact) 2 else Int.MAX_VALUE,
             )
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 22.dp))
             CommentList(
                 uiState = uiState,
                 isLikeEnabled = isLikeEnabled,
@@ -193,6 +195,18 @@ fun CommentThreadInput(
         onEditCancel = {
             actions.onEditCancel()
             focusManager.clearFocus()
+        },
+        aiQuestionAction = if (uiState.aiParticipants.isNotEmpty() && uiState.editingCommentId == null) {
+            {
+                AiQuestionTargetSelector(
+                    participants = uiState.aiParticipants,
+                    selectedId = uiState.questionTargetAiParticipantId,
+                    enabled = uiState.canSelectAiQuestionTarget,
+                    onSelected = actions.onAiQuestionTargetSelected,
+                )
+            }
+        } else {
+            null
         },
     )
 }

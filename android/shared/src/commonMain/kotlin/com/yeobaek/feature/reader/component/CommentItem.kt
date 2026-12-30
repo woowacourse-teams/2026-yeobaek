@@ -2,6 +2,7 @@ package com.yeobaek.feature.reader.component
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,10 +28,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yeobaek.core.designsystem.component.AiPersonaAvatar
+import com.yeobaek.core.designsystem.component.AiPersonaBadge
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.data.model.CommentWriterType
 import com.yeobaek.feature.reader.model.CommentUiModel
 
 @Composable
@@ -83,23 +88,23 @@ fun CommentItem(
             .fillMaxWidth()
             .then(commentGestures),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            CommentContent(
-                comment = comment,
-                modifier = Modifier.weight(1f),
-            )
-            CommentActions(
-                likedByMe = comment.likedByMe,
-                likeCount = comment.likeCount,
-                isLikeEnabled = isLikeEnabled,
-                onMenuClick = { isMenuExpanded = true },
-                onLike = onLike,
-                menuButtonDescription = menuButtonDescription,
-                modifier = Modifier.padding(end = 16.dp),
-                reserveLikeCountSpace = reserveLikeCountSpace,
-            )
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth()) {
+                CommentContent(
+                    comment = comment,
+                    modifier = Modifier.weight(1f),
+                )
+                CommentActions(
+                    likedByMe = comment.likedByMe,
+                    likeCount = comment.likeCount,
+                    isLikeEnabled = isLikeEnabled,
+                    onMenuClick = { isMenuExpanded = true },
+                    onLike = onLike,
+                    menuButtonDescription = menuButtonDescription,
+                    modifier = Modifier.padding(end = 16.dp),
+                    reserveLikeCountSpace = reserveLikeCountSpace,
+                )
+            }
         }
 
         CommentMenu(
@@ -116,6 +121,7 @@ private fun CommentContent(
     comment: CommentUiModel,
     modifier: Modifier = Modifier,
 ) {
+    val isAi = comment.writerType == CommentWriterType.AI
     Column(
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -123,15 +129,26 @@ private fun CommentContent(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
         ) {
-            CommentAvatar(nickname = comment.nickname)
+            if (isAi) {
+                AiPersonaAvatar(comment.nickname, comment.profileImageUrl, Modifier.size(32.dp))
+            } else {
+                CommentAvatar(nickname = comment.nickname)
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = comment.nickname,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                    ),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = comment.nickname,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = if (isAi) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isAi) AiPersonaBadge()
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = comment.displayCreatedAt,
@@ -143,11 +160,7 @@ private fun CommentContent(
         Spacer(modifier = Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             Spacer(modifier = Modifier.width(42.dp))
-            Text(
-                text = comment.content,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(comment.content, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         }
     }
 }

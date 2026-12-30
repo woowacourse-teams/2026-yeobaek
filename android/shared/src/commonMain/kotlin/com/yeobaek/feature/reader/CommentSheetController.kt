@@ -8,11 +8,15 @@ import com.yeobaek.core.analytics.CommentCollectionCardContext
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.EventResult
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
+import com.yeobaek.core.network.ApiException
 import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
@@ -57,6 +61,7 @@ class CommentSheetController(
     private val composeStarts = mutableSetOf<Pair<String?, CommentPresentation>>()
     private val likeRequests = mutableSetOf<Long>()
     private val submissionSavedState = CommentSubmissionSavedState(savedStateHandle)
+    private var activeAiParticipants by mutableStateOf<List<AiParticipantModel>>(emptyList())
 
     val pendingRestoreSentenceId: Long?
         get() = savedStateHandle[SHEET_SENTENCE_ID_KEY]
@@ -69,6 +74,30 @@ class CommentSheetController(
 
     val collectionFilter: String?
         get() = savedStateHandle[SHEET_COLLECTION_FILTER_KEY]
+
+    fun setAiParticipants(participants: List<AiParticipantModel>) {
+        activeAiParticipants = if (commentSpace is CommentSpace.Group) participants else emptyList()
+        val sheet = uiState ?: return
+        uiState = sheet.copy(
+            aiParticipants = activeAiParticipants,
+            questionTargetAiParticipantId = availableAiParticipantId(sheet.questionTargetAiParticipantId),
+        )
+        persistDraft()
+    }
+
+    fun selectAiQuestionTarget(aiParticipantId: Long?) {
+        val sheet = uiState?.takeIf { it.canSelectAiQuestionTarget } ?: return
+        if (aiParticipantId == sheet.questionTargetAiParticipantId ||
+            aiParticipantId != availableAiParticipantId(aiParticipantId)
+        ) {
+            return
+        }
+        uiState = sheet.copy(
+            questionTargetAiParticipantId = aiParticipantId,
+            submission = sheet.submission.afterInputChanged(),
+        )
+        persistDraft()
+    }
 
     fun open(
         sentence: SentenceUiModel,
@@ -126,6 +155,8 @@ class CommentSheetController(
             scrollToLatestPending = savedStateHandle[SHEET_SCROLL_TO_LATEST_KEY] ?: false,
             isLoading = true,
             openedInPanel = savedStateHandle[SHEET_OPENED_IN_PANEL_KEY] ?: false,
+            aiParticipants = activeAiParticipants,
+            questionTargetAiParticipantId = availableAiParticipantId(savedStateHandle[SHEET_AI_TARGET_KEY]),
         )
         persistDraft()
         loadComments(sentence.sentenceId)
@@ -211,6 +242,7 @@ class CommentSheetController(
             scrollToLatestPending = scrollToLatest,
             isLoading = cachedComments == null,
             openedInPanel = openedInPanel,
+            aiParticipants = activeAiParticipants,
         )
         sheetVersion++
         savedStateHandle[SHEET_SENTENCE_ID_KEY] = sentenceId
@@ -320,6 +352,7 @@ class CommentSheetController(
         savedStateHandle.remove<Int>(SHEET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<Int>(SHEET_TARGET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<String>(SHEET_INPUT_KEY)
+        savedStateHandle.remove<Long>(SHEET_AI_TARGET_KEY)
         submissionSavedState.clear()
         savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         savedStateHandle.remove<Boolean>(SHEET_SCROLL_TO_LATEST_KEY)
@@ -509,6 +542,7 @@ class CommentSheetController(
                 it.commentId
             },
             editingCommentId,
+            questionTargetAiParticipantId = sheet.questionTargetAiParticipantId.takeIf { editingCommentId == null },
         )
 
         prepareMutation()
@@ -530,6 +564,7 @@ class CommentSheetController(
                         space = commentSpace,
                         sentenceId = sheet.sentenceId,
                         content = content,
+                        questionTargetAiParticipantId = submission.questionTargetAiParticipantId,
                     )
                 } else {
                     commentRepository.updateComment(editingCommentId, content)
@@ -566,7 +601,7 @@ class CommentSheetController(
                     presentation = presentation,
                     readingSessionId = readingSessionId,
                 )
-                if (updated != null && sheet.openedInPanel) {
+                if (updated?.openedInPanel == true) {
                     dismiss()
                 }
             } catch (exception: CancellationException) {
@@ -587,17 +622,27 @@ class CommentSheetController(
                     presentation = presentation,
                     readingSessionId = readingSessionId,
                 )
-                val error = exception.apiError(
-                    "댓글을 저장하지 못했어요. 다시 시도해 주세요.",
-                    checkCreationResult = editingCommentId == null,
-                    inputRequest = true,
-                )
+                val unavailableAiId = submission.questionTargetAiParticipantId
+                    .takeIf { (exception as? ApiException)?.code == "AI_PARTICIPANT_NOT_FOUND" }
+                val error = if (unavailableAiId != null) {
+                    activeAiParticipants = activeAiParticipants.filterNot { it.aiParticipantId == unavailableAiId }
+                    ApiErrorUi("선택한 AI가 모임에 참여하고 있지 않아요.", ApiRecovery.EDIT_INPUT)
+                } else {
+                    exception.apiError(
+                        "댓글을 저장하지 못했어요. 다시 시도해 주세요.",
+                        checkCreationResult = editingCommentId == null,
+                        inputRequest = true,
+                    )
+                }
                 updateSheet(
                     sentenceId = sheet.sentenceId,
                     isWaiting = { currentSheet -> sheetVersion == requestSheetVersion && currentSheet.isSubmitting },
                 ) { currentSheet ->
                     currentSheet.copy(
                         submission = CommentSubmissionState.Failed.from(error, submission),
+                        aiParticipants = activeAiParticipants,
+                        questionTargetAiParticipantId =
+                            availableAiParticipantId(currentSheet.questionTargetAiParticipantId),
                     )
                 }
             } finally {
@@ -805,6 +850,7 @@ class CommentSheetController(
     private fun persistDraft() {
         val sheet = uiState?.takeUnless { it.isPanelDeleteOnly } ?: return
         savedStateHandle[SHEET_INPUT_KEY] = sheet.input
+        savedStateHandle[SHEET_AI_TARGET_KEY] = sheet.questionTargetAiParticipantId
         submissionSavedState.save(sheet.submission)
         if (sheet.editingCommentId == null) {
             savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
@@ -812,6 +858,9 @@ class CommentSheetController(
             savedStateHandle[SHEET_EDITING_COMMENT_ID_KEY] = sheet.editingCommentId
         }
     }
+
+    private fun availableAiParticipantId(aiParticipantId: Long?): Long? =
+        aiParticipantId?.takeIf { id -> activeAiParticipants.any { it.aiParticipantId == id } }
 
     private fun cancelLoad() {
         loadJob?.cancel()
@@ -864,6 +913,7 @@ class CommentSheetController(
         const val SHEET_PASSAGE_SEQUENCE_KEY = "commentSheetPassageSequence"
         const val SHEET_TARGET_PASSAGE_SEQUENCE_KEY = "commentSheetTargetPassageSequence"
         const val SHEET_INPUT_KEY = "commentSheetInput"
+        const val SHEET_AI_TARGET_KEY = "commentSheetAiParticipantId"
         const val SHEET_EDITING_COMMENT_ID_KEY = "commentSheetEditingCommentId"
         const val SHEET_SCROLL_TO_LATEST_KEY = "commentSheetScrollToLatest"
     }
@@ -899,10 +949,10 @@ internal fun CommentSheetUiState.withCommentSaved(
     } else {
         comments.map { comment ->
             if (comment.commentId == editedCommentId) {
-                savedComment.copy(
-                    likeCount = comment.likeCount,
-                    likedByMe = comment.likedByMe,
-                    isLikePending = comment.isLikePending,
+                comment.copy(
+                    nickname = savedComment.nickname,
+                    content = savedComment.content,
+                    updatedAt = savedComment.updatedAt,
                 )
             } else {
                 comment

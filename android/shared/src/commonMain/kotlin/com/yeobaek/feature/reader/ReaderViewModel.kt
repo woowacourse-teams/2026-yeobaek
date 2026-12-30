@@ -1559,6 +1559,7 @@ class ReaderViewModel(
     private suspend fun getReaderDetail(): ReaderDetail = when (val target = readerTarget) {
         is ReaderTarget.Group -> {
             val detail = groupRepository.getGroupDetail(groupId = target.id)
+            commentSheet.setAiParticipants(detail.aiParticipants)
             ReaderDetail(
                 bookId = detail.book.bookId,
                 title = detail.book.title,

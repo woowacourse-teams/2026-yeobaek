@@ -1,5 +1,7 @@
 package com.yeobaek
 
+import androidx.lifecycle.SavedStateHandle
+import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.data.api.createClubApi
 import com.yeobaek.data.api.createCommentApi
 import com.yeobaek.data.model.AiParticipantModel
@@ -9,7 +11,12 @@ import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.CommentWriterType
 import com.yeobaek.data.repositoryImpl.remote.CommentRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.GroupRepositoryImpl
+import com.yeobaek.feature.reader.CommentSheetUiState
+import com.yeobaek.feature.reader.CommentSubmissionState
+import com.yeobaek.feature.reader.model.SentenceUiModel
 import com.yeobaek.feature.reader.model.toUiModel
+import com.yeobaek.feature.reader.withCommentSaved
+import com.yeobaek.reader.commentController
 import de.jensklingenberg.ktorfit.Ktorfit
 import de.jensklingenberg.ktorfit.converter.ResponseConverterFactory
 import io.ktor.client.HttpClient
@@ -30,9 +37,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -164,6 +173,175 @@ class AiPersonaApiContractTest {
                 businessCode = "AI_REPLY_${status.name}"
                 assertEquals(AiReplyLookupResult.Finished(status), repository.awaitAiReply(2, 32))
             }
+        }
+    }
+
+    @Test
+    fun readerSubmitsTheSelectedAiOnceAndShowsTheQuestionFromTheResponse() = runTest {
+        val sent = mutableListOf<String>()
+        val acceptQuestion = CompletableDeferred<Unit>()
+        withAiPersonaMockApi({ request ->
+            sent += request.url.encodedPath
+            when (request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" -> respondJson("""{"comments":[]}""")
+
+                "/api/v2/clubs/2/sentences/9/comments" -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals(
+                        Json.parseToJsonElement("""{"content":"질문","questionTargetAiParticipantId":12}"""),
+                        Json.parseToJsonElement((request.body as TextContent).text),
+                    )
+                    acceptQuestion.await()
+                    respondJson(AI_QUESTION, HttpStatusCode.Created)
+                }
+
+                else -> error("Unexpected path: ${request.url.encodedPath}")
+            }
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            controller.open(SentenceUiModel(9, 1, "문장", 0), passageSequence = 1)
+            runCurrent()
+            controller.selectAiQuestionTarget(12)
+            controller.updateInput("질문")
+            controller.submit(CommentPresentation.BOTTOM_SHEET)
+            controller.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+
+            assertIs<CommentSubmissionState.Submitting>(controller.uiState?.submission)
+            assertEquals("질문", controller.uiState?.input)
+            acceptQuestion.complete(Unit)
+            runCurrent()
+
+            val thread = requireNotNull(controller.uiState)
+            assertEquals("", thread.input)
+            assertEquals(32L, thread.comments.single().commentId)
+            assertEquals(AiReplyStatus.PENDING, thread.comments.single().aiReplyStatus)
+            assertEquals(
+                listOf(
+                    "/api/v2/clubs/2/sentences/9/comment-detail-views",
+                    "/api/v2/clubs/2/sentences/9/comments",
+                ),
+                sent,
+            )
+        }
+    }
+
+    @Test
+    fun rejectedAiQuestionKeepsTheDraftAndSelectedParticipant() = runTest {
+        withAiPersonaMockApi({ request ->
+            if (request.url.encodedPath.endsWith("/comment-detail-views")) {
+                respondJson("""{"comments":[]}""")
+            } else {
+                respondJson("""{"code":"INVALID_REQUEST"}""", HttpStatusCode.BadRequest)
+            }
+        }) { ktorfit ->
+            val saved = SavedStateHandle()
+            val repository = CommentRepositoryImpl(ktorfit.createCommentApi())
+            val participant = AiParticipantModel(12, "설록 홈즈", null)
+            val sentence = SentenceUiModel(9, 1, "문장", 0)
+            val controller = commentController(repository, saved)
+            controller.setAiParticipants(listOf(participant))
+            controller.open(sentence, passageSequence = 1)
+            runCurrent()
+            controller.selectAiQuestionTarget(12)
+            controller.updateInput("질문")
+            controller.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+
+            val thread = requireNotNull(controller.uiState)
+            assertIs<CommentSubmissionState.Failed>(thread.submission)
+            assertEquals("질문", thread.input)
+            assertEquals(12L, thread.questionTargetAiParticipantId)
+            assertEquals(emptyList(), thread.comments)
+
+            val restored = commentController(repository, saved)
+            restored.setAiParticipants(listOf(participant))
+            restored.restore(sentence)
+            runCurrent()
+
+            assertEquals("질문", restored.uiState?.input)
+            assertEquals(12L, restored.uiState?.questionTargetAiParticipantId)
+        }
+    }
+
+    @Test
+    fun restoredAiQuestionChecksItsTargetBeforeTreatingAMatchingCommentAsTheResult() = runTest {
+        var posted = 0
+        var listedComments = ""
+        withAiPersonaMockApi({ request ->
+            if (request.url.encodedPath.endsWith("/comment-detail-views")) {
+                respondJson("""{"comments":[$listedComments]}""")
+            } else {
+                posted++
+                respondJson("""{"code":"SERVER_ERROR"}""", HttpStatusCode.ServiceUnavailable)
+            }
+        }) { ktorfit ->
+            val saved = SavedStateHandle()
+            val repository = CommentRepositoryImpl(ktorfit.createCommentApi())
+            val participants = listOf(AiParticipantModel(12, "설록 홈즈", null))
+            val sentence = SentenceUiModel(9, 1, "문장", 0)
+            val controller = commentController(repository, saved)
+            controller.setAiParticipants(participants)
+            controller.open(sentence, passageSequence = 1)
+            runCurrent()
+            controller.selectAiQuestionTarget(12)
+            controller.updateInput("질문")
+            controller.submit(CommentPresentation.BOTTOM_SHEET)
+            runCurrent()
+
+            assertIs<CommentSubmissionState.AwaitingResult>(controller.uiState?.submission)
+            listedComments = MEMBER_COMMENT.replace("일반 댓글", "질문")
+            val restored = commentController(repository, saved)
+            restored.setAiParticipants(participants)
+            restored.restore(sentence)
+            runCurrent()
+
+            assertIs<CommentSubmissionState.AwaitingResult>(restored.uiState?.submission)
+            assertEquals("질문", restored.uiState?.input)
+            restored.submit(CommentPresentation.BOTTOM_SHEET)
+            assertEquals(1, posted)
+
+            listedComments += ",$AI_QUESTION"
+            restored.retryLoad()
+            runCurrent()
+
+            assertIs<CommentSubmissionState.Idle>(restored.uiState?.submission)
+            assertEquals("", restored.uiState?.input)
+            assertEquals(1, posted)
+        }
+    }
+
+    @Test
+    fun keepsQuestionMetadataWhenTheLegacyEditResponseOmitsIt() = runTest {
+        withAiPersonaMockApi({ request ->
+            when (request.method) {
+                HttpMethod.Post -> respondJson("""{"comments":[$AI_QUESTION]}""")
+
+                HttpMethod.Put -> {
+                    assertEquals("/api/comments/32", request.url.encodedPath)
+                    respondJson(
+                        """
+                        {"commentId":32,"memberId":12,"nickname":"독자","content":"수정한 질문",
+                        "createdAt":"2026-12-18T09:01:00","updatedAt":"2026-12-18T09:04:00","mine":true}
+                        """.trimIndent(),
+                    )
+                }
+
+                else -> error("Unexpected method: ${request.method}")
+            }
+        }) { ktorfit ->
+            val repository = CommentRepositoryImpl(ktorfit.createCommentApi())
+            val comments = repository.getComments(club, 9).comments.map { it.toUiModel() }
+            val state = CommentSheetUiState(sentenceId = 9, sentenceContent = "문장", comments = comments)
+            val updated = repository.updateComment(32, "수정한 질문").toUiModel()
+            val question = state.withCommentSaved(updated, editedCommentId = 32).comments.single()
+
+            assertEquals("수정한 질문", question.content)
+            assertEquals("2026-12-18T09:04:00", question.updatedAt)
+            assertEquals(12L, question.questionTargetAiParticipantId)
+            assertEquals("설록 홈즈", question.questionTargetName)
+            assertEquals(AiReplyStatus.PENDING, question.aiReplyStatus)
         }
     }
 
