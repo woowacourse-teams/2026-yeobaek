@@ -16,10 +16,17 @@ import com.yeobaek.core.readingprogress.ReadingProgressKey
 import com.yeobaek.core.readingprogress.ReadingProgressStore
 import com.yeobaek.core.readingprogress.ReadingProgressSyncCoordinator
 import com.yeobaek.core.readingprogress.ReadingSpace
+import com.yeobaek.data.api.createCommentApi
+import com.yeobaek.data.api.createReaderApi
 import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.data.model.AiReplyStatus
 import com.yeobaek.data.model.CommentModel
+import com.yeobaek.data.model.CommentedSentenceFilter
+import com.yeobaek.data.repository.CommentRepository
+import com.yeobaek.data.repository.ReaderRepository
+import com.yeobaek.data.repositoryImpl.remote.CommentRepositoryImpl
+import com.yeobaek.data.repositoryImpl.remote.ReaderRepositoryImpl
 import com.yeobaek.feature.reader.ReaderCommentTarget
 import com.yeobaek.feature.reader.ReaderLoadState
 import com.yeobaek.feature.reader.ReaderProgressPersistence
@@ -28,6 +35,7 @@ import com.yeobaek.feature.reader.ReaderViewModel
 import com.yeobaek.reader.ReaderTestRepositories
 import com.yeobaek.reader.ReaderTestSettings
 import com.yeobaek.reader.UnusedPublicRoomRepository
+import io.ktor.http.HttpMethod
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,6 +54,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -53,6 +62,96 @@ import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModelProgressTest {
+    @Test
+    fun automaticCommentPublishedIntoACachedPassageUpdatesTheBodyAndBothCollectionTabs() = runTest {
+        var visibleCommentCount = 0
+        var unreadCommentCount = 0
+        val passageRanges = mutableListOf<Pair<Int, Int>>()
+        val countPassageIds = mutableListOf<Long>()
+        val collectionFilters = mutableListOf<String>()
+        withAiPersonaMockApi({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            val query = request.url.parameters
+            when (val path = request.url.encodedPath) {
+                "/api/v2/clubs/2/passages" -> {
+                    val fromSequence = requireNotNull(query["from"]).toInt()
+                    val toSequence = requireNotNull(query["to"]).toInt()
+                    passageRanges += fromSequence to toSequence
+                    val passages = (fromSequence..toSequence).joinToString(",") { sequence ->
+                        val count = if (sequence == 3) visibleCommentCount else 0
+                        """{"passageId":$sequence,"sequence":$sequence,"chapterId":1,
+                            "sentences":[{"sentenceId":$sequence,"sequence":1,"content":"본문 $sequence",
+                            "commentCount":$count}]}"""
+                    }
+                    respondJson("""{"passages":[$passages]}""")
+                }
+
+                "/api/v2/clubs/2/comments/new-count" -> {
+                    val passageId = requireNotNull(query["currentPassageId"]).toLong()
+                    countPassageIds += passageId
+                    val count = if (passageId >= 3) unreadCommentCount else 0
+                    respondJson("""{"newCommentCount":$count}""")
+                }
+
+                "/api/v3/clubs/2/commented-sentences" -> {
+                    val filter = requireNotNull(query["filter"])
+                    assertEquals("3", query["currentPassageId"])
+                    collectionFilters += filter
+                    respondJson(
+                        """{"commentedSentences":[{"sentenceId":3,"sentenceSequence":1,"passageId":3,
+                        "passageSequence":3,"content":"본문 3","commentCount":$visibleCommentCount,
+                        "unreadCommentCount":$unreadCommentCount,
+                        "future":false,"contentVisibility":"VISIBLE","latestCommentCreatedAt":"2026-12-18T09:03:00"}]}""",
+                    )
+                }
+
+                else -> error("Unexpected path: $path")
+            }
+        }) { ktorfit ->
+            withReader(
+                readerRepository = ReaderRepositoryImpl(ktorfit.createReaderApi()),
+                commentRepository = CommentRepositoryImpl(ktorfit.createCommentApi()),
+            ) { vm, _, _ ->
+                vm.onScreenStarted()
+                assertEquals(0, vm.uiState.passages.findSentence(3)?.commentCount)
+                assertFalse(vm.uiState.isNewComment)
+                visibleCommentCount = 2
+                unreadCommentCount = 1
+                vm.updateReadingPassage(checkNotNull(vm.uiState.passages.findBySequence(2)))
+                vm.updateReadingPassage(checkNotNull(vm.uiState.passages.findBySequence(3)))
+                advanceTimeBy(1_000)
+                runCurrent()
+
+                assertEquals(2, vm.uiState.passages.findSentence(3)?.commentCount)
+                assertEquals(1, vm.uiState.newCommentCount)
+                assertEquals(3 to 3, passageRanges.last())
+                assertEquals(2, passageRanges.size)
+                assertEquals(listOf(1L, 3L), countPassageIds)
+
+                vm.openCommentCollections()
+                runCurrent()
+                assertEquals(2, vm.uiState.commentedSentences.sentences.single().commentCount)
+                vm.selectCommentCollectionFilter(CommentedSentenceFilter.NEW)
+                runCurrent()
+                val unread = vm.uiState.commentedSentences.sentences.single()
+                assertEquals(3L, unread.sentenceId)
+                assertEquals(1, unread.unreadCommentCount)
+                assertEquals(listOf("ALL", "NEW"), collectionFilters)
+
+                vm.onScreenStopped()
+                visibleCommentCount = 3
+                unreadCommentCount = 2
+                vm.onScreenStarted()
+                runCurrent()
+
+                assertEquals(3, vm.uiState.passages.findSentence(3)?.commentCount)
+                assertEquals(2, vm.uiState.newCommentCount)
+                assertEquals(2, vm.uiState.commentedSentences.sentences.single().unreadCommentCount)
+                assertEquals(listOf("ALL", "NEW", "NEW"), collectionFilters)
+            }
+        }
+    }
+
     @Test
     fun backgroundKeepsTheFirstAiReplyRequestButExplicitReaderExitCancelsIt() = runTest {
         var requestCancelled = false
@@ -380,6 +479,8 @@ class ReaderViewModelProgressTest {
         configureStore: TestProgressStore.() -> Unit = {},
         configureRepositories: ReaderTestRepositories.() -> Unit = {},
         verifyInitialization: Boolean = true,
+        readerRepository: ReaderRepository? = null,
+        commentRepository: CommentRepository? = null,
         block: suspend (ReaderViewModel, TestProgressStore, RecordingCrashSink) -> Unit,
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -403,9 +504,9 @@ class ReaderViewModelProgressTest {
                 bookRepository = repositories,
                 groupRepository = repositories,
                 publicRoomRepository = UnusedPublicRoomRepository,
-                readerRepository = repositories,
+                readerRepository = readerRepository ?: repositories,
                 readerPreferences = ReaderPreferences(ReaderTestSettings()),
-                commentRepository = repositories,
+                commentRepository = commentRepository ?: repositories,
                 crashReporter = CrashReporter(isDebug = false, sink = sink),
                 analyticsTracker = AnalyticsTracker(NoOpAnalyticsClient, emptyMap()),
                 notifications = AppNotifications(),

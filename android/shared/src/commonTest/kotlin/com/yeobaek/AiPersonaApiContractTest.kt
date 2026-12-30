@@ -4,14 +4,17 @@ import androidx.lifecycle.SavedStateHandle
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.data.api.createClubApi
 import com.yeobaek.data.api.createCommentApi
+import com.yeobaek.data.api.createReaderApi
 import com.yeobaek.data.local.PendingAiQuestionDeletes
 import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.AiReplyStatus
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.model.CommentWriterType
+import com.yeobaek.data.model.CommentedSentenceFilter
 import com.yeobaek.data.repositoryImpl.remote.CommentRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.GroupRepositoryImpl
+import com.yeobaek.data.repositoryImpl.remote.ReaderRepositoryImpl
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.CommentSubmissionState
 import com.yeobaek.feature.reader.model.SentenceUiModel
@@ -734,6 +737,84 @@ class AiPersonaApiContractTest {
             assertEquals("설록 홈즈", question.questionTargetName)
             assertEquals(AiReplyStatus.PENDING, question.aiReplyStatus)
         }
+    }
+
+    @Test
+    fun savesTheReadingPassageThroughTheProgressEndpointThatTriggersAutomaticComments() = runTest {
+        withAiPersonaMockApi({ request ->
+            assertEquals(HttpMethod.Put, request.method)
+            assertEquals("/api/clubs/7/progress", request.url.encodedPath)
+            assertEquals(
+                Json.parseToJsonElement("""{"passageId":3}"""),
+                Json.parseToJsonElement((request.body as TextContent).text),
+            )
+            respondJson("""{"lastReadPassageSequence":1,"progressRate":10,"lastReadAt":"2026-12-18T09:03:00"}""")
+        }) { ktorfit ->
+            val progress = ReaderRepositoryImpl(ktorfit.createReaderApi()).updatePassage(7, 3)
+
+            assertEquals(1, progress.lastReadPassageSequence)
+        }
+    }
+
+    @Test
+    fun readsClubPassagesThroughV2WithAiCommentCounts() = runTest {
+        withAiPersonaMockApi({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v2/clubs/7/passages", request.url.encodedPath)
+            assertEquals("1", request.url.parameters["from"])
+            assertEquals("2", request.url.parameters["to"])
+            respondJson(
+                """
+                {"passages":[{"passageId":3,"sequence":1,"chapterId":2,
+                "sentences":[{"sentenceId":9,"sequence":1,"content":"문장","commentCount":3}]}],
+                "resumePosition":null}
+                """.trimIndent(),
+            )
+        }) { ktorfit ->
+            val passages = ReaderRepositoryImpl(ktorfit.createReaderApi()).getPassages(7, from = 1, to = 2)
+
+            assertEquals(3, passages.passages.single().sentences.single().commentCount)
+        }
+    }
+
+    @Test
+    fun readsClubNewCommentCountThroughV2() = runTest {
+        withAiPersonaMockApi({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v2/clubs/7/comments/new-count", request.url.encodedPath)
+            assertEquals("3", request.url.parameters["currentPassageId"])
+            respondJson("""{"newCommentCount":1}""")
+        }) { ktorfit ->
+            val count = CommentRepositoryImpl(ktorfit.createCommentApi()).getNewCommentCount(club, 3)
+
+            assertEquals(1, count.newCommentCount)
+        }
+    }
+
+    @Test
+    fun readsClubCommentedSentencesThroughV3ForBothFilters() = runTest {
+        val filters = mutableListOf<String>()
+        withAiPersonaMockApi({ request ->
+            assertEquals(HttpMethod.Get, request.method)
+            assertEquals("/api/v3/clubs/7/commented-sentences", request.url.encodedPath)
+            assertEquals("3", request.url.parameters["currentPassageId"])
+            filters += requireNotNull(request.url.parameters["filter"])
+            respondJson(
+                """
+                {"commentedSentences":[{"sentenceId":9,"sentenceSequence":1,"passageId":3,
+                "passageSequence":1,"content":"문장","commentCount":2,"unreadCommentCount":1,
+                "future":false,"contentVisibility":"VISIBLE","latestCommentCreatedAt":"2026-12-18T09:02:00"}]}
+                """.trimIndent(),
+            )
+        }) { ktorfit ->
+            val repository = CommentRepositoryImpl(ktorfit.createCommentApi())
+            CommentedSentenceFilter.entries.forEach { filter ->
+                val sentence = repository.getCommentedSentences(club, 3, filter).commentedSentences.single()
+                assertEquals(2, sentence.commentCount)
+                assertEquals(1, sentence.unreadCommentCount)
+            }
+        }
+        assertEquals(listOf("ALL", "NEW"), filters)
     }
 
     @Test

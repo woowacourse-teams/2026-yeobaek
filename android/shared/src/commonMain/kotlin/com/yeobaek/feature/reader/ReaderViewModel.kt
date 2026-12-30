@@ -92,6 +92,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -174,6 +175,7 @@ class ReaderViewModel(
     private var fontSizeAtMenuOpen: Int? = null
     private var textSettingsInitialFontSize: Int? = null
     private var isScreenStarted = false
+    private var hasScreenStarted = false
 
     private val commentSpace = when (readerTarget) {
         is ReaderTarget.Group -> CommentSpace.Group(groupId = readerTarget.id)
@@ -222,7 +224,8 @@ class ReaderViewModel(
                 return@onCommentCountChanged
             }
 
-            val shouldReloadCommentCollections = commentCount > 0 &&
+            val shouldReloadCommentCollections = uiState.isCommentCollectionsVisible &&
+                commentCount > 0 &&
                 uiState.commentedSentences.sentences.none { sentence ->
                     sentence.sentenceId == sentenceId
                 }
@@ -269,6 +272,7 @@ class ReaderViewModel(
     private var isSavingForBack = false
     private var commentCollectionsJob: Job? = null
     private var newCommentCountJob: Job? = null
+    private var groupCommentSummaryJob: Job? = null
     private var commentNotificationJob: Job? = null
     private var viewedNewCommentSentenceId: Long? = null
     private var collectionLoadFailure: String? = null
@@ -573,6 +577,7 @@ class ReaderViewModel(
         positionHasChanged = true
         checkpointPosition(passage, ReadingProgressSyncReason.CHECKPOINT)
         readingSession.onPassageReached(passage.sequence)
+        refreshGroupCommentSummaries(waitMillis = COMMENT_SUMMARY_SETTLE_MILLIS)
         crashReporter.updateContext(
             readerContext(CrashOperation.READER_POSITION_UPDATED, passageSequence = passage.sequence),
         )
@@ -992,7 +997,11 @@ class ReaderViewModel(
         )
         positionHasChanged = true
         checkpointPosition(passage, ReadingProgressSyncReason.CHECKPOINT)
-        refreshNewCommentStatus()
+        if (commentSpace is CommentSpace.Group) {
+            refreshGroupCommentSummaries()
+        } else {
+            refreshNewCommentStatus()
+        }
     }
 
     fun cancelMoveToPassage(targetSequence: Int) {
@@ -1420,7 +1429,9 @@ class ReaderViewModel(
                     space = commentSpace,
                     currentPassageId = currentPassageId,
                 ).newCommentCount
-                uiState = uiState.copy(isNewComment = newCommentCount > 0)
+                currentCoroutineContext().ensureActive()
+                if (currentPassageId() != currentPassageId) return@launch
+                uiState = uiState.copy(newCommentCount = newCommentCount)
                 if (uiState.isNewComment) readingSession.onNewCommentBadgeShown()
             } catch (exception: CancellationException) {
                 throw exception
@@ -1431,11 +1442,32 @@ class ReaderViewModel(
         }
     }
 
+    private fun refreshGroupCommentSummaries(waitMillis: Long = 0L) {
+        if (commentSpace !is CommentSpace.Group || uiState.loadState != ReaderLoadState.Success) return
+        val passageSequence = currentReadingSequence()
+        groupCommentSummaryJob?.cancel()
+        newCommentCountJob?.cancel()
+        groupCommentSummaryJob = viewModelScope.launch {
+            delay(waitMillis)
+            if (currentReadingSequence() != passageSequence) return@launch
+            refreshNewCommentStatus()
+            refreshLoadedPassageCommentCounts(passageSequence)
+        }
+    }
+
     fun onScreenStarted() {
+        val isReturning = hasScreenStarted && !isScreenStarted
+        hasScreenStarted = true
         isScreenStarted = true
         readerTelemetry.foreground(true)
         startReadingSessionIfReady()
         commentCollectionSession.resume()
+        if (isReturning && commentSpace is CommentSpace.Group && uiState.loadState == ReaderLoadState.Success) {
+            refreshGroupCommentSummaries()
+            if (uiState.isCommentCollectionsVisible) {
+                loadCommentCollections(CommentCollectionLoadTrigger.FOREGROUND, isRefreshing = true)
+            }
+        }
         if (commentNotificationJob?.isActive != true) {
             commentNotificationJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 notifications.events.collect { notification ->
@@ -1458,16 +1490,21 @@ class ReaderViewModel(
     }
 
     private suspend fun refreshLoadedPassageCommentCounts(passageSequence: Int) {
-        if (!uiState.passages.containsSequence(passageSequence)) return
+        val loadedPassage = uiState.passages.findBySequence(passageSequence) ?: return
+        val countsBeforeRefresh = loadedPassage.sentences.associate { it.sentenceId to it.commentCount }
 
         try {
             val passages = getPassages(
                 from = passageSequence,
                 to = passageSequence,
             ).passages
+            currentCoroutineContext().ensureActive()
             var updated = uiState.passages
             passages.flatMap { it.sentences }.forEach { sentence ->
-                updated = updated.updateCommentCount(sentence.sentenceId, sentence.commentCount)
+                val localCount = updated.findSentence(sentence.sentenceId)?.commentCount ?: return@forEach
+                if (localCount != sentence.commentCount && localCount == countsBeforeRefresh[sentence.sentenceId]) {
+                    updated = updated.updateCommentCount(sentence.sentenceId, sentence.commentCount)
+                }
             }
             uiState = uiState.copy(passages = updated)
         } catch (exception: CancellationException) {
@@ -1483,6 +1520,10 @@ class ReaderViewModel(
 
     fun onScreenStopped() {
         isScreenStarted = false
+        if (commentSpace is CommentSpace.Group) {
+            groupCommentSummaryJob?.cancel()
+            newCommentCountJob?.cancel()
+        }
         readerTelemetry.foreground(false)
         commentNotificationJob?.cancel()
         commentNotificationJob = null
@@ -1652,6 +1693,7 @@ class ReaderViewModel(
     )
 
     companion object {
+        private const val COMMENT_SUMMARY_SETTLE_MILLIS = 350L
         private const val NOTIFICATION_OPENED_KEY = "notificationCommentOpened"
 
         fun readerViewModelFactory(

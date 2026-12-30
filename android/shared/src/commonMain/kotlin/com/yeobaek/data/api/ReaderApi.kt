@@ -12,7 +12,7 @@ import de.jensklingenberg.ktorfit.http.Path
 import de.jensklingenberg.ktorfit.http.Query
 
 interface ReaderApi {
-    @GET("api/clubs/{clubId}/passages")
+    @GET("api/v2/clubs/{clubId}/passages")
     suspend fun getPassages(
         @Path("clubId") clubId: Long,
         @Query("from") from: Int,

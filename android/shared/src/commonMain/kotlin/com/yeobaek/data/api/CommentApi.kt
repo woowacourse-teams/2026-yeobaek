@@ -64,13 +64,13 @@ interface CommentApi {
         @Path("commentId") commentId: Long,
     ): Response<Unit>
 
-    @GET("api/clubs/{clubId}/comments/new-count")
+    @GET("api/v2/clubs/{clubId}/comments/new-count")
     suspend fun getGroupNewCommentCount(
         @Path("clubId") clubId: Long,
         @Query("currentPassageId") currentPassageId: Long,
     ): Response<NewCommentCountResponse>
 
-    @GET("api/v2/clubs/{clubId}/commented-sentences")
+    @GET("api/v3/clubs/{clubId}/commented-sentences")
     suspend fun getGroupCommentedSentences(
         @Path("clubId") clubId: Long,
         @Query("currentPassageId") currentPassageId: Long,

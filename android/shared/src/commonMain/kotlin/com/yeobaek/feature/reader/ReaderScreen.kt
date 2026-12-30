@@ -500,7 +500,7 @@ fun ReaderScreen(
                     title = uiState.title,
                     font = displayedUiState.readerSettings.font,
                     author = uiState.author,
-                    isNewComment = uiState.isNewComment,
+                    newCommentCount = uiState.newCommentCount,
                     onBackClick = actions.onBackClick,
                     onTableOfContentsClick = actions.onTableOfContentsClick,
                     onTextSettingClick = actions.onTextSettingClick,

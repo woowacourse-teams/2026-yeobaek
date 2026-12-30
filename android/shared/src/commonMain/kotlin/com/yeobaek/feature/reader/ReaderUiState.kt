@@ -24,12 +24,13 @@ data class ReaderUiState(
     val isTableOfContentsVisible: Boolean = false,
     val isTextSettingMenuExpanded: Boolean = false,
     val isCommentCollectionsVisible: Boolean = false,
-    val isNewComment: Boolean = false,
+    val newCommentCount: Int = 0,
     val commentCollectionFilter: CommentedSentenceFilter = CommentedSentenceFilter.ALL,
     val commentedSentences: CommentedSentencesUiModel = CommentedSentencesUiModel(),
     val commentedSentenceMode: CommentedSentenceMode = CommentedSentenceMode.None,
     val returnPassageSequence: Int? = null,
 ) {
+    val isNewComment: Boolean get() = newCommentCount > 0
     val fontSize: Int get() = readerSettings.fontSize
     val layout: ReaderLayout get() = readerSettings.layout
 

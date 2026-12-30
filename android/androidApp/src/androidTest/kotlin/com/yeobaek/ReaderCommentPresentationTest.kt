@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -27,6 +28,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -80,6 +83,7 @@ import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetAnalytics
 import com.yeobaek.feature.reader.CommentSheetController
 import com.yeobaek.feature.reader.CommentSheetUiState
+import com.yeobaek.feature.reader.CommentedSentenceMode
 import com.yeobaek.feature.reader.ReaderActions
 import com.yeobaek.feature.reader.ReaderLoadState
 import com.yeobaek.feature.reader.ReaderPanelCommentAction
@@ -90,6 +94,8 @@ import com.yeobaek.feature.reader.ReaderScreen
 import com.yeobaek.feature.reader.ReaderUiState
 import com.yeobaek.feature.reader.ReadingSessionTracker
 import com.yeobaek.feature.reader.model.CommentUiModel
+import com.yeobaek.feature.reader.model.CommentedSentenceUiModel
+import com.yeobaek.feature.reader.model.CommentedSentencesUiModel
 import com.yeobaek.feature.reader.model.LoadedPassages
 import com.yeobaek.feature.reader.model.PassageUiModel
 import com.yeobaek.feature.reader.model.SentenceUiModel
@@ -105,6 +111,110 @@ import org.junit.Test
 class ReaderCommentPresentationTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun portraitIncludesTheAutomaticCommentInTheBodyBadgeAndEachCollectionTab() {
+        showAutomaticCommentAggregates(IntSize(400, 780))
+        assertAutomaticCommentAggregates()
+
+        rule.onNodeWithContentDescription("댓글 모아보기 닫기").performClick()
+        val body = ReaderPassageText(listOf(SentenceUiModel(9, 1, "본문 자동 댓글 문장", 2))).text
+        rule.onNodeWithText(body).performFirstLinkClick { link ->
+            (link.item as? LinkAnnotation.Clickable)?.tag == "9"
+        }
+        rule.onNodeWithText("AI가 먼저 남긴 댓글").assertIsDisplayed()
+        rule.onNodeWithText("AI").assertIsDisplayed()
+    }
+
+    @Test
+    fun landscapeIncludesTheAutomaticCommentInTheBodyPanelBadgeAndEachCollectionTab() {
+        showAutomaticCommentAggregates(IntSize(1_194, 834))
+        rule.onNodeWithText("AI가 먼저 남긴 댓글").assertIsDisplayed()
+        rule.onNodeWithText("AI").assertIsDisplayed()
+        assertAutomaticCommentAggregates()
+    }
+
+    private fun assertAutomaticCommentAggregates() {
+        rule.onNode(
+            hasContentDescription("댓글 모아보기 열기") and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "새 댓글 1개"),
+        ).assertIsDisplayed()
+        rule.onNodeWithContentDescription("댓글 모아보기 열기").performClick()
+        rule.onNodeWithText("본문 자동 댓글 문장").assertIsDisplayed()
+        rule.onNodeWithText("2").assertIsDisplayed()
+
+        val newCommentsTab = hasText("새 댓글") and hasClickAction()
+        rule.onNode(newCommentsTab and SemanticsMatcher.expectValue(SemanticsProperties.Selected, false)).performClick()
+        rule.onNode(newCommentsTab and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertIsDisplayed()
+        rule.onNodeWithText("본문 자동 댓글 문장").assertIsDisplayed()
+        rule.onNodeWithText("1").assertIsDisplayed()
+    }
+
+    private fun showAutomaticCommentAggregates(size: IntSize) {
+        val sentence = SentenceUiModel(9, 1, "본문 자동 댓글 문장", 2)
+        val comments = listOf(
+            comment(10, "회원이 남긴 댓글"),
+            comment(11, "AI가 먼저 남긴 댓글").copy(
+                nickname = "설록 홈즈",
+                isMine = false,
+                writerType = CommentWriterType.AI,
+                aiParticipantId = 12,
+                memberId = null,
+            ),
+        )
+        val collection = CommentedSentenceUiModel(
+            sentenceId = 9,
+            passageId = 3,
+            content = sentence.content,
+            sentenceSequence = 1,
+            progress = 100f,
+            isFuture = false,
+            requiresReveal = false,
+            commentCount = 2,
+            unreadCommentCount = 1,
+            passageSequence = 1,
+        )
+        val state = mutableStateOf(
+            ReaderUiState(
+                loadState = ReaderLoadState.Success,
+                title = "테스트 책",
+                passages = LoadedPassages(listOf(PassageUiModel(3, 1, 1, listOf(sentence)))),
+                readingSequence = 1,
+                totalPassageCount = 1,
+                newCommentCount = 1,
+            ),
+        )
+        val thread = mutableStateOf<CommentSheetUiState?>(null)
+        val actions = createReaderActions(
+            onPanelLike = { _, _ -> },
+            onPanelThreadShown = {},
+            onOpenCollections = {
+                state.value = state.value.copy(
+                    isCommentCollectionsVisible = true,
+                    commentedSentences = CommentedSentencesUiModel(listOf(collection)),
+                    commentedSentenceMode = CommentedSentenceMode.Exists,
+                )
+            },
+            onCloseCollections = { state.value = state.value.copy(isCommentCollectionsVisible = false) },
+            onSelectCollectionFilter = { state.value = state.value.copy(commentCollectionFilter = it) },
+        ) {
+            thread.value = CommentSheetUiState(sentence.sentenceId, sentence.content, comments = comments)
+        }
+        rule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowSize(DpSize(size.width.dp, size.height.dp))) {
+                YeobaekTheme {
+                    ReaderScreen(
+                        uiState = state.value,
+                        commentSheet = thread.value,
+                        actions = actions,
+                        commentSheetActions = createCommentActions(onDismiss = { thread.value = null }),
+                        isCommentLikeEnabled = true,
+                        panelThreads = mapOf(sentence.sentenceId to ReaderPanelThread.Loaded(comments)),
+                    )
+                }
+            }
+        }
+    }
 
     @Test
     fun portraitShowsAnAiBadgeNextToTheAiComment() {
@@ -1138,6 +1248,9 @@ class ReaderCommentPresentationTest {
         onPanelCommentAction: (SentenceUiModel, Long, ReaderPanelCommentAction) -> Unit = { _, _, _ -> },
         onVisiblePanelSentences: (List<SentenceUiModel>) -> Unit = {},
         onPanelToggled: (CommentPanelAction) -> Unit = {},
+        onOpenCollections: () -> Unit = {},
+        onCloseCollections: () -> Unit = {},
+        onSelectCollectionFilter: (CommentedSentenceFilter) -> Unit = {},
         onSentenceClick: (SentenceUiModel) -> Unit,
     ) = ReaderActions(
         onBackClick = {},
@@ -1154,10 +1267,10 @@ class ReaderCommentPresentationTest {
         onVisiblePassageChange = {},
         onTargetPassageReached = {},
         onTargetPassageNotFound = {},
-        onCommentCollectionsClick = {},
-        onCommentCollectionsDismiss = {},
+        onCommentCollectionsClick = onOpenCollections,
+        onCommentCollectionsDismiss = onCloseCollections,
         onCommentCollectionsRetry = {},
-        onCommentCollectionFilterSelected = { _ -> },
+        onCommentCollectionFilterSelected = onSelectCollectionFilter,
         onCommentCardClick = {},
         onCommentSentenceReveal = { _, _ -> },
         onMoveToComment = {},
