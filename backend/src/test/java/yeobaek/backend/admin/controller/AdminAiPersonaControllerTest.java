@@ -237,11 +237,11 @@ class AdminAiPersonaControllerTest extends ControllerTest {
     void listBlockedPersona() throws Exception {
         given(personaService.findAll()).willReturn(List.of(new AdminAiPersonaResponse(PERSONA_ID,
                 "소크라테스", "123e4567-e89b-12d3-a456-426614174000", "https://images.example/profile", "질문한다",
-                false, AdminAiPersonaResponse.DELETION_BLOCKED_REASON)));
+                false, "모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다.")));
         mockMvc.perform(get("/api/admin/ai-personas").header("X-Admin-Token", "controller-test-token"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].deletable").value(false))
-                .andExpect(jsonPath("$[0].deletionBlockedReason").value(AdminAiPersonaResponse.DELETION_BLOCKED_REASON));
+                .andExpect(jsonPath("$[0].deletionBlockedReason").value("모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다."));
         verify(personaService, times(1)).findAll();
     }
 

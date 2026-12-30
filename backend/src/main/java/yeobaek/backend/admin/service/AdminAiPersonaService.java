@@ -25,6 +25,8 @@ import yeobaek.backend.support.NotFoundException;
 @RequiredArgsConstructor
 public class AdminAiPersonaService {
 
+    private static final String DELETION_BLOCKED_REASON = "모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다.";
+
     private final AiPersonaRepository personaRepository;
     private final AiProfileImageUrlResolver imageUrlResolver;
     private final AiParticipantRepository participantRepository;
@@ -61,7 +63,7 @@ public class AdminAiPersonaService {
         try {
             if (personaRepository.deleteIfNeverInvited(personaId) == 0) {
                 throw new BadRequestException(ErrorCode.AI_PERSONA_IN_USE,
-                        AdminAiPersonaResponse.DELETION_BLOCKED_REASON);
+                        DELETION_BLOCKED_REASON);
             }
         } catch (DataIntegrityViolationException exception) {
             // 사전 조회 이후 초대가 커밋된 경우에도 FK를 해제하지 않고 정책 오류로 응답한다.
@@ -72,7 +74,7 @@ public class AdminAiPersonaService {
                     if ("fk_ai_participants_persona".equals(constraintName)
                             || "ai_participants.fk_ai_participants_persona".equals(constraintName)) {
                         throw new BadRequestException(ErrorCode.AI_PERSONA_IN_USE,
-                                AdminAiPersonaResponse.DELETION_BLOCKED_REASON, exception,
+                                DELETION_BLOCKED_REASON, exception,
                                 Map.of("personaId", String.valueOf(personaId)));
                     }
                 }
@@ -83,6 +85,8 @@ public class AdminAiPersonaService {
     }
 
     private AdminAiPersonaResponse response(AiPersona persona, boolean deletable) {
-        return AdminAiPersonaResponse.of(persona, imageUrlResolver.resolve(persona.getProfileImageKey()), deletable);
+        String deletionBlockedReason = deletable ? null : DELETION_BLOCKED_REASON;
+        return AdminAiPersonaResponse.of(persona, imageUrlResolver.resolve(persona.getProfileImageKey()), deletable,
+                deletionBlockedReason);
     }
 }

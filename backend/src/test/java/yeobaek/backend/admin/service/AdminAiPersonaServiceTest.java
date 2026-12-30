@@ -57,7 +57,7 @@ class AdminAiPersonaServiceTest {
         assertThat(service.findAll())
                 .extracting(AdminAiPersonaResponse::deletable, AdminAiPersonaResponse::deletionBlockedReason)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(true, null),
-                        org.assertj.core.groups.Tuple.tuple(false, AdminAiPersonaResponse.DELETION_BLOCKED_REASON));
+                        org.assertj.core.groups.Tuple.tuple(false, "모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다."));
     }
 
     @Test
@@ -69,7 +69,7 @@ class AdminAiPersonaServiceTest {
         assertThatThrownBy(() -> service.delete(PERSONA_ID))
                 .isInstanceOfSatisfying(BadRequestException.class, exception -> {
                     assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PERSONA_IN_USE);
-                    assertThat(exception.getMessage()).isEqualTo(AdminAiPersonaResponse.DELETION_BLOCKED_REASON);
+                    assertThat(exception.getMessage()).isEqualTo("모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다.");
                 });
     }
 
