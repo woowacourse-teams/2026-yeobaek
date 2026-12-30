@@ -62,6 +62,7 @@ fun NavGraphBuilder.detailNavGraph(
                 groupRepository = appContainer.groupRepository,
                 crashReporter = appContainer.crashReporter,
                 analyticsTracker = appContainer.analyticsTracker,
+                aiParticipantRepository = appContainer.aiParticipantRepository,
             ),
         )
         val groupNotificationViewModel = viewModel(key = "group-notification-${route.groupId}") {
@@ -115,6 +116,7 @@ fun NavGraphBuilder.detailNavGraph(
             uiState = detailViewModel.uiState,
             onRetry = { detailViewModel.initGroupData(route.groupId) },
             onRefreshErrorShown = detailViewModel::dismissRefreshError,
+            onAiAction = detailViewModel::onAiAction,
             notificationState = notificationState,
             onNotificationClick = groupNotificationViewModel::onNotificationClick,
             onNotificationErrorShown = groupNotificationViewModel::dismissError,

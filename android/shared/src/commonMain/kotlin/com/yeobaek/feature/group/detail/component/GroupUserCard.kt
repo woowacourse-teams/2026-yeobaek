@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.feature.group.detail.model.UserUiModel
 
 @Composable
@@ -29,8 +30,10 @@ fun GroupUserCard(
     users: List<UserUiModel>,
     onClick: (UserUiModel) -> Unit,
     modifier: Modifier = Modifier,
+    aiParticipants: List<AiParticipantModel> = emptyList(),
+    onExpelAi: (Long) -> Unit = {},
 ) {
-    val userCount = users.size
+    val userCount = users.size + aiParticipants.size
 
     Card(
         modifier = modifier
@@ -77,6 +80,12 @@ fun GroupUserCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                items(
+                    items = aiParticipants,
+                    key = { "ai-${it.aiParticipantId}" },
+                ) { participant ->
+                    GroupAiParticipantRow(participant, onExpel = { onExpelAi(participant.aiParticipantId) })
+                }
                 items(
                     items = users,
                     key = { user -> user.id },

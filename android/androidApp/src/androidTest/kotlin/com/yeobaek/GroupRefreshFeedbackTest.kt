@@ -44,6 +44,7 @@ class GroupRefreshFeedbackTest {
                             repository,
                             app.appContainer.crashReporter,
                             app.appContainer.analyticsTracker,
+                            app.appContainer.aiParticipantRepository,
                         )
                     }
                 },
