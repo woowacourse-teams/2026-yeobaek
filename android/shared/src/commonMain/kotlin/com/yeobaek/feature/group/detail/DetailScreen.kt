@@ -226,7 +226,9 @@ fun DetailScreen(
         val scrollState = rememberScrollState()
         BoxWithConstraints(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
             val viewportHeight = maxHeight
-            val contentModifier = if (landscape) {
+            // Short viewports may have no room for participant rows below the fixed cards.
+            val scrollContent = landscape || viewportHeight < 600.dp
+            val contentModifier = if (scrollContent) {
                 Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 16.dp)
             } else {
                 Modifier.fillMaxSize()
@@ -287,7 +289,7 @@ fun DetailScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
                 Spacer(modifier = Modifier.height(24.dp))
-                val participantsModifier = if (landscape) {
+                val participantsModifier = if (scrollContent) {
                     Modifier.heightIn(max = viewportHeight)
                 } else {
                     Modifier.weight(1f)

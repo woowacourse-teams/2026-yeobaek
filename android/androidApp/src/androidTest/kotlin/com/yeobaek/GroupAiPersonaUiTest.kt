@@ -66,6 +66,11 @@ class GroupAiPersonaUiTest {
     }
 
     @Test
+    fun shortPortraitCanScrollToInviteAndExpelAiFromGroupDetail() {
+        inviteAndExpelAi(windowSize = DpSize(360.dp, 640.dp), scrollToActions = true)
+    }
+
+    @Test
     fun landscapeCanScrollToInviteAndExpelAiFromGroupDetail() {
         rule.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         rule.waitUntil(5_000) {
@@ -98,6 +103,10 @@ class GroupAiPersonaUiTest {
         val participantMenu = rule.onNodeWithContentDescription("${HOLMES.name} 메뉴")
         val participantsHeading = rule.onNodeWithText("참여한 사용자")
         if (scrollToActions) {
+            val feedback = rule.onNodeWithText("${HOLMES.name}를 모임에 초대했어요")
+            feedback.assertIsDisplayed()
+            rule.mainClock.advanceTimeBy(10_000)
+            feedback.assertDoesNotExist()
             participantsHeading.performScrollTo()
             rule.onNode(hasScrollAction() and hasAnyDescendant(hasText("함께 읽을 AI")))
                 .performTouchInput { swipeUp() }
