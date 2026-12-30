@@ -21,6 +21,7 @@ import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -58,6 +59,8 @@ import com.yeobaek.core.analytics.CommentPanelAction
 import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
 import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.core.readersettings.ReaderFont
 import com.yeobaek.core.readersettings.ReaderSettings
@@ -72,6 +75,7 @@ import com.yeobaek.data.model.CommentedSentencesModel
 import com.yeobaek.data.model.CommentsModel
 import com.yeobaek.data.model.NewCommentCountModel
 import com.yeobaek.data.repository.CommentRepository
+import com.yeobaek.feature.reader.AiQuestionRetryUiState
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetAnalytics
 import com.yeobaek.feature.reader.CommentSheetController
@@ -307,6 +311,73 @@ class ReaderCommentPresentationTest {
         }
     }
 
+    @Test
+    fun portraitRetryReplacesTheOldQuestionWithoutChangingTheDraft() {
+        val allowCreation = CompletableDeferred<Unit>()
+        val repository = failedQuestionRepository().apply { beforeCreate = { allowCreation.await() } }
+        showAiQuestionEditor(IntSize(400, 780), listOf(AiParticipantModel(12, "설록 홈즈", null)), repository)
+        rule.onNodeWithContentDescription("댓글 입력").performTextReplacement("작성 중인 댓글")
+        rule.onNodeWithText("다시 시도").performClick()
+
+        rule.onNodeWithText("AI 답변을 생성하지 못했어요").assertIsDisplayed()
+        rule.onNodeWithText("다시 시도").assertIsNotEnabled()
+        rule.runOnIdle {
+            assertEquals(listOf("create"), repository.mutations)
+            allowCreation.complete(Unit)
+        }
+        rule.waitUntil {
+            rule.onAllNodesWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").fetchSemanticsNodes().size == 1
+        }
+        rule.onNodeWithText("다시 시도").assertDoesNotExist()
+        rule.onNodeWithText("작성 중인 댓글").assertIsDisplayed()
+        assertEquals(1, rule.onAllNodesWithText("다시 물어볼 질문").fetchSemanticsNodes().size)
+        rule.runOnIdle {
+            assertEquals(listOf("create", "delete:10"), repository.mutations)
+        }
+    }
+
+    @Test
+    fun landscapeRetryFromThePanelKeepsTheOldQuestionWhenRegistrationFails() {
+        val repository = failedQuestionRepository().apply {
+            beforeCreate = { throw ApiException(ApiFailureKind.REJECTED, 400, "INVALID_COMMENT") }
+        }
+        showAiQuestionEditor(
+            IntSize(780, 400),
+            listOf(AiParticipantModel(12, "설록 홈즈", null)),
+            repository,
+            openEditor = false,
+        )
+
+        rule.onNodeWithText("다시 시도").performScrollTo().performClick()
+        rule.onNodeWithText("AI 답변을 생성하지 못했어요").assertIsDisplayed()
+        rule.onNodeWithText("다시 시도").assertIsDisplayed()
+        rule.runOnIdle {
+            assertEquals(listOf("create"), repository.mutations)
+            assertEquals(10L, repository.comments.single().commentId)
+            repository.beforeCreate = {}
+        }
+
+        rule.onNodeWithText("다시 시도").performClick()
+        rule.waitUntil {
+            rule.onAllNodesWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").fetchSemanticsNodes().size == 1
+        }
+        rule.onNodeWithText("답변은 나중에 이 댓글창에서 확인할 수 있어요").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("다시 시도").assertDoesNotExist()
+        assertEquals(1, rule.onAllNodesWithText("다시 물어볼 질문").fetchSemanticsNodes().size)
+        rule.runOnIdle {
+            assertEquals(listOf("create", "create", "delete:10"), repository.mutations)
+        }
+    }
+
+    private fun failedQuestionRepository() = CommentMutationRepository().apply {
+        comments.retainAll { it.commentId == 10L }
+        comments[0] = comments[0].copy(
+            content = "다시 물어볼 질문",
+            questionTargetAiParticipantId = 12,
+            aiReplyStatus = AiReplyStatus.FAILED,
+        )
+    }
+
     private fun registerAiQuestion(content: String) {
         rule.onNodeWithText("AI에게 묻기").performClick()
         rule.onNodeWithContentDescription("댓글 입력").performTextReplacement(content)
@@ -338,6 +409,7 @@ class ReaderCommentPresentationTest {
             analytics = CommentSheetAnalytics({}, ReadingSessionTracker({}), { 1L }, { 1 }, { false }),
             isCommentLikeEnabled = { true },
             isPanelLikePending = { false },
+            panelCommentsFor = { id -> (panel.threads[id] as? ReaderPanelThread.Loaded)?.comments },
             onAiReplyOutsideSheet = panel::applyAiReplyResult,
         )
         val isLandscape = size.width > size.height
@@ -1029,6 +1101,8 @@ class ReaderCommentPresentationTest {
                         isCommentLikeEnabled = true,
                         panelThreads = panelThreads,
                         waitingAiQuestionIds = controller?.waitingAiQuestionIds.orEmpty(),
+                        aiQuestionRetry = controller?.aiQuestionRetryUiState
+                            ?: AiQuestionRetryUiState(),
                     )
                 }
             }
@@ -1114,10 +1188,13 @@ class ReaderCommentPresentationTest {
         onLike = {},
         onLikeErrorConsumed = {},
         onAiQuestionTargetSelected = { id -> controller?.selectAiQuestionTarget(id) },
+        onRetryAiQuestion = { sentenceId, questionId -> controller?.retryAiQuestion(sentenceId, questionId) },
     )
 
     private class CommentMutationRepository : CommentRepository {
         val questionTargets = mutableListOf<Long?>()
+        val mutations = mutableListOf<String>()
+        var beforeCreate: suspend () -> Unit = {}
         var replyResult: suspend () -> AiReplyLookupResult = { AiReplyLookupResult.NoReplyYet }
         val replyQuestionIds = mutableListOf<Long>()
         var detailCalls = 0
@@ -1138,6 +1215,7 @@ class ReaderCommentPresentationTest {
         }
 
         override suspend fun deleteComment(commentId: Long) {
+            mutations += "delete:$commentId"
             check(comments.removeAll { it.commentId == commentId })
         }
 
@@ -1147,6 +1225,8 @@ class ReaderCommentPresentationTest {
             content: String,
             questionTargetAiParticipantId: Long?,
         ): CommentModel {
+            mutations += "create"
+            beforeCreate()
             questionTargets += questionTargetAiParticipantId
             val commentId = (comments.maxOfOrNull { it.commentId } ?: 11L) + 1
             return CommentModel(

@@ -31,6 +31,7 @@ import com.yeobaek.core.update.AppStoreUpdateSession
 import com.yeobaek.core.update.UpdatePolicyPlatform
 import com.yeobaek.core.update.UpdatePolicyRepository
 import com.yeobaek.core.update.UpdatePolicySource
+import com.yeobaek.data.local.PendingAiQuestionDeletes
 import com.yeobaek.data.local.GuideOnboardingPreferences
 import com.yeobaek.data.local.NotificationRegistrationPreferences
 import com.yeobaek.data.local.PatchNotePreferences
@@ -84,6 +85,9 @@ class AppContainer(
     val readerPreferences = ReaderPreferences(settings)
     val guideOnboardingPreferences = GuideOnboardingPreferences(settings)
     val surveyPreferences = SurveyPreferences(settings)
+
+    internal fun pendingAiQuestionDeletes(clubId: Long): PendingAiQuestionDeletes? =
+        userPreferences.getUserId()?.let { memberId -> PendingAiQuestionDeletes(settings, memberId, clubId) }
 
     val appStoreUpdateSession = if (updatePolicyPlatform ==
         UpdatePolicyPlatform.IOS

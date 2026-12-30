@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.data.api.createClubApi
 import com.yeobaek.data.api.createCommentApi
+import com.yeobaek.data.local.PendingAiQuestionDeletes
 import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.AiReplyStatus
@@ -16,6 +17,7 @@ import com.yeobaek.feature.reader.CommentSubmissionState
 import com.yeobaek.feature.reader.model.SentenceUiModel
 import com.yeobaek.feature.reader.model.toUiModel
 import com.yeobaek.feature.reader.withCommentSaved
+import com.yeobaek.reader.ReaderTestSettings
 import com.yeobaek.reader.commentController
 import de.jensklingenberg.ktorfit.Ktorfit
 import de.jensklingenberg.ktorfit.converter.ResponseConverterFactory
@@ -327,6 +329,242 @@ class AiPersonaApiContractTest {
     }
 
     @Test
+    fun retryPostsOnceBeforeDeletingAndWaitsOnlyForTheReplacement() = runTest {
+        val requests = mutableListOf<String>()
+        val allowCreation = CompletableDeferred<Unit>()
+        val allowDeletion = CompletableDeferred<Unit>()
+        withAiPersonaMockApi({ request ->
+            val path = request.url.encodedPath
+            requests += "${request.method.value} $path"
+            when (path) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" ->
+                    respondJson("""{"comments":[$FAILED_QUESTION]}""")
+
+                "/api/v2/clubs/2/sentences/9/comments" -> {
+                    assertEquals(
+                        Json.parseToJsonElement("""{"content":"질문","questionTargetAiParticipantId":12}"""),
+                        Json.parseToJsonElement((request.body as TextContent).text),
+                    )
+                    allowCreation.await()
+                    respondJson(REPLACEMENT_QUESTION, HttpStatusCode.Created)
+                }
+
+                "/api/comments/32" -> {
+                    allowDeletion.await()
+                    respond("", HttpStatusCode.NoContent)
+                }
+
+                "/api/clubs/2/comments/34/ai-reply" -> {
+                    awaitCancellation()
+                }
+
+                else -> error("Unexpected path: $path")
+            }
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            controller.open(SentenceUiModel(9, 1, "문장", 1), passageSequence = 1)
+            runCurrent()
+
+            controller.updateInput("작성 중인 다른 댓글")
+            controller.retryAiQuestion(9, 32)
+            controller.retryAiQuestion(9, 32)
+            runCurrent()
+
+            assertEquals(listOf(32L), controller.uiState?.comments?.map { it.commentId })
+            assertEquals(1, requests.count { it.endsWith("/sentences/9/comments") })
+            assertFalse(requests.any { it.startsWith("DELETE") })
+
+            allowCreation.complete(Unit)
+            runCurrent()
+            assertEquals(listOf(34L), controller.uiState?.comments?.map { it.commentId })
+            assertEquals("작성 중인 다른 댓글", controller.uiState?.input)
+
+            allowDeletion.complete(Unit)
+            runCurrent()
+            assertEquals(setOf(34L), controller.waitingAiQuestionIds)
+            assertEquals(
+                listOf(
+                    "POST /api/v2/clubs/2/sentences/9/comment-detail-views",
+                    "POST /api/v2/clubs/2/sentences/9/comments",
+                    "DELETE /api/comments/32",
+                    "GET /api/clubs/2/comments/34/ai-reply",
+                ),
+                requests,
+            )
+        }
+    }
+
+    @Test
+    fun aRejectedReplacementKeepsTheFailedQuestionAndNeverDeletesIt() = runTest {
+        var createCalls = 0
+        withAiPersonaMockApi({ request ->
+            when (val path = request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" ->
+                    respondJson("""{"comments":[$FAILED_QUESTION]}""")
+
+                "/api/v2/clubs/2/sentences/9/comments" -> {
+                    createCalls++
+                    respondJson("""{"code":"INVALID_COMMENT","message":"질문을 저장하지 못했어요"}""", HttpStatusCode.BadRequest)
+                }
+
+                else -> error("Unexpected path: $path")
+            }
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            controller.open(SentenceUiModel(9, 1, "문장", 1), passageSequence = 1)
+            runCurrent()
+
+            controller.retryAiQuestion(9, 32)
+            runCurrent()
+            assertEquals(AiReplyStatus.FAILED, controller.uiState?.comments?.single()?.aiReplyStatus)
+            controller.retryAiQuestion(9, 32)
+            runCurrent()
+
+            assertEquals(2, createCalls)
+            assertEquals(32L, controller.uiState?.comments?.single()?.commentId)
+            assertTrue(controller.waitingAiQuestionIds.isEmpty())
+        }
+    }
+
+    @Test
+    fun whenDeletingFailsOnlyTheDeleteIsRetriedAndTheOldQuestionStaysHiddenOnReopen() = runTest {
+        var createCalls = 0
+        var deleteCalls = 0
+        var detailCalls = 0
+        withAiPersonaMockApi({ request ->
+            when (val path = request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" -> {
+                    val comments = if (++detailCalls == 1) FAILED_QUESTION else "$FAILED_QUESTION,$REPLACEMENT_QUESTION"
+                    respondJson("""{"comments":[$comments]}""")
+                }
+
+                "/api/v2/clubs/2/sentences/9/comments" -> {
+                    createCalls++
+                    respondJson(REPLACEMENT_QUESTION, HttpStatusCode.Created)
+                }
+
+                "/api/comments/32" -> {
+                    deleteCalls++
+                    if (deleteCalls == 1) {
+                        respondJson(
+                            """{"code":"SERVER_ERROR","message":"삭제하지 못했어요"}""",
+                            HttpStatusCode.InternalServerError,
+                        )
+                    } else {
+                        respond("", HttpStatusCode.NoContent)
+                    }
+                }
+
+                "/api/clubs/2/comments/34/ai-reply" -> respond("", HttpStatusCode.NoContent)
+
+                else -> error("Unexpected path: $path")
+            }
+        }) { ktorfit ->
+            val repository = CommentRepositoryImpl(ktorfit.createCommentApi())
+            val settings = ReaderTestSettings()
+            val deletionStore = PendingAiQuestionDeletes(settings, memberId = 110, clubId = 2)
+            val controller = commentController(repository, SavedStateHandle(), deletionStore)
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            val sentence = SentenceUiModel(9, 1, "문장", 1)
+            controller.open(sentence, passageSequence = 1)
+            runCurrent()
+            controller.retryAiQuestion(9, 32)
+            runCurrent()
+            assertEquals(listOf(34L), controller.uiState?.comments?.map { it.commentId })
+
+            assertEquals(mapOf(32L to 9L), deletionStore.load())
+            assertTrue(PendingAiQuestionDeletes(settings, memberId = 111, clubId = 2).load().isEmpty())
+            controller.onReaderClosed()
+            val reopened = commentController(
+                repository,
+                SavedStateHandle(),
+                PendingAiQuestionDeletes(settings, memberId = 110, clubId = 2),
+            )
+            reopened.open(sentence, passageSequence = 1)
+            runCurrent()
+
+            assertEquals(1, createCalls)
+            assertEquals(2, deleteCalls)
+            assertEquals(2, detailCalls)
+            assertEquals(listOf(34L), reopened.uiState?.comments?.map { it.commentId })
+            assertTrue(deletionStore.load().isEmpty())
+        }
+    }
+
+    @Test
+    fun retryChecksForAnAlreadyCreatedReplacementAfterAnUncertainResponse() = runTest {
+        var createCalls = 0
+        var deleteCalls = 0
+        var detailCalls = 0
+        withAiPersonaMockApi({ request ->
+            when (val path = request.url.encodedPath) {
+                "/api/v2/clubs/2/sentences/9/comment-detail-views" -> {
+                    val comments = if (++detailCalls == 1) FAILED_QUESTION else "$FAILED_QUESTION,$REPLACEMENT_QUESTION"
+                    respondJson("""{"comments":[$comments]}""")
+                }
+
+                "/api/v2/clubs/2/sentences/9/comments" -> {
+                    createCalls++
+                    respondJson("""{"code":"SERVER_ERROR"}""", HttpStatusCode.InternalServerError)
+                }
+
+                "/api/comments/32" -> {
+                    deleteCalls++
+                    respond("", HttpStatusCode.NoContent)
+                }
+
+                "/api/clubs/2/comments/34/ai-reply" -> respond("", HttpStatusCode.NoContent)
+
+                else -> error("Unexpected path: $path")
+            }
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            controller.open(SentenceUiModel(9, 1, "문장", 1), passageSequence = 1)
+            runCurrent()
+
+            controller.retryAiQuestion(9, 32)
+            runCurrent()
+            assertEquals(32L, controller.uiState?.comments?.single()?.commentId)
+            assertEquals(0, deleteCalls)
+
+            controller.retryAiQuestion(9, 32)
+            runCurrent()
+
+            assertEquals(1, createCalls)
+            assertEquals(1, deleteCalls)
+            assertEquals(2, detailCalls)
+            assertEquals(34L, controller.uiState?.comments?.single()?.commentId)
+        }
+    }
+
+    @Test
+    fun onlyTheReadersFailedQuestionsForActiveAiParticipantsCanBeRetried() = runTest {
+        val otherQuestion = FAILED_QUESTION.replace("32", "35").replace("\"mine\":true", "\"mine\":false")
+        val rejectedQuestion = FAILED_QUESTION.replace("32", "36").replace("FAILED", "REJECTED")
+        withAiPersonaMockApi({ request ->
+            assertEquals("/api/v2/clubs/2/sentences/9/comment-detail-views", request.url.encodedPath)
+            respondJson("""{"comments":[$FAILED_QUESTION,$otherQuestion,$rejectedQuestion]}""")
+        }) { ktorfit ->
+            val controller = commentController(CommentRepositoryImpl(ktorfit.createCommentApi()), SavedStateHandle())
+            controller.open(SentenceUiModel(9, 1, "문장", 3), passageSequence = 1)
+            runCurrent()
+            val comments = checkNotNull(controller.uiState).comments
+            assertTrue(comments.none(controller.aiQuestionRetryUiState::canRetry))
+            controller.retryAiQuestion(9, 32)
+            controller.setAiParticipants(listOf(AiParticipantModel(12, "설록 홈즈", null)))
+            assertEquals(32L, comments.single(controller.aiQuestionRetryUiState::canRetry).commentId)
+            controller.retryAiQuestion(9, 35)
+            controller.retryAiQuestion(9, 36)
+            runCurrent()
+            assertEquals(listOf(32L, 35L, 36L), controller.uiState?.comments?.map { it.commentId })
+            assertTrue(controller.waitingAiQuestionIds.isEmpty())
+        }
+    }
+
+    @Test
     fun readerSubmitsTheSelectedAiOnceAndShowsTheQuestionFromTheResponse() = runTest {
         val sent = mutableListOf<String>()
         val acceptQuestion = CompletableDeferred<Unit>()
@@ -553,6 +791,8 @@ class AiPersonaApiContractTest {
             "writerType":"MEMBER","questionTargetAiParticipantId":12,"questionTargetName":"설록 홈즈",
             "aiReplyStatus":"PENDING"}
         """
+        val FAILED_QUESTION = AI_QUESTION.replace("PENDING", "FAILED")
+        val REPLACEMENT_QUESTION = AI_QUESTION.replace("\"commentId\":32", "\"commentId\":34")
         const val AI_COMMENT = """
             {"commentId":33,"memberId":null,"nickname":"설록 홈즈","content":"답변",
             "createdAt":"2026-12-18T09:02:00","updatedAt":null,"mine":false,"likeCount":0,"likedByMe":false,

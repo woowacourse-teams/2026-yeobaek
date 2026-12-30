@@ -121,6 +121,9 @@ private fun ReaderRoute(
             readerRepository = appContainer.readerRepository,
             readerPreferences = appContainer.readerPreferences,
             commentRepository = appContainer.commentRepository,
+            pendingAiQuestionDeletes = (readerTarget as? ReaderTarget.Group)?.let { target ->
+                appContainer.pendingAiQuestionDeletes(target.id)
+            },
             crashReporter = appContainer.crashReporter,
             analyticsTracker = appContainer.analyticsTracker,
             notifications = appContainer.notifications,
@@ -226,6 +229,7 @@ private fun ReaderRoute(
             onContentsShown = readerViewModel::onCommentSheetContentsShown,
             onComposeStarted = commentSheet::startComposing,
             onAiQuestionTargetSelected = commentSheet::selectAiQuestionTarget,
+            onRetryAiQuestion = commentSheet::retryAiQuestion,
         )
     }
 
@@ -242,5 +246,6 @@ private fun ReaderRoute(
         telemetry = readerViewModel.readerTelemetry,
         settingsDialogState = readerViewModel.settingsDialogState,
         waitingAiQuestionIds = commentSheet.waitingAiQuestionIds,
+        aiQuestionRetry = commentSheet.aiQuestionRetryUiState,
     )
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.feature.reader.AiQuestionRetryUiState
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.model.CommentUiModel
 import org.jetbrains.compose.resources.stringResource
@@ -37,6 +38,8 @@ fun CommentList(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     waitingAiQuestionIds: Set<Long> = emptySet(),
+    aiQuestionRetry: AiQuestionRetryUiState = AiQuestionRetryUiState(),
+    onRetryAiQuestion: (Long, Long) -> Unit = { _, _ -> },
 ) {
     if (uiState.loadError != null && uiState.comments.isNotEmpty()) {
         Column(modifier) {
@@ -49,6 +52,8 @@ fun CommentList(
                 uiState.copy(loadError = null), isLikeEnabled, onEdit, onDelete, onReport, onLike, onRetry,
                 modifier = Modifier.weight(1f), listState = listState,
                 waitingAiQuestionIds = waitingAiQuestionIds,
+                aiQuestionRetry = aiQuestionRetry,
+                onRetryAiQuestion = onRetryAiQuestion,
             )
         }
         return
@@ -93,6 +98,12 @@ fun CommentList(
                         onReport = { onReport(comment.commentId) },
                         onLike = { onLike(comment.commentId) },
                         isWaitingForAiReply = comment.commentId in waitingAiQuestionIds,
+                        onRetryAiQuestion = if (aiQuestionRetry.canRetry(comment)) {
+                            { onRetryAiQuestion(uiState.sentenceId, comment.commentId) }
+                        } else {
+                            null
+                        },
+                        isRetryingAiQuestion = comment.commentId in aiQuestionRetry.retryingQuestionIds,
                     )
                 }
             }

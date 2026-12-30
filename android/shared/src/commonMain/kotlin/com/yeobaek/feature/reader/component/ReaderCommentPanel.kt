@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.feature.reader.AiQuestionRetryUiState
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.ReaderPanelCommentAction
@@ -98,6 +99,7 @@ fun ReaderCommentPanel(
     readingSessionId: String?,
     onContentsShown: () -> Unit,
     waitingAiQuestionIds: Set<Long> = emptySet(),
+    aiQuestionRetry: AiQuestionRetryUiState = AiQuestionRetryUiState(),
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -298,6 +300,12 @@ fun ReaderCommentPanel(
                                     modifier = Modifier.padding(bottom = if (isBeforeWriteAction) 6.dp else 12.dp),
                                     reserveLikeCountSpace = true,
                                     isWaitingForAiReply = comment.commentId in waitingAiQuestionIds,
+                                    onRetryAiQuestion = if (aiQuestionRetry.canRetry(comment)) {
+                                        { actions.onRetryAiQuestion(id, comment.commentId) }
+                                    } else {
+                                        null
+                                    },
+                                    isRetryingAiQuestion = comment.commentId in aiQuestionRetry.retryingQuestionIds,
                                 )
                             }
                         }

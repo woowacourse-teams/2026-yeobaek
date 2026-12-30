@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.common.isLandscape
 import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.feature.reader.AiQuestionRetryUiState
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 
@@ -31,6 +32,7 @@ fun CommentBottomSheet(
     onGoToText: () -> Unit,
     modifier: Modifier = Modifier,
     waitingAiQuestionIds: Set<Long> = emptySet(),
+    aiQuestionRetry: AiQuestionRetryUiState = AiQuestionRetryUiState(),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val landscape = isLandscape()
@@ -67,6 +69,7 @@ fun CommentBottomSheet(
             isLikeEnabled = isLikeEnabled,
             onGoToText = onGoToText,
             waitingAiQuestionIds = waitingAiQuestionIds,
+            aiQuestionRetry = aiQuestionRetry,
             isVisible = sheetState.isVisible,
             compact = landscape,
             modifier = Modifier.fillMaxWidth().fillMaxHeight(if (landscape) 1f else 0.72f),

@@ -1,6 +1,7 @@
 package com.yeobaek.feature.reader.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
@@ -52,6 +54,8 @@ fun CommentItem(
     modifier: Modifier = Modifier,
     reserveLikeCountSpace: Boolean = false,
     isWaitingForAiReply: Boolean = false,
+    onRetryAiQuestion: (() -> Unit)? = null,
+    isRetryingAiQuestion: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     var isMenuExpanded by remember(comment.commentId) {
@@ -112,6 +116,8 @@ fun CommentItem(
             AiReplyStatusLine(
                 status = comment.aiReplyStatus,
                 isWaiting = isWaitingForAiReply,
+                onRetry = onRetryAiQuestion,
+                isRetrying = isRetryingAiQuestion,
                 modifier = Modifier.padding(start = 42.dp, end = 16.dp),
             )
         }
@@ -178,6 +184,8 @@ private fun CommentContent(
 private fun AiReplyStatusLine(
     status: AiReplyStatus?,
     isWaiting: Boolean,
+    onRetry: (() -> Unit)?,
+    isRetrying: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -208,6 +216,14 @@ private fun AiReplyStatusLine(
             style = MaterialTheme.typography.bodySmall,
             color = if (warning) colors.error else colors.tertiary,
         )
+        if (status == AiReplyStatus.FAILED && onRetry != null) {
+            Text(
+                text = "다시 시도",
+                modifier = Modifier.clickable(enabled = !isRetrying, role = Role.Button, onClick = onRetry),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isRetrying) colors.outline else colors.onSurfaceVariant,
+            )
+        }
     }
 }
 

@@ -127,6 +127,7 @@ fun ReaderScreen(
     telemetry: ReaderTelemetry? = null,
     settingsDialogState: ReaderSettingsDialogState? = null,
     waitingAiQuestionIds: Set<Long> = emptySet(),
+    aiQuestionRetry: AiQuestionRetryUiState = AiQuestionRetryUiState(),
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
@@ -462,6 +463,7 @@ fun ReaderScreen(
                                 onPanelLikeErrorConsumed = actions.onPanelLikeErrorConsumed,
                                 isLikeEnabled = isCommentLikeEnabled,
                                 waitingAiQuestionIds = waitingAiQuestionIds,
+                                aiQuestionRetry = aiQuestionRetry,
                                 isThreadVisible = !isReaderOverlayVisible,
                                 readingSessionId = readingSessionId.takeUnless {
                                     modalThread != null || commentSheet?.deletingCommentId != null
@@ -610,6 +612,7 @@ fun ReaderScreen(
                 isLikeEnabled = isCommentLikeEnabled,
                 onGoToText = actions.onMoveToComment,
                 waitingAiQuestionIds = waitingAiQuestionIds,
+                aiQuestionRetry = aiQuestionRetry,
             )
         }
 

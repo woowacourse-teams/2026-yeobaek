@@ -62,6 +62,7 @@ import com.yeobaek.core.readersettings.ReaderTheme
 import com.yeobaek.core.readersettings.layout
 import com.yeobaek.core.readingprogress.ReadingProgress
 import com.yeobaek.core.readingprogress.ReadingProgressSyncReason
+import com.yeobaek.data.local.PendingAiQuestionDeletes
 import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.data.model.CommentSpace
@@ -110,6 +111,7 @@ class ReaderViewModel(
     private val progressPersistence: ReaderProgressPersistence,
     private val commentTarget: ReaderCommentTarget? = null,
     private val notificationOpenId: String? = null,
+    pendingAiQuestionDeletes: PendingAiQuestionDeletes? = null,
 ) : ViewModel() {
     var uiState by mutableStateOf(
         ReaderUiState(
@@ -182,7 +184,7 @@ class ReaderViewModel(
         scope = viewModelScope,
         onCommentsViewed = ::markCommentsViewed,
     ) { sentenceId ->
-        commentRepository.getComments(commentSpace, sentenceId).comments.map { it.toUiModel() }
+        loadPanelComments(sentenceId)
     }
 
     var panelLikeError by mutableStateOf<String?>(null)
@@ -251,8 +253,15 @@ class ReaderViewModel(
         onLikeUpdated = panelComments::updateLike,
         isCommentLikeEnabled = isCommentLikeEnabled,
         isPanelLikePending = panelComments::isLikePending,
+        pendingAiQuestionDeletes = pendingAiQuestionDeletes,
+        panelCommentsFor = { sentenceId -> (panelComments.threads[sentenceId] as? ReaderPanelThread.Loaded)?.comments },
         onAiReplyOutsideSheet = panelComments::applyAiReplyResult,
     )
+
+    private suspend fun loadPanelComments(sentenceId: Long): List<CommentUiModel> {
+        val comments = commentRepository.getComments(commentSpace, sentenceId).comments.map { it.toUiModel() }
+        return commentSheet.visibleCommentsAfterAiRetry(sentenceId, comments)
+    }
 
     private var readerLoadJob: Job? = null
     private var pagingJob: Job? = null
@@ -1660,6 +1669,7 @@ class ReaderViewModel(
             progressPersistence: ReaderProgressPersistence,
             commentTarget: ReaderCommentTarget? = null,
             notificationOpenId: String? = null,
+            pendingAiQuestionDeletes: PendingAiQuestionDeletes? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReaderViewModel(
@@ -1678,6 +1688,7 @@ class ReaderViewModel(
                     progressPersistence = progressPersistence,
                     commentTarget = commentTarget,
                     notificationOpenId = notificationOpenId,
+                    pendingAiQuestionDeletes = pendingAiQuestionDeletes,
                 )
             }
         }
