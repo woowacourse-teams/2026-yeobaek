@@ -71,6 +71,7 @@
 | `SENTENCE_NOT_IN_CLUB_BOOK` | 400 | 문장은 존재하지만 해당 모임 도서 소속이 아님 |
 | `COMMENT_NOT_FOUND` | 400 | 대상 댓글이 없거나 신고·좋아요 요청자에게 보이지 않음 |
 | `AI_PERSONA_NOT_FOUND` | 400 | 대상 페르소나 없음 |
+| `AI_PERSONA_IN_USE` | 400 | 모임에 초대된 적 있는 페르소나는 삭제 불가 |
 | `AI_PARTICIPANT_NOT_FOUND` | 400 | 해당 AI가 모임에 참여 중이지 않음 |
 | `AI_ALREADY_PARTICIPATING` | 400 | 이미 모임에 참여 중인 AI 초대 시도 |
 | `AI_REPLY_JOB_NOT_FOUND` | 400 | 볼 수 있는 질문에 연결된 AI 답변 작업 없음. (관리자) 대상 AI 답변 작업 없음 |
@@ -1812,6 +1813,9 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 기존 관리자 인증 `X-Admin-Token`을 사용한다.
 
 - `GET /api/admin/ai-personas`는 전체 페르소나를 배열로 반환한다.
+- `DELETE /api/admin/ai-personas/{personaId}`는 모임에 초대된 적 없는 페르소나를 영구 삭제하고 빈 `204`를 반환한다.
+  추방된 경우를 포함해 모임 참여 기록이 있으면 `400 AI_PERSONA_IN_USE`, 대상이 없으면 `400 AI_PERSONA_NOT_FOUND`다.
+  프로필 이미지 객체는 유지한다. 목록 조회 이후 초대된 경우에도 삭제 시점에 조건을 다시 검사한다.
 - `POST /api/admin/ai-personas`는 페르소나를 추가하고 `201`을 반환한다.
 - `PATCH /api/admin/ai-personas/{personaId}`는 지정한 필드만 수정하고 `200`을 반환한다.
   생략하거나 `null`인 필드는 유지한다.
@@ -1827,7 +1831,11 @@ v1 요청·응답 및 보정 규칙은 [모임 진도 갱신 v1](#모임-진도-
 ```
 
 `name`은 공백뿐인 값이 아닌 1~100자다. `profileImageKey`와 `instructions`도 추가 시 필수다.
-목록·추가·수정 응답은 `personaId`, `name`, `profileImageKey`, `profileImageUrl`, `instructions`를 포함한다.
+목록·추가·수정 응답은 `personaId`, `name`, `profileImageKey`, `profileImageUrl`, `instructions`,
+`deletable`, `deletionBlockedReason`을 포함한다.
+`deletable`은 초대 이력이 없으면 `true`이며 이때 `deletionBlockedReason`은 `null`이다.
+초대 이력이 있으면 `false`와 “모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다.”를 반환한다.
+관리자 화면은 삭제 불가 버튼을 비활성화하고 사유를 표시한다.
 
 관리자 페이지에서 파일을 선택하면 업로드 후 페르소나 저장까지 처리한다. API로 직접 연동할 때는
 `POST /api/admin/ai-persona-images/upload-url`에 `{"contentType":"image/png","contentLength":12345}`를 보낸다.
@@ -2116,6 +2124,7 @@ JPEG·PNG·WebP의 1바이트 이상 5 MiB 이하 파일을 허용하고 URL은 
 | GET | `/api/admin/ai-personas` | [페르소나 목록](#관리자-ai-페르소나-관리) |
 | POST | `/api/admin/ai-personas` | [페르소나 추가](#관리자-ai-페르소나-관리) |
 | PATCH | `/api/admin/ai-personas/{personaId}` | [페르소나 수정](#관리자-ai-페르소나-관리) |
+| DELETE | `/api/admin/ai-personas/{personaId}` | [페르소나 삭제](#관리자-ai-페르소나-관리) |
 | POST | `/api/admin/ai-persona-images/upload-url` | [프로필 이미지 업로드 URL 발급](#관리자-ai-페르소나-관리) |
 
 #### 관리자 AI 생성 작업 API 목록

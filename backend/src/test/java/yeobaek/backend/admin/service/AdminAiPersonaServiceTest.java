@@ -6,17 +6,27 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
+import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
+import org.springframework.test.util.ReflectionTestUtils;
 import yeobaek.backend.admin.dto.AdminAiPersonaCreateRequest;
 import yeobaek.backend.admin.dto.AdminAiPersonaResponse;
 import yeobaek.backend.admin.dto.AdminAiPersonaUpdateRequest;
 import yeobaek.backend.ai.domain.AiPersona;
+import yeobaek.backend.ai.repository.AiParticipantRepository;
 import yeobaek.backend.ai.repository.AiPersonaRepository;
 import yeobaek.backend.ai.service.AiProfileImageUrlResolver;
+import yeobaek.backend.support.BadRequestException;
+import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.InvalidRequestException;
+import yeobaek.backend.support.NotFoundException;
 import yeobaek.backend.support.storage.S3StorageProperties;
 
 class AdminAiPersonaServiceTest {
@@ -28,10 +38,72 @@ class AdminAiPersonaServiceTest {
             "123e4567-e89b-12d3-a456-426614174001";
 
     private final AiPersonaRepository repository = mock(AiPersonaRepository.class);
+    private final AiParticipantRepository participants = mock(AiParticipantRepository.class);
     private final S3StorageProperties storage = new S3StorageProperties(
             "bucket", "ap-northeast-2", "https://images.example", "prefix");
     private final AdminAiPersonaService service = new AdminAiPersonaService(
-            repository, new AiProfileImageUrlResolver(storage));
+            repository, new AiProfileImageUrlResolver(storage), participants);
+
+    @Test
+    @DisplayName("초대 이력에 따라 목록의 삭제 가능 여부와 사유를 반환한다")
+    void listDeletionEligibility() {
+        var unused = new AiPersona("미초대", IMAGE_KEY, "질문한다");
+        var invited = new AiPersona("초대됨", IMAGE_KEY, "질문한다");
+        ReflectionTestUtils.setField(unused, "id", 1L);
+        ReflectionTestUtils.setField(invited, "id", 2L);
+        given(repository.findAll(Sort.by("id"))).willReturn(List.of(unused, invited));
+        given(participants.findInvitedPersonaIds()).willReturn(List.of(2L));
+
+        assertThat(service.findAll())
+                .extracting(AdminAiPersonaResponse::deletable, AdminAiPersonaResponse::deletionBlockedReason)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(true, null),
+                        org.assertj.core.groups.Tuple.tuple(false, "모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다."));
+    }
+
+    @Test
+    @DisplayName("초대 기록이 생긴 페르소나 삭제는 정책 오류로 거절한다")
+    void rejectInvitedPersonaDeletion() {
+        given(repository.existsById(PERSONA_ID)).willReturn(true);
+        given(repository.deleteIfNeverInvited(PERSONA_ID)).willReturn(0);
+
+        assertThatThrownBy(() -> service.delete(PERSONA_ID))
+                .isInstanceOfSatisfying(BadRequestException.class, exception -> {
+                    assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PERSONA_IN_USE);
+                    assertThat(exception.getMessage()).isEqualTo("모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다.");
+                });
+    }
+
+    @Test
+    @DisplayName("없는 페르소나를 삭제하면 대상 부재 오류를 반환한다")
+    void rejectMissingPersonaDeletion() {
+        assertThatThrownBy(() -> service.delete(PERSONA_ID))
+                .isInstanceOfSatisfying(NotFoundException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PERSONA_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("동시 초대로 발생한 참조 제약 오류는 삭제 불가 사유로 전달한다")
+    void translatesConcurrentInvitationConstraint() {
+        given(repository.existsById(PERSONA_ID)).willReturn(true);
+        var violation = new ConstraintViolationException("제약 위반", new SQLException("참조 중"),
+                "fk_ai_participants_persona");
+        given(repository.deleteIfNeverInvited(PERSONA_ID))
+                .willThrow(new DataIntegrityViolationException("삭제 실패", violation));
+
+        assertThatThrownBy(() -> service.delete(PERSONA_ID))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        exception -> assertThat(exception.getCode()).isEqualTo(ErrorCode.AI_PERSONA_IN_USE));
+    }
+
+    @Test
+    @DisplayName("다른 무결성 오류는 초대 이력 오류로 바꾸지 않는다")
+    void preservesUnrelatedIntegrityFailure() {
+        given(repository.existsById(PERSONA_ID)).willReturn(true);
+        var failure = new DataIntegrityViolationException("다른 무결성 오류");
+        given(repository.deleteIfNeverInvited(PERSONA_ID)).willThrow(failure);
+
+        assertThatThrownBy(() -> service.delete(PERSONA_ID)).isSameAs(failure);
+    }
 
     @Nested
     @DisplayName("페르소나 등록")

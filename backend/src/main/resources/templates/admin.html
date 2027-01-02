@@ -150,6 +150,8 @@
         <input id="ai-persona-image" type="file" accept="image/jpeg,image/png,image/webp">
         <img id="ai-persona-preview" width="64" height="64" alt="선택한 페르소나의 프로필" hidden>
         <button id="save-ai-persona" type="submit">저장</button>
+        <button id="delete-ai-persona" type="button" aria-describedby="ai-persona-deletion-reason" hidden>삭제</button>
+        <p id="ai-persona-deletion-reason" aria-live="polite" hidden></p>
     </form>
     <div id="ai-persona-result" class="result" aria-live="polite"></div>
 </section>
