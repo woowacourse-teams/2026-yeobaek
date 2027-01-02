@@ -6,6 +6,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -62,7 +63,9 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.name").value("소크라테스"))
                 .andExpect(jsonPath("$.profileImageKey").value("123e4567-e89b-12d3-a456-426614174000"))
                 .andExpect(jsonPath("$.profileImageUrl").value("https://images.example/profile"))
-                .andExpect(jsonPath("$.instructions").value("질문한다"));
+                .andExpect(jsonPath("$.instructions").value("질문한다"))
+                .andExpect(jsonPath("$.deletable").value(true))
+                .andExpect(jsonPath("$.deletionBlockedReason").value(org.hamcrest.Matchers.nullValue()));
 
         verify(personaService, times(1)).create(request);
     }
@@ -86,7 +89,9 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.name").value("소크라테스"))
                 .andExpect(jsonPath("$.profileImageKey").value("123e4567-e89b-12d3-a456-426614174000"))
                 .andExpect(jsonPath("$.profileImageUrl").value("https://images.example/profile"))
-                .andExpect(jsonPath("$.instructions").value("질문한다"));
+                .andExpect(jsonPath("$.instructions").value("질문한다"))
+                .andExpect(jsonPath("$.deletable").value(true))
+                .andExpect(jsonPath("$.deletionBlockedReason").value(org.hamcrest.Matchers.nullValue()));
 
         verify(personaService, times(1)).update(PERSONA_ID, request);
     }
@@ -97,7 +102,7 @@ class AdminAiPersonaControllerTest extends ControllerTest {
         var request = new AdminAiPersonaUpdateRequest("독서 친구", "123e4567-e89b-12d3-a456-426614174001",
                 "친절하게 답한다");
         var response = new AdminAiPersonaResponse(PERSONA_ID, request.name(), request.profileImageKey(),
-                "https://images.example/replacement", request.instructions());
+                "https://images.example/replacement", request.instructions(), true, null);
         given(personaService.update(PERSONA_ID, request)).willReturn(response);
 
         mockMvc.perform(patch("/api/admin/ai-personas/{personaId}", PERSONA_ID)
@@ -112,7 +117,9 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$.name").value(request.name()))
                 .andExpect(jsonPath("$.profileImageKey").value(request.profileImageKey()))
                 .andExpect(jsonPath("$.profileImageUrl").value(response.profileImageUrl()))
-                .andExpect(jsonPath("$.instructions").value(request.instructions()));
+                .andExpect(jsonPath("$.instructions").value(request.instructions()))
+                .andExpect(jsonPath("$.deletable").value(true))
+                .andExpect(jsonPath("$.deletionBlockedReason").value(org.hamcrest.Matchers.nullValue()));
 
         verify(personaService, times(1)).update(PERSONA_ID, request);
     }
@@ -129,7 +136,9 @@ class AdminAiPersonaControllerTest extends ControllerTest {
                 .andExpect(jsonPath("$[0].name").value("소크라테스"))
                 .andExpect(jsonPath("$[0].profileImageKey").value("123e4567-e89b-12d3-a456-426614174000"))
                 .andExpect(jsonPath("$[0].profileImageUrl").value("https://images.example/profile"))
-                .andExpect(jsonPath("$[0].instructions").value("질문한다"));
+                .andExpect(jsonPath("$[0].instructions").value("질문한다"))
+                .andExpect(jsonPath("$[0].deletable").value(true))
+                .andExpect(jsonPath("$[0].deletionBlockedReason").value(org.hamcrest.Matchers.nullValue()));
 
         verify(personaService, times(1)).findAll();
     }
@@ -213,8 +222,31 @@ class AdminAiPersonaControllerTest extends ControllerTest {
         verify(personaService, times(1)).update(PERSONA_ID, request);
     }
 
+    @Test
+    @DisplayName("페르소나 삭제 요청을 전달하고 빈 204 응답을 반환한다")
+    void deletePersona() throws Exception {
+        mockMvc.perform(delete("/api/admin/ai-personas/{personaId}", PERSONA_ID)
+                        .header("X-Admin-Token", "controller-test-token"))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        verify(personaService, times(1)).delete(PERSONA_ID);
+    }
+
+    @Test
+    @DisplayName("삭제 불가 사유를 목록에 반환한다")
+    void listBlockedPersona() throws Exception {
+        given(personaService.findAll()).willReturn(List.of(new AdminAiPersonaResponse(PERSONA_ID,
+                "소크라테스", "123e4567-e89b-12d3-a456-426614174000", "https://images.example/profile", "질문한다",
+                false, "모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다.")));
+        mockMvc.perform(get("/api/admin/ai-personas").header("X-Admin-Token", "controller-test-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].deletable").value(false))
+                .andExpect(jsonPath("$[0].deletionBlockedReason").value("모임에 초대된 적 있는 페르소나는 삭제할 수 없습니다."));
+        verify(personaService, times(1)).findAll();
+    }
+
     private AdminAiPersonaResponse persona() {
         return new AdminAiPersonaResponse(PERSONA_ID, "소크라테스", "123e4567-e89b-12d3-a456-426614174000",
-                "https://images.example/profile", "질문한다");
+                "https://images.example/profile", "질문한다", true, null);
     }
 }

@@ -12,6 +12,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -75,6 +76,17 @@ public class AdminAiPersonaController {
         log.atInfo().addKeyValue(OPERATION, "admin.aiPersona.update").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(PERSONA_ID, personaId).log("관리자 AI 페르소나 수정 API 처리를 완료했습니다.");
         return response;
+    }
+
+    @Operation(summary = "AI 페르소나 삭제", description = "모임에 초대된 적 없는 페르소나만 영구 삭제한다. 프로필 이미지 객체는 유지한다.")
+    @DeleteMapping("/api/admin/ai-personas/{personaId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long personaId) {
+        log.atInfo().addKeyValue(OPERATION, "admin.aiPersona.delete").addKeyValue(PERSONA_ID, personaId)
+                .log("관리자 AI 페르소나 삭제를 시작합니다.");
+        personaService.delete(personaId);
+        log.atInfo().addKeyValue(OPERATION, "admin.aiPersona.delete").addKeyValue(RESULT, SUCCESS)
+                .addKeyValue(PERSONA_ID, personaId).log("관리자 AI 페르소나 삭제를 완료했습니다.");
     }
 
     @Operation(summary = "AI 프로필 이미지 업로드 URL 발급",

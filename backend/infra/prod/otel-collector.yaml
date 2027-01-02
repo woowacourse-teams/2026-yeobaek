@@ -102,6 +102,29 @@ processors:
       - context: log
         statements:
           - set(attributes["memberId"], Int(attributes["memberId"])) where IsString(attributes["memberId"]) and IsMatch(attributes["memberId"], "^[0-9]+$")
+  # 앱이 error-or-slow-only로 표시한 트레이스(@Scheduled 실행)는 오류이거나 느릴 때만 남기고, 나머지는 모두 남긴다.
+  tail_sampling:
+    decision_wait: 10s
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: slow
+        type: latency
+        latency:
+          threshold_ms: 1000
+      - name: not-error-or-slow-only
+        type: not
+        not:
+          not_sub_policy:
+            name: error-or-slow-only
+            type: ottl_condition
+            ottl_condition:
+              error_mode: ignore
+              span:
+                # 앱의 ScheduledTraceSamplingConfiguration이 붙이는 속성이다.
+                - 'span.attributes["yeobaek.trace.sampling"] == "error-or-slow-only"'
   batch: {}
 exporters:
   otlphttp/betterstack_infra:
@@ -128,5 +151,5 @@ service:
       exporters: [otlphttp/betterstack_app]
     traces/app:
       receivers: [otlp]
-      processors: [memory_limiter, batch]
+      processors: [memory_limiter, tail_sampling, batch]
       exporters: [otlphttp/betterstack_app]
