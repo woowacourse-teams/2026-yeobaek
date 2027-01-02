@@ -52,7 +52,8 @@ Java Agent, eBPF 자동 계측, Prometheus 재수집을 이 앱에 별도로 겹
 | `@Scheduled` 실행 | 오류 상태의 span이 있거나, 1초를 넘긴 실행 |
 | 그 외(HTTP 요청, 별도 스레드의 AI 생성 등) | 모두 |
 
-- `@Scheduled` 실행은 Spring이 붙이는 span 이름(예: `task aiReplyWorker.processNext`)으로 구분한다. 새 스케줄러에도 설정 변경 없이 적용된다.
+- 앱이 `@Scheduled` 실행의 span에 `yeobaek.trace.sampling=error-or-slow-only` 속성을 붙이고, Collector가 이 속성으로 대상을 구분한다. 새 스케줄러에도 설정 변경 없이 적용된다.
+- 속성의 이름이나 값을 바꿀 때는 앱과 개발·운영 Collector 설정을 함께 바꾼다. 서로 다르면 스케줄러 트레이스가 모두 전송된다.
 - 예외를 잡아 로그만 남긴 실행은 실패한 SQL이 없고 1초를 넘지 않으면 트레이스가 남지 않는다. 이때는 경고·오류 로그로 확인한다.
 - 버린 트레이스에 속한 로그는 그대로 전송되므로, 로그의 trace ID로 트레이스를 찾지 못할 수 있다.
 - `@Scheduled`를 쓰지 않는 반복 작업에는 적용되지 않는다.

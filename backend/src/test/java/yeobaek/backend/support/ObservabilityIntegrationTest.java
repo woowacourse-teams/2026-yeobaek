@@ -41,6 +41,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -119,6 +121,26 @@ class ObservabilityIntegrationTest {
                         assertThat(log.getBodyValue().asString()).isEqualTo("HTTP 요청 처리를 완료했습니다.");
                         assertThat(log.getSpanContext().getSpanId()).isEqualTo(http.getFirst().getSpanId());
                     });
+        });
+    }
+
+    @Test
+    void markOnlyScheduledTraceForErrorOrSlowSampling() throws Exception {
+        // Collector 설정과 맞춰야 하는 계약이므로 운영 코드의 상수를 참조하지 않는다.
+        var sampling = AttributeKey.stringKey("yeobaek.trace.sampling");
+        get("/probe");
+
+        org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            flush();
+            assertThat(signals.spans).filteredOn(span -> "scheduledProbe".equals(
+                            span.getAttributes().get(AttributeKey.stringKey("code.function"))))
+                    .isNotEmpty()
+                    .allSatisfy(span -> assertThat(span.getAttributes().get(sampling))
+                            .isEqualTo("error-or-slow-only"));
+            assertThat(signals.spans)
+                    .filteredOn(span -> span.getKind() == io.opentelemetry.api.trace.SpanKind.SERVER)
+                    .isNotEmpty()
+                    .allSatisfy(span -> assertThat(span.getAttributes().get(sampling)).isNull());
         });
     }
 
@@ -263,9 +285,11 @@ class ObservabilityIntegrationTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableAutoConfiguration
+    @EnableScheduling
     @Import({TestcontainersConfiguration.class, RequestLoggingFilter.class,
             yeobaek.backend.support.logging.OpenTelemetryLoggingConfiguration.class,
-            GlobalExceptionHandler.class, ProbeController.class})
+            yeobaek.backend.support.tracing.ScheduledTraceSamplingConfiguration.class,
+            GlobalExceptionHandler.class, ProbeController.class, ScheduledProbe.class})
     static class ProbeConfiguration {
         @Bean
         Signals signals() {
@@ -319,6 +343,11 @@ class ObservabilityIntegrationTest {
     static class Signals {
         final List<SpanData> spans = new CopyOnWriteArrayList<>();
         final List<LogRecordData> logs = new CopyOnWriteArrayList<>();
+    }
+
+    static class ScheduledProbe {
+        @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.HOURS)
+        void scheduledProbe() { }
     }
 
     @RestController
