@@ -5,6 +5,7 @@ import com.yeobaek.core.common.TrackedScreen
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashSink
 import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.data.local.AiQuestionRetryStore
 import com.yeobaek.data.model.CommentSpace
 import com.yeobaek.data.repository.CommentRepository
 import com.yeobaek.feature.reader.CommentSheetAnalytics
@@ -12,7 +13,11 @@ import com.yeobaek.feature.reader.CommentSheetController
 import com.yeobaek.feature.reader.ReadingSessionTracker
 import kotlinx.coroutines.test.TestScope
 
-internal fun TestScope.commentController(repository: CommentRepository, saved: SavedStateHandle) =
+internal fun TestScope.commentController(
+    repository: CommentRepository,
+    saved: SavedStateHandle,
+    retryStore: AiQuestionRetryStore? = null,
+) =
     CommentSheetController(
         saved, CommentSpace.Group(2), repository,
         CrashReporter(
@@ -28,4 +33,5 @@ internal fun TestScope.commentController(repository: CommentRepository, saved: S
         { _, _ -> }, {}, { _, _ -> }, { _, _ -> },
         CommentSheetAnalytics({}, ReadingSessionTracker({}), { 11L }, { 1 }, { false }),
         { true }, { false },
+        aiQuestionRetryStore = retryStore,
     )

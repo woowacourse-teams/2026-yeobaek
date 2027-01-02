@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.spi.LoggingEventBuilder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -39,6 +40,8 @@ import yeobaek.backend.comment.domain.vo.CommentContent;
 import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
+import yeobaek.backend.support.analytics.ClubAnalyticsEvent;
 
 @Service
 @RequiredArgsConstructor
@@ -66,6 +69,7 @@ public class AiAutoCommentJobProcessor {
     private final AiCommentGenerators generators;
     private final AiUnusableOutputRecords unusableOutputs;
     private final PlatformTransactionManager transactionManager;
+    private final ApplicationEventPublisher eventPublisher;
 
     public void process(Work work) {
         var progress = new Progress(System.nanoTime());
@@ -244,8 +248,13 @@ public class AiAutoCommentJobProcessor {
 
         Sentence sentence = sentences.findById(sentenceId)
                 .orElseThrow(() -> new IllegalStateException("자동 댓글을 달 문장이 존재하지 않습니다."));
-        Comment comment = commentService.publishAiAutoComment(sentence, participant.orElseThrow(), content);
+        AiParticipant activeParticipant = participant.orElseThrow();
+        Comment comment = commentService.publishAiAutoComment(sentence, activeParticipant, content);
         jobs.succeed(work, comment.getId(), origin);
+        Long clubId = activeParticipant.getClub().getId();
+        eventPublisher.publishEvent(new ClubAnalyticsEvent(clubId, AnalyticsEvent.aiAutoCommentPublished(
+                clubId, sentenceId, comment.getId(), activeParticipant.getPersona().getId(),
+                work.aiParticipantId(), work.id())));
         return new Publication(comment.getId(), null);
     }
 

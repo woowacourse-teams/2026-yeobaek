@@ -13,7 +13,6 @@ import androidx.navigation.NavOptions
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.yeobaek.core.analytics.CommentCollectionFilterTrigger
-import com.yeobaek.core.analytics.ReaderSessionEnd
 import com.yeobaek.core.app.AppContainer
 import com.yeobaek.core.common.TrackScreen
 import com.yeobaek.core.common.TrackedScreen
@@ -122,6 +121,9 @@ private fun ReaderRoute(
             readerRepository = appContainer.readerRepository,
             readerPreferences = appContainer.readerPreferences,
             commentRepository = appContainer.commentRepository,
+            aiQuestionRetryStore = (readerTarget as? ReaderTarget.Group)?.let { target ->
+                appContainer.aiQuestionRetryStore(target.id)
+            },
             crashReporter = appContainer.crashReporter,
             analyticsTracker = appContainer.analyticsTracker,
             notifications = appContainer.notifications,
@@ -158,10 +160,7 @@ private fun ReaderRoute(
         ReaderActions(
             onRetryReader = readerViewModel::retryReader,
             onRetryPassageLoad = readerViewModel::retryPassageLoad,
-            onBackClick = {
-                readerViewModel.finishReadingSession()
-                readerViewModel.saveReadingProgress(ReaderSessionEnd.BACK, onComplete = onBackClick)
-            },
+            onBackClick = { readerViewModel.exitReader(onBackClick) },
             onSentenceClick = readerViewModel::openSentenceComments,
             onTableOfContentsClick = readerViewModel::openTableOfContents,
             onTableOfContentsDismiss = readerViewModel::dismissTableOfContents,
@@ -202,13 +201,13 @@ private fun ReaderRoute(
             onVisibleCommentSentencesChange = readerViewModel.panelComments::updateVisible,
             onPanelThreadOpen = readerViewModel::openPanelThread,
             onPanelThreadShown = readerViewModel::onPanelThreadShown,
-            onPanelThreadRetry = readerViewModel.panelComments::refresh,
+            onPanelThreadRetry = readerViewModel.panelComments::retry,
             onPanelCommentAction = readerViewModel::handlePanelCommentAction,
             onPanelLike = readerViewModel::togglePanelCommentLike,
             onPanelLikeErrorConsumed = readerViewModel::consumePanelLikeError,
             onProgressSaveErrorDismiss = readerViewModel::dismissProgressSaveError,
             onPanelContentsShown = readerViewModel.commentAnalytics::panelContentsShown,
-            onPanelToggled = readerViewModel.commentAnalytics::panelToggled,
+            onPanelToggled = readerViewModel::onCommentPanelToggled,
         )
     }
     val commentSheetActions = remember(commentSheet) {
@@ -229,6 +228,9 @@ private fun ReaderRoute(
             onLikeErrorConsumed = commentSheet::consumeLikeError,
             onContentsShown = readerViewModel::onCommentSheetContentsShown,
             onComposeStarted = commentSheet::startComposing,
+            onAiQuestionTargetSelected = commentSheet::selectAiQuestionTarget,
+            onRetryAiQuestion = commentSheet::retryAiQuestion,
+            onAiCommentShown = readerViewModel.commentAnalytics::aiCommentShown,
         )
     }
 
@@ -244,5 +246,7 @@ private fun ReaderRoute(
         readingSessionId = readerViewModel.commentAnalytics.activeReadingSessionId,
         telemetry = readerViewModel.readerTelemetry,
         settingsDialogState = readerViewModel.settingsDialogState,
+        waitingAiQuestionIds = commentSheet.waitingAiQuestionIds,
+        aiQuestionRetry = commentSheet.aiQuestionRetryUiState,
     )
 }

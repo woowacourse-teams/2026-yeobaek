@@ -7,4 +7,5 @@ data class GroupDetailModel(
     val members: List<MemberModel>,
     val myProgress: MyProgressModel?,
     val name: String,
+    val aiParticipants: List<AiParticipantModel> = emptyList(),
 )

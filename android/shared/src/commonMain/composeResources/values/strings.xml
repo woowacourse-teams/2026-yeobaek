@@ -72,9 +72,11 @@
     <string name="reader_sentence_comment_group_count">%1$d개 문장</string>
     <string name="reader_sentence_comments_close">문장 댓글 닫기</string>
     <string name="reader_sentence_comments_open">문장 댓글 열기</string>
+    <string name="reader_reload_sentence_comments">다시 불러오기</string>
     <string name="reader_write_sentence_comment">댓글 달기</string>
     <string name="reader_cancel_sentence_comment">취소</string>
     <string name="reader_comment_list_empty_message">아직 댓글이 없어요.\n첫 번째 생각을 남겨보세요.</string>
+    <string name="reader_new_comment_count_status">새 댓글 %1$d개</string>
     <string name="reader_comment_collection_all_tab">전체 댓글</string>
     <string name="reader_comment_collection_new_tab">새 댓글</string>
     <string name="reader_comment_collection_spoiler_notice">아직 읽지 않은 문장은 스포일러 방지를 위해 가려져 있어요.</string>

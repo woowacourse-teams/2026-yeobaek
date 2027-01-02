@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.designsystem.component.ApiErrorContent
 import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.feature.reader.AiQuestionRetryUiState
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.ReportState
@@ -46,11 +47,26 @@ fun CommentThreadContent(
     isLikeEnabled: Boolean,
     onGoToText: () -> Unit,
     modifier: Modifier = Modifier,
+    waitingAiQuestionIds: Set<Long> = emptySet(),
+    aiQuestionRetry: AiQuestionRetryUiState = AiQuestionRetryUiState(),
     isVisible: Boolean = true,
+    compact: Boolean = false,
 ) {
     val commentListState = rememberLazyListState()
     val snackbarHostState = rememberCommentThreadFeedback(uiState, actions, isVisible)
     val focusManager = LocalFocusManager.current
+    val aiComments: Map<Any, AiCommentExposure> = remember(uiState.sentenceId, uiState.comments) {
+        uiState.comments.mapNotNull { it.aiExposure(uiState.sentenceId) }.associateBy { it.commentId }
+    }
+    TrackAiCommentExposure(
+        listState = commentListState,
+        isVisible = isVisible && !uiState.isLoading,
+        commentsByKey = aiComments,
+        visitKey = uiState.sentenceId,
+        onShown = {
+            actions.onAiCommentShown(it.sentenceId, it.commentId, it.aiParticipantId, CommentPresentation.BOTTOM_SHEET)
+        },
+    )
 
     LaunchedEffect(
         uiState.sentenceId,
@@ -79,8 +95,9 @@ fun CommentThreadContent(
                 content = uiState.sentenceContent,
                 font = layout.font,
                 modifier = Modifier.padding(horizontal = 24.dp),
+                maxLines = if (compact) 2 else Int.MAX_VALUE,
             )
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(if (compact) 12.dp else 22.dp))
             CommentList(
                 uiState = uiState,
                 isLikeEnabled = isLikeEnabled,
@@ -88,6 +105,9 @@ fun CommentThreadContent(
                 onDelete = actions.onDelete,
                 onReport = actions.onReport,
                 onLike = actions.onLike,
+                waitingAiQuestionIds = waitingAiQuestionIds,
+                aiQuestionRetry = aiQuestionRetry,
+                onRetryAiQuestion = actions.onRetryAiQuestion,
                 onRetry = actions.onRetry,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 listState = commentListState,
@@ -193,6 +213,18 @@ fun CommentThreadInput(
         onEditCancel = {
             actions.onEditCancel()
             focusManager.clearFocus()
+        },
+        aiQuestionAction = if (uiState.aiParticipants.isNotEmpty() && uiState.editingCommentId == null) {
+            {
+                AiQuestionTargetSelector(
+                    participants = uiState.aiParticipants,
+                    selectedId = uiState.questionTargetAiParticipantId,
+                    enabled = uiState.canSelectAiQuestionTarget,
+                    onSelected = actions.onAiQuestionTargetSelected,
+                )
+            }
+        } else {
+            null
         },
     )
 }

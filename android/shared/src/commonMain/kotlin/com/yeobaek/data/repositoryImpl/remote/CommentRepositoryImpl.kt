@@ -1,10 +1,15 @@
 package com.yeobaek.data.repositoryImpl.remote
 
+import com.yeobaek.core.network.ApiException
+import com.yeobaek.core.network.ApiFailureKind
+import com.yeobaek.core.network.apiCall
 import com.yeobaek.core.network.requestApi
 import com.yeobaek.core.network.requestApiBody
 import com.yeobaek.data.api.CommentApi
 import com.yeobaek.data.dto.CommentRequest
 import com.yeobaek.data.dto.toModel
+import com.yeobaek.data.model.AiReplyLookupResult
+import com.yeobaek.data.model.AiReplyStatus
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
@@ -13,6 +18,7 @@ import com.yeobaek.data.model.CommentedSentencesModel
 import com.yeobaek.data.model.CommentsModel
 import com.yeobaek.data.model.NewCommentCountModel
 import com.yeobaek.data.repository.CommentRepository
+import io.ktor.http.HttpStatusCode
 
 class CommentRepositoryImpl(
     private val commentApi: CommentApi,
@@ -38,8 +44,15 @@ class CommentRepositoryImpl(
         space: CommentSpace,
         sentenceId: Long,
         content: String,
+        questionTargetAiParticipantId: Long?,
     ): CommentModel {
-        val request = CommentRequest(content = content)
+        require(questionTargetAiParticipantId == null || space is CommentSpace.Group) {
+            "An AI question requires a club comment space."
+        }
+        val request = CommentRequest(
+            content = content,
+            questionTargetAiParticipantId = questionTargetAiParticipantId,
+        )
         return requestApiBody {
             when (space) {
                 is CommentSpace.Group -> commentApi.createGroupComment(
@@ -55,6 +68,27 @@ class CommentRepositoryImpl(
                 )
             }
         }.toModel()
+    }
+
+    override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long): AiReplyLookupResult = apiCall {
+        val response = try {
+            requestApi { commentApi.getAiReply(clubId, questionCommentId) }
+        } catch (error: ApiException) {
+            if (error.statusCode != HttpStatusCode.BadRequest.value) throw error
+            val status = when (error.code) {
+                "AI_REPLY_FAILED" -> AiReplyStatus.FAILED
+                "AI_REPLY_REJECTED" -> AiReplyStatus.REJECTED
+                "AI_REPLY_CANCELLED" -> AiReplyStatus.CANCELLED
+                else -> throw error
+            }
+            return@apiCall AiReplyLookupResult.Finished(status)
+        }
+        if (response.status == HttpStatusCode.NoContent) {
+            AiReplyLookupResult.NoReplyYet
+        } else {
+            val reply = response.body() ?: throw ApiException(ApiFailureKind.INVALID_RESPONSE, response.status.value)
+            AiReplyLookupResult.Published(reply.toModel())
+        }
     }
 
     override suspend fun updateComment(

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,8 @@ import yeobaek.backend.club.domain.ClubProgressChange;
 import yeobaek.backend.club.repository.ClubMemberRepository;
 import yeobaek.backend.club.repository.ClubProgressChangeRepository;
 import yeobaek.backend.club.repository.ClubRepository;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
+import yeobaek.backend.support.analytics.ClubAnalyticsEvent;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +46,7 @@ public class AiAutoCommentJobCreator {
     private final ClubRepository clubs;
     private final ClubMemberRepository clubMembers;
     private final PassageRepository passages;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 참여자 행 잠금을 얻은 뒤 다른 작업 생성 트랜잭션이 커밋한 작업까지 보고 겹침을 판단하도록 READ COMMITTED로 읽는다.
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -88,7 +92,7 @@ public class AiAutoCommentJobCreator {
         }
         AutoCommentSegments segments = segmentsOf(requireClub(clubId));
         List<AiParticipant> lockedParticipants = participants.findParticipantsByClubIdForUpdate(clubId);
-        int created = createJobs(lockedParticipants, segments.upcomingAfter(change.getPassageSequence()));
+        int created = createJobs(lockedParticipants, segments.upcomingAfter(change.getPassageSequence()), "reading_progress");
         log.atInfo().addKeyValue(OPERATION, "aiAutoComment.createJobsForProgressChange").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, clubId).addKeyValue("progressChangeId", change.getId())
                 .addKeyValue("passageSequence", change.getPassageSequence().value())
@@ -109,30 +113,38 @@ public class AiAutoCommentJobCreator {
         for (ClubMember member : clubMembers.findAllJoinedWithMemberByClubId(club.getId())) {
             ranges.addAll(segments.upcomingAfter(member.getLastReadPassage()));
         }
-        int created = createJobs(List.of(lockedParticipant), List.copyOf(ranges));
+        int created = createJobs(List.of(lockedParticipant), List.copyOf(ranges), "invitation");
         log.atInfo().addKeyValue(OPERATION, "aiAutoComment.createJobsForInvitation").addKeyValue(RESULT, SUCCESS)
                 .addKeyValue(CLUB_ID, club.getId())
                 .addKeyValue("aiParticipantId", lockedParticipant.getId()).addKeyValue("createdJobCount", created)
                 .log("초대된 AI의 자동 댓글 작업을 생성했습니다.");
     }
 
-    private int createJobs(List<AiParticipant> lockedParticipants, List<PassageRange> candidates) {
+    private int createJobs(List<AiParticipant> lockedParticipants, List<PassageRange> candidates,
+                           String trigger) {
         if (candidates.isEmpty()) {
             return 0;
         }
 
         int created = 0;
         for (AiParticipant participant : lockedParticipants) {
-            created += createJobsForNewRanges(participant.getId(), candidates);
+            created += createJobsForNewRanges(participant, candidates, trigger);
         }
         return created;
     }
 
-    private int createJobsForNewRanges(Long participantId, List<PassageRange> candidates) {
+    private int createJobsForNewRanges(AiParticipant participant, List<PassageRange> candidates, String trigger) {
+        Long participantId = participant.getId();
         CoveredRanges covered = new CoveredRanges(jobs.findAllByAiParticipantId(participantId));
         List<PassageRange> newRanges = covered.uncoveredAmong(candidates);
         LocalDateTime createdAt = LocalDateTime.now();
-        newRanges.forEach(range -> jobs.save(new AiAutoCommentJob(participantId, range, createdAt)));
+        for (PassageRange range : newRanges) {
+            AiAutoCommentJob job = jobs.save(new AiAutoCommentJob(participantId, range, createdAt));
+            Long clubId = participant.getClub().getId();
+            eventPublisher.publishEvent(new ClubAnalyticsEvent(clubId, AnalyticsEvent.aiAutoCommentEligible(
+                    clubId, participant.getPersona().getId(), participantId, job.getId(), range.from(), range.to(),
+                    trigger)));
+        }
         return newRanges.size();
     }
 

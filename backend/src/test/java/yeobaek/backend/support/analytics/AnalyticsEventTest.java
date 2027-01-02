@@ -85,7 +85,10 @@ class AnalyticsEventTest {
                         Map.of("club_id", 10L, "sentence_id", 5012L, "comment_count", 2,
                                 "api_variant", "explicit_post")),
                 arguments(AnalyticsEvent.commentCreate(10L, 5012L, 7L), "backend_comment_create",
-                        Map.of("club_id", 10L, "sentence_id", 5012L, "comment_id", 7L)),
+                        Map.of("club_id", 10L, "sentence_id", 5012L, "comment_id", 7L, "is_ai_question", false)),
+                arguments(AnalyticsEvent.commentCreate(10L, 5012L, 7L, 12L), "backend_comment_create",
+                        Map.of("club_id", 10L, "sentence_id", 5012L, "comment_id", 7L, "is_ai_question", true,
+                                "question_target_ai_participant_id", 12L)),
                 arguments(AnalyticsEvent.commentUpdate(7L), "backend_comment_update",
                         Map.of("comment_id", 7L)),
                 arguments(AnalyticsEvent.commentDelete(7L), "backend_comment_delete",
@@ -101,7 +104,19 @@ class AnalyticsEventTest {
                 arguments(AnalyticsEvent.aiParticipantExpel(10L, 12L, true), "backend_ai_participant_expel",
                         Map.of("club_id", 10L, "ai_participant_id", 12L, "delete_comments", true)),
                 arguments(AnalyticsEvent.aiReplyView(10L, 20L, 30L), "backend_ai_reply_view",
-                        Map.of("club_id", 10L, "question_comment_id", 20L, "reply_comment_id", 30L))
+                        Map.of("club_id", 10L, "question_comment_id", 20L, "reply_comment_id", 30L)),
+                arguments(AnalyticsEvent.aiAutoCommentEligible(10L, 3L, 12L, 9L, 1, 8, "reading_progress"),
+                        "backend_ai_auto_comment_eligible",
+                        Map.of("club_id", 10L, "persona_id", 3L, "ai_participant_id", 12L, "auto_comment_job_id", 9L,
+                                "from_passage_sequence", 1, "to_passage_sequence", 8, "trigger", "reading_progress")),
+                arguments(AnalyticsEvent.aiAutoCommentPublished(10L, 50L, 30L, 3L, 12L, 9L),
+                        "backend_ai_comment_published",
+                        Map.of("club_id", 10L, "sentence_id", 50L, "comment_id", 30L, "persona_id", 3L,
+                                "ai_participant_id", 12L, "comment_type", "auto", "auto_comment_job_id", 9L)),
+                arguments(AnalyticsEvent.aiReplyPublished(10L, 50L, 30L, 3L, 12L, 20L),
+                        "backend_ai_comment_published",
+                        Map.of("club_id", 10L, "sentence_id", 50L, "comment_id", 30L, "persona_id", 3L,
+                                "ai_participant_id", 12L, "comment_type", "reply", "question_comment_id", 20L))
         );
     }
 }

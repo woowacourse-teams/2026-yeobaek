@@ -12,6 +12,7 @@ import com.yeobaek.core.network.CrashReporter
 import com.yeobaek.data.dto.Book
 import com.yeobaek.data.model.GroupModel
 import com.yeobaek.data.model.UserModel
+import com.yeobaek.data.repository.AiParticipantRepository
 import com.yeobaek.data.repository.GroupRepository
 import com.yeobaek.data.repository.UserRepository
 import com.yeobaek.feature.group.detail.DetailViewModel
@@ -82,7 +83,13 @@ class HomeApiFailureTest {
             val repository = Groups()
             val reporter = CrashReporter(isDebug = true, sink = QuietSink)
             val home = HomeViewModel(UnusedUser, repository, UnusedPublicRoomRepository, reporter)
-            val detail = DetailViewModel(UnusedUser, repository, reporter, AnalyticsTracker(NoOpAnalyticsClient))
+            val detail = DetailViewModel(
+                UnusedUser,
+                repository,
+                reporter,
+                AnalyticsTracker(NoOpAnalyticsClient),
+                UnusedAiParticipants,
+            )
             store.put("home", home)
             store.put("detail", detail)
             block(home, detail, repository)
@@ -102,6 +109,13 @@ class HomeApiFailureTest {
         }
         override suspend fun getGroupDetail(groupId: Long) =
             failure?.let { throw it } ?: ReaderTestRepositories().getGroupDetail(groupId)
+    }
+
+    private object UnusedAiParticipants : AiParticipantRepository {
+        override suspend fun getInvitablePersonas(clubId: Long) = error("Not used")
+        override suspend fun invitePersona(clubId: Long, personaId: Long) = error("Not used")
+        override suspend fun expelParticipant(clubId: Long, aiParticipantId: Long, deleteComments: Boolean) =
+            error("Not used")
     }
 
     private object QuietSink : CrashSink {

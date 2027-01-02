@@ -9,6 +9,7 @@ enum class CommentCollectionLoadTrigger(val value: String) {
     SHEET_DISMISS("sheet_dismiss"),
     COMMENT_CHANGED("comment_changed"),
     NOTIFICATION("notification"),
+    FOREGROUND("foreground"),
 }
 
 enum class CommentCollectionFilterTrigger(val value: String) {

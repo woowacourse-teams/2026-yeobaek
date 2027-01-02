@@ -17,18 +17,24 @@ import de.jensklingenberg.ktorfit.http.Path
 import de.jensklingenberg.ktorfit.http.Query
 
 interface CommentApi {
-    @POST("api/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
+    @POST("api/v2/clubs/{clubId}/sentences/{sentenceId}/comment-detail-views")
     suspend fun getGroupComments(
         @Path("clubId") clubId: Long,
         @Path("sentenceId") sentenceId: Long,
     ): Response<CommentsResponse>
 
     @Headers("Content-Type: application/json")
-    @POST("api/clubs/{clubId}/sentences/{sentenceId}/comments")
+    @POST("api/v2/clubs/{clubId}/sentences/{sentenceId}/comments")
     suspend fun createGroupComment(
         @Path("clubId") clubId: Long,
         @Path("sentenceId") sentenceId: Long,
         @Body request: CommentRequest,
+    ): Response<CommentResponse>
+
+    @GET("api/clubs/{clubId}/comments/{questionCommentId}/ai-reply")
+    suspend fun getAiReply(
+        @Path("clubId") clubId: Long,
+        @Path("questionCommentId") questionCommentId: Long,
     ): Response<CommentResponse>
 
     @Headers("Content-Type: application/json")
@@ -58,13 +64,13 @@ interface CommentApi {
         @Path("commentId") commentId: Long,
     ): Response<Unit>
 
-    @GET("api/clubs/{clubId}/comments/new-count")
+    @GET("api/v2/clubs/{clubId}/comments/new-count")
     suspend fun getGroupNewCommentCount(
         @Path("clubId") clubId: Long,
         @Query("currentPassageId") currentPassageId: Long,
     ): Response<NewCommentCountResponse>
 
-    @GET("api/v2/clubs/{clubId}/commented-sentences")
+    @GET("api/v3/clubs/{clubId}/commented-sentences")
     suspend fun getGroupCommentedSentences(
         @Path("clubId") clubId: Long,
         @Query("currentPassageId") currentPassageId: Long,

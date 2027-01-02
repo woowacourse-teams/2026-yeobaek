@@ -24,6 +24,7 @@ import yeobaek.backend.comment.dto.CommentResponseV2.AiReplyStatus;
 import yeobaek.backend.comment.dto.CommentsResponseV2;
 import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.support.ControllerTest;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
 import yeobaek.backend.support.analytics.AnalyticsTracker;
 
 @WebMvcTest(CommentController.class)
@@ -105,6 +106,8 @@ class AiQuestionCommentControllerTest extends ControllerTest {
 
         verify(commentService, times(1)).createV2(MEMBER_ID, CLUB_ID, SENTENCE_ID,
                 new CommentContent("왜일까요?"), AI_PARTICIPANT_ID);
+        verify(analyticsTracker).track(MEMBER_ID,
+                AnalyticsEvent.commentCreate(CLUB_ID, SENTENCE_ID, COMMENT_ID, AI_PARTICIPANT_ID));
     }
 
     @ParameterizedTest

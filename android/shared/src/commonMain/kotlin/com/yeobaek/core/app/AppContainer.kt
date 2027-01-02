@@ -31,6 +31,7 @@ import com.yeobaek.core.update.AppStoreUpdateSession
 import com.yeobaek.core.update.UpdatePolicyPlatform
 import com.yeobaek.core.update.UpdatePolicyRepository
 import com.yeobaek.core.update.UpdatePolicySource
+import com.yeobaek.data.local.AiQuestionRetryStore
 import com.yeobaek.data.local.GuideOnboardingPreferences
 import com.yeobaek.data.local.NotificationRegistrationPreferences
 import com.yeobaek.data.local.PatchNotePreferences
@@ -38,6 +39,7 @@ import com.yeobaek.data.local.ReaderPreferences
 import com.yeobaek.data.local.SurveyPreferences
 import com.yeobaek.data.local.UpdatePolicyPreferences
 import com.yeobaek.data.local.UserPreferences
+import com.yeobaek.data.repository.AiParticipantRepository
 import com.yeobaek.data.repository.AppConfigRepository
 import com.yeobaek.data.repository.BookRepository
 import com.yeobaek.data.repository.CommentRepository
@@ -47,6 +49,7 @@ import com.yeobaek.data.repository.PublicRoomRepository
 import com.yeobaek.data.repository.ReaderRepository
 import com.yeobaek.data.repository.SurveyRepository
 import com.yeobaek.data.repository.UserRepository
+import com.yeobaek.data.repositoryImpl.remote.AiParticipantRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.AppConfigRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.BookRepositoryImpl
 import com.yeobaek.data.repositoryImpl.remote.CommentRepositoryImpl
@@ -73,6 +76,7 @@ class AppContainer(
     analyticsClient: AnalyticsClient = NoOpAnalyticsClient,
     updatePolicySource: UpdatePolicySource? = null,
     updatePolicyPlatform: UpdatePolicyPlatform = UpdatePolicyPlatform.ANDROID,
+    private val aiQuestionRetryStoreFactory: ((Int, Long) -> AiQuestionRetryStore)? = null,
 ) {
     private val settings = Settings()
     internal val patchNotePreferences = PatchNotePreferences(settings)
@@ -82,6 +86,11 @@ class AppContainer(
     val readerPreferences = ReaderPreferences(settings)
     val guideOnboardingPreferences = GuideOnboardingPreferences(settings)
     val surveyPreferences = SurveyPreferences(settings)
+
+    internal fun aiQuestionRetryStore(clubId: Long): AiQuestionRetryStore? =
+        userPreferences.getUserId()?.let { memberId ->
+            aiQuestionRetryStoreFactory?.invoke(memberId, clubId) ?: AiQuestionRetryStore(settings, memberId, clubId)
+        }
 
     val appStoreUpdateSession = if (updatePolicyPlatform ==
         UpdatePolicyPlatform.IOS
@@ -193,6 +202,9 @@ class AppContainer(
     )
     val groupRepository: GroupRepository = GroupRepositoryImpl(
         clubApi = apiProvider.clubApi,
+    )
+    val aiParticipantRepository: AiParticipantRepository = AiParticipantRepositoryImpl(
+        api = apiProvider.aiParticipantApi,
     )
     val publicRoomRepository: PublicRoomRepository = PublicRoomRepositoryImpl(
         publicRoomApi = apiProvider.publicRoomApi,

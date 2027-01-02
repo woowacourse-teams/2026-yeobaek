@@ -126,6 +126,8 @@ fun ReaderScreen(
     fontLibrary: ReaderFontLibrary = rememberReaderFontLibrary(),
     telemetry: ReaderTelemetry? = null,
     settingsDialogState: ReaderSettingsDialogState? = null,
+    waitingAiQuestionIds: Set<Long> = emptySet(),
+    aiQuestionRetry: AiQuestionRetryUiState = AiQuestionRetryUiState(),
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
@@ -204,7 +206,10 @@ fun ReaderScreen(
             panelThreadToRecord?.let(actions.onPanelThreadShown)
         }
         LaunchedEffect(notificationSentenceToReveal) {
-            if (notificationSentenceToReveal != null) isCommentPanelCollapsed = false
+            if (notificationSentenceToReveal != null && isCommentPanelCollapsed) {
+                isCommentPanelCollapsed = false
+                actions.onPanelToggled(CommentPanelAction.REOPEN)
+            }
         }
 
         PlatformBackHandler(
@@ -325,7 +330,7 @@ fun ReaderScreen(
             emptyList()
         }
         val sentencesToLoad = if (modalThread == null && !isReaderOverlayVisible) {
-            visibleCommentedSentences
+            visibleCommentedSentences.filterNot { it.sentenceId == panelThread?.sentenceId }
         } else {
             emptyList()
         }
@@ -408,7 +413,10 @@ fun ReaderScreen(
                                 if (areBarsVisible) Res.string.reader_bars_hide else Res.string.reader_bars_show,
                             ),
                             onSentenceClick = { sentence ->
-                                if (showReopenButton) isCommentPanelCollapsed = false
+                                if (showReopenButton) {
+                                    isCommentPanelCollapsed = false
+                                    actions.onPanelToggled(CommentPanelAction.REOPEN)
+                                }
                                 if (panelThread.canOpenSentence(sentence.sentenceId)) {
                                     if (canShowCommentPanel) {
                                         actions.onPanelThreadOpen(sentence)
@@ -454,6 +462,8 @@ fun ReaderScreen(
                                 panelLikeError = panelLikeError,
                                 onPanelLikeErrorConsumed = actions.onPanelLikeErrorConsumed,
                                 isLikeEnabled = isCommentLikeEnabled,
+                                waitingAiQuestionIds = waitingAiQuestionIds,
+                                aiQuestionRetry = aiQuestionRetry,
                                 isThreadVisible = !isReaderOverlayVisible,
                                 readingSessionId = readingSessionId.takeUnless {
                                     modalThread != null || commentSheet?.deletingCommentId != null
@@ -490,7 +500,7 @@ fun ReaderScreen(
                     title = uiState.title,
                     font = displayedUiState.readerSettings.font,
                     author = uiState.author,
-                    isNewComment = uiState.isNewComment,
+                    newCommentCount = uiState.newCommentCount,
                     onBackClick = actions.onBackClick,
                     onTableOfContentsClick = actions.onTableOfContentsClick,
                     onTextSettingClick = actions.onTextSettingClick,
@@ -601,6 +611,8 @@ fun ReaderScreen(
                 actions = commentSheetActions,
                 isLikeEnabled = isCommentLikeEnabled,
                 onGoToText = actions.onMoveToComment,
+                waitingAiQuestionIds = waitingAiQuestionIds,
+                aiQuestionRetry = aiQuestionRetry,
             )
         }
 

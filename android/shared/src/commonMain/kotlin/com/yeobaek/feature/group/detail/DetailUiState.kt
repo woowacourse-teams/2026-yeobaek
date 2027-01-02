@@ -13,4 +13,7 @@ data class DetailUiState(
     val exitState: ExitState = ExitState.Idle,
     val blockState: BlockState = BlockState.Idle,
     val unBlockState: UnBlockState = UnBlockState.Idle,
+    val aiInvite: AiInviteUiState? = null,
+    val aiExpulsion: AiExpulsionUiState? = null,
+    val aiFeedback: String? = null,
 )

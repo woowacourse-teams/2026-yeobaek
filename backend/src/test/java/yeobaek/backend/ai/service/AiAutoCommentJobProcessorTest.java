@@ -28,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.stubbing.Answer;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import yeobaek.backend.ai.domain.AiAutoCommentJob;
@@ -59,6 +60,8 @@ import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.LogCapture;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
+import yeobaek.backend.support.analytics.ClubAnalyticsEvent;
 
 @ExtendWith(MockitoExtension.class)
 class AiAutoCommentJobProcessorTest {
@@ -66,6 +69,8 @@ class AiAutoCommentJobProcessorTest {
     private static final long JOB_ID = 3L;
     private static final int CLAIM_COUNT = 1;
     private static final long AI_PARTICIPANT_ID = 4L;
+    private static final long PERSONA_ID = 13L;
+    private static final long CLUB_ID = 10L;
     private static final long COMMENT_ID = 6L;
     private static final long BOOK_ID = 20L;
     private static final long THIRD_SENTENCE_ID = 103L;
@@ -89,6 +94,8 @@ class AiAutoCommentJobProcessorTest {
     private CommentService commentService;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
     @Mock
     private AiUnusableOutputRecords unusableOutputs;
     @InjectMocks
@@ -151,7 +158,10 @@ class AiAutoCommentJobProcessorTest {
             Passage second = passage(chapter, 2, 102L, "첫 문장이다.");
             Passage third = passage(chapter, 3, THIRD_SENTENCE_ID, "둘째 문장이다.");
             thirdSentence = third.getSentences().getFirst();
-            participant = new AiParticipant(club, new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "따뜻한 말투로 말한다"));
+            var persona = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "따뜻한 말투로 말한다");
+            ReflectionTestUtils.setField(persona, "id", PERSONA_ID);
+            lenient().when(club.getId()).thenReturn(CLUB_ID);
+            participant = new AiParticipant(club, persona);
 
             given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(passages.findRangeByBookId(BOOK_ID, 1, 3)).willReturn(List.of(previous, second, third));
@@ -184,6 +194,8 @@ class AiAutoCommentJobProcessorTest {
 
             verify(commentService).publishAiAutoComment(thirdSentence, participant, new CommentContent(CONTENT));
             verify(jobs).succeed(sameJob(), eq(COMMENT_ID), eq(ORIGIN));
+            verify(eventPublisher).publishEvent(new ClubAnalyticsEvent(CLUB_ID, AnalyticsEvent.aiAutoCommentPublished(
+                    CLUB_ID, THIRD_SENTENCE_ID, COMMENT_ID, PERSONA_ID, AI_PARTICIPANT_ID, JOB_ID)));
         }
 
         @Test

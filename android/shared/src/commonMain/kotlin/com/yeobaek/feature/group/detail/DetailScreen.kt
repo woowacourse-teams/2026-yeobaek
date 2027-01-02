@@ -1,12 +1,16 @@
 package com.yeobaek.feature.group.detail
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -28,6 +32,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.yeobaek.core.analytics.EventResult
 import com.yeobaek.core.common.ScreenState
+import com.yeobaek.core.common.isLandscape
 import com.yeobaek.core.common.shouldCopySnackbar
 import com.yeobaek.core.common.toClipEntry
 import com.yeobaek.core.designsystem.component.ApiErrorContent
@@ -35,6 +40,9 @@ import com.yeobaek.core.designsystem.component.YeobaekButton
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
 import com.yeobaek.core.invitation.InviteLink
 import com.yeobaek.core.invitation.rememberInviteShareSheet
+import com.yeobaek.feature.group.detail.component.AiExpulsionDialog
+import com.yeobaek.feature.group.detail.component.AiInviteEntryCard
+import com.yeobaek.feature.group.detail.component.AiInviteSheet
 import com.yeobaek.feature.group.detail.component.BlockDialog
 import com.yeobaek.feature.group.detail.component.DeleteGroupDialog
 import com.yeobaek.feature.group.detail.component.DetailTopAppBar
@@ -64,6 +72,7 @@ fun DetailScreen(
     onNotificationErrorShown: () -> Unit = {},
     onRetry: () -> Unit = {},
     onRefreshErrorShown: () -> Unit = {},
+    onAiAction: (GroupAiAction) -> Unit = {},
 ) {
     val shareSheet = rememberInviteShareSheet()
     val clipboard = LocalClipboard.current
@@ -88,6 +97,15 @@ fun DetailScreen(
         notificationError?.let {
             snackbarHostState.showSnackbar(it)
             onNotificationErrorShown()
+        }
+    }
+
+    LaunchedEffect(uiState.aiFeedback) {
+        val message = uiState.aiFeedback ?: return@LaunchedEffect
+        onAiAction(GroupAiAction.ConsumeFeedback)
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
         }
     }
 
@@ -204,73 +222,97 @@ fun DetailScreen(
             }
             return@Scaffold
         }
-        Column(
-            modifier = Modifier.padding(innerPadding).fillMaxSize(),
-        ) {
-            // 책 정보
-            GroupBookCard(
-                uri = uiState.bookUiModel.uri,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            ) {
-                GroupBookInfoCard(
-                    title = uiState.bookUiModel.title,
-                    authors = uiState.bookUiModel.author,
-                    currentProgress = uiState.bookUiModel.currentProgress,
+        val landscape = isLandscape()
+        val scrollState = rememberScrollState()
+        BoxWithConstraints(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            val viewportHeight = maxHeight
+            // Short viewports may have no room for participant rows below the fixed cards.
+            val scrollContent = landscape || viewportHeight < 600.dp
+            val contentModifier = if (scrollContent) {
+                Modifier.fillMaxSize().verticalScroll(scrollState).padding(bottom = 16.dp)
+            } else {
+                Modifier.fillMaxSize()
+            }
+            Column(modifier = contentModifier) {
+                // 책 정보
+                GroupBookCard(
+                    uri = uiState.bookUiModel.uri,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    GroupBookInfoCard(
+                        title = uiState.bookUiModel.title,
+                        authors = uiState.bookUiModel.author,
+                        currentProgress = uiState.bookUiModel.currentProgress,
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                AiInviteEntryCard(
+                    onInviteClick = { onAiAction(GroupAiAction.OpenInvite) },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                // 초대 코드 컴포넌트
+                InviteCodeCard(
+                    groupCode = uiState.groupUiModel.groupCode,
+                    onClick = {
+                        onInviteCodeCopy()
+                        coroutineScope.launch {
+                            clipboard.setClipEntry(uiState.groupUiModel.groupCode.toClipEntry())
+                            snackbarHostState.currentSnackbarData?.dismiss()
+
+                            if (shouldCopySnackbar()) {
+                                snackbarHostState.showSnackbar(
+                                    message = "초대 코드를 복사했습니다.",
+                                    duration = SnackbarDuration.Short,
+                                )
+                            }
+                        }
+                    },
+                    onShareClick = {
+                        val code = uiState.groupUiModel.groupCode
+                        val name = uiState.groupUiModel.name.ifBlank { uiState.bookUiModel.title }
+                        val shareId = if (InviteLink.isValidCode(code)) Uuid.random().toString() else null
+                        val result = when {
+                            shareId == null -> EventResult.INVALID
+                            shareSheet.share(InviteLink.shareText(name, code, shareId)) -> EventResult.SUCCESS
+                            else -> EventResult.FAILURE
+                        }
+                        onInviteShareSubmitted(result, shareId)
+                        if (result != EventResult.SUCCESS) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "공유창을 열 수 없어요. 초대코드를 복사해 전달해주세요.",
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                val participantsModifier = if (scrollContent) {
+                    Modifier.heightIn(max = viewportHeight)
+                } else {
+                    Modifier.weight(1f)
+                }
+                // 모임에 참여한 사람들
+                GroupUserCard(
+                    users = uiState.groupUiModel.users,
+                    onClick = {
+                        chooseOtherInfo = it
+                        if (!chooseOtherInfo.blocked) {
+                            showBlockDialog = true
+                        } else {
+                            onUnBlockUser(chooseOtherInfo.id)
+                        }
+                    },
+                    modifier = participantsModifier.padding(horizontal = 16.dp),
+                    aiParticipants = uiState.groupUiModel.aiParticipants,
+                    onExpelAi = { onAiAction(GroupAiAction.OpenExpulsion(it)) },
                 )
             }
-            Spacer(modifier = Modifier.height(24.dp))
-            // 초대 코드 컴포넌트
-            InviteCodeCard(
-                groupCode = uiState.groupUiModel.groupCode,
-                onClick = {
-                    onInviteCodeCopy()
-                    coroutineScope.launch {
-                        clipboard.setClipEntry(uiState.groupUiModel.groupCode.toClipEntry())
-                        snackbarHostState.currentSnackbarData?.dismiss()
-
-                        if (shouldCopySnackbar()) {
-                            snackbarHostState.showSnackbar(
-                                message = "초대 코드를 복사했습니다.",
-                                duration = SnackbarDuration.Short,
-                            )
-                        }
-                    }
-                },
-                onShareClick = {
-                    val code = uiState.groupUiModel.groupCode
-                    val name = uiState.groupUiModel.name.ifBlank { uiState.bookUiModel.title }
-                    val shareId = if (InviteLink.isValidCode(code)) Uuid.random().toString() else null
-                    val result = when {
-                        shareId == null -> EventResult.INVALID
-                        shareSheet.share(InviteLink.shareText(name, code, shareId)) -> EventResult.SUCCESS
-                        else -> EventResult.FAILURE
-                    }
-                    onInviteShareSubmitted(result, shareId)
-                    if (result != EventResult.SUCCESS) {
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                "공유창을 열 수 없어요. 초대코드를 복사해 전달해주세요.",
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            // 모임에 참여한 사람들
-            GroupUserCard(
-                users = uiState.groupUiModel.users,
-                onClick = {
-                    chooseOtherInfo = it
-                    if (!chooseOtherInfo.blocked) {
-                        showBlockDialog = true
-                    } else {
-                        onUnBlockUser(chooseOtherInfo.id)
-                    }
-                },
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
         }
+        uiState.aiInvite?.let { AiInviteSheet(it, onAiAction) }
+        uiState.aiExpulsion?.let { AiExpulsionDialog(it, onAiAction) }
         if (showDeleteDialog) {
             DeleteGroupDialog(
                 onDismissRequest = { showDeleteDialog = false },

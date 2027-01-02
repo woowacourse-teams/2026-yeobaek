@@ -11,13 +11,19 @@ sealed interface CommentSubmissionState {
         val content: String,
         val previousCommentIds: List<Long>,
         val editedCommentId: Long?,
+        val questionTargetAiParticipantId: Long? = null,
     ) : CommentSubmissionState
 
     class Failed private constructor(val error: ApiErrorUi) : CommentSubmissionState {
         companion object {
             internal fun from(error: ApiErrorUi, request: Submitting): CommentSubmissionState =
                 when (error.recovery) {
-                    ApiRecovery.CHECK_RESULT -> AwaitingResult(request.content, request.previousCommentIds)
+                    ApiRecovery.CHECK_RESULT -> AwaitingResult(
+                        request.content,
+                        request.previousCommentIds,
+                        request.questionTargetAiParticipantId,
+                    )
+
                     ApiRecovery.RETRY, ApiRecovery.EDIT_INPUT, ApiRecovery.GO_BACK -> Failed(error)
                 }
         }
@@ -26,6 +32,7 @@ sealed interface CommentSubmissionState {
     data class AwaitingResult(
         val content: String,
         val previousCommentIds: List<Long>,
+        val questionTargetAiParticipantId: Long? = null,
     ) : CommentSubmissionState
 }
 

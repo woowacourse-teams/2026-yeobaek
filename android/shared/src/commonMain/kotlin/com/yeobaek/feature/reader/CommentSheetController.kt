@@ -8,11 +8,18 @@ import com.yeobaek.core.analytics.CommentCollectionCardContext
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.analytics.EventResult
+import com.yeobaek.core.common.ApiErrorUi
+import com.yeobaek.core.common.ApiRecovery
 import com.yeobaek.core.common.apiError
 import com.yeobaek.core.crashlytics.CrashContext
 import com.yeobaek.core.crashlytics.CrashLogLevel
 import com.yeobaek.core.crashlytics.CrashOperation
+import com.yeobaek.core.network.ApiException
 import com.yeobaek.core.network.CrashReporter
+import com.yeobaek.data.local.AiQuestionRetryStore
+import com.yeobaek.data.model.AiParticipantModel
+import com.yeobaek.data.model.AiReplyLookupResult
+import com.yeobaek.data.model.AiReplyStatus
 import com.yeobaek.data.model.CommentLikeModel
 import com.yeobaek.data.model.CommentModel
 import com.yeobaek.data.model.CommentSpace
@@ -46,6 +53,9 @@ class CommentSheetController(
     private val analytics: CommentSheetAnalytics,
     private val isCommentLikeEnabled: () -> Boolean,
     private val isPanelLikePending: (Long) -> Boolean,
+    aiQuestionRetryStore: AiQuestionRetryStore? = null,
+    private val panelCommentsFor: (Long) -> List<CommentUiModel>? = { null },
+    private val onAiReplyOutsideSheet: (Long, Long, AiReplyLookupResult) -> Int? = { _, _, _ -> null },
 ) {
     var uiState by mutableStateOf<CommentSheetUiState?>(null)
         private set
@@ -57,6 +67,22 @@ class CommentSheetController(
     private val composeStarts = mutableSetOf<Pair<String?, CommentPresentation>>()
     private val likeRequests = mutableSetOf<Long>()
     private val submissionSavedState = CommentSubmissionSavedState(savedStateHandle)
+    private val aiReplyRequests = ReaderAiReplyRequests(scope, commentRepository::awaitAiReply, ::applyAiReplyResult)
+    private val aiQuestionRetry =
+        ReaderAiQuestionRetry(scope, commentRepository, aiQuestionRetryStore, ::recordFailure)
+    private var activeAiParticipants by mutableStateOf<List<AiParticipantModel>>(emptyList())
+    private var panelClosed = false
+    private var panelCloseVersion = 0L
+    private var leavingReader = false
+
+    val waitingAiQuestionIds: Set<Long>
+        get() = aiReplyRequests.waitingQuestionIds
+
+    val aiQuestionRetryUiState: AiQuestionRetryUiState
+        get() = AiQuestionRetryUiState(
+            participantIds = activeAiParticipants.map { it.aiParticipantId }.toSet(),
+            retryingQuestionIds = aiQuestionRetry.retryingQuestionIds,
+        )
 
     val pendingRestoreSentenceId: Long?
         get() = savedStateHandle[SHEET_SENTENCE_ID_KEY]
@@ -69,6 +95,30 @@ class CommentSheetController(
 
     val collectionFilter: String?
         get() = savedStateHandle[SHEET_COLLECTION_FILTER_KEY]
+
+    fun setAiParticipants(participants: List<AiParticipantModel>) {
+        activeAiParticipants = if (commentSpace is CommentSpace.Group) participants else emptyList()
+        val sheet = uiState ?: return
+        uiState = sheet.copy(
+            aiParticipants = activeAiParticipants,
+            questionTargetAiParticipantId = availableAiParticipantId(sheet.questionTargetAiParticipantId),
+        )
+        persistDraft()
+    }
+
+    fun selectAiQuestionTarget(aiParticipantId: Long?) {
+        val sheet = uiState?.takeIf { it.canSelectAiQuestionTarget } ?: return
+        if (aiParticipantId == sheet.questionTargetAiParticipantId ||
+            aiParticipantId != availableAiParticipantId(aiParticipantId)
+        ) {
+            return
+        }
+        uiState = sheet.copy(
+            questionTargetAiParticipantId = aiParticipantId,
+            submission = sheet.submission.afterInputChanged(),
+        )
+        persistDraft()
+    }
 
     fun open(
         sentence: SentenceUiModel,
@@ -126,6 +176,8 @@ class CommentSheetController(
             scrollToLatestPending = savedStateHandle[SHEET_SCROLL_TO_LATEST_KEY] ?: false,
             isLoading = true,
             openedInPanel = savedStateHandle[SHEET_OPENED_IN_PANEL_KEY] ?: false,
+            aiParticipants = activeAiParticipants,
+            questionTargetAiParticipantId = availableAiParticipantId(savedStateHandle[SHEET_AI_TARGET_KEY]),
         )
         persistDraft()
         loadComments(sentence.sentenceId)
@@ -162,6 +214,23 @@ class CommentSheetController(
         }
         cancelLoad()
         loadComments(sentenceId, isRefresh = true)
+    }
+
+    fun onPanelClosed() {
+        panelClosed = true
+        panelCloseVersion++
+        aiReplyRequests.cancelAll()
+        if (uiState?.openedInPanel == true) cancelLoad()
+    }
+
+    fun onPanelReopened() {
+        panelClosed = false
+        uiState?.takeIf { it.openedInPanel }?.let { refresh(it.sentenceId) }
+    }
+
+    fun onReaderClosed() {
+        leavingReader = true
+        aiReplyRequests.cancelAll()
     }
 
     fun consumeScrollToLatest(sentenceId: Long) {
@@ -211,6 +280,7 @@ class CommentSheetController(
             scrollToLatestPending = scrollToLatest,
             isLoading = cachedComments == null,
             openedInPanel = openedInPanel,
+            aiParticipants = activeAiParticipants,
         )
         sheetVersion++
         savedStateHandle[SHEET_SENTENCE_ID_KEY] = sentenceId
@@ -246,13 +316,14 @@ class CommentSheetController(
                 currentCoroutineContext().ensureActive()
                 if (uiState?.sentenceId != sentenceId) return@launch
 
+                val visibleComments = visibleCommentsAfterAiRetry(sentenceId, comments)
                 updateSheet(
                     sentenceId = sentenceId,
                     isWaiting = { sheet -> isRefresh || sheet.isLoading },
                 ) { sheet ->
-                    sheet.withCommentsLoaded(comments)
+                    sheet.withCommentsLoaded(visibleComments)
                 }
-                if (isRefresh) onCommentCountChanged(sentenceId, comments.size)
+                if (isRefresh) onCommentCountChanged(sentenceId, visibleComments.size)
                 onCommentsViewed(sentenceId)
                 track(
                     operation = CrashOperation.COMMENTS_LOADED,
@@ -294,6 +365,7 @@ class CommentSheetController(
     fun dismiss() {
         cancelLoad()
         refreshPending = false
+        uiState?.takeUnless { it.openedInPanel }?.let { aiReplyRequests.cancelSentence(it.sentenceId) }
         uiState?.takeUnless { it.isPanelDeleteOnly }?.let { sheet ->
             analytics.sheetClosed(
                 commentCount = sheet.comments.size,
@@ -320,6 +392,7 @@ class CommentSheetController(
         savedStateHandle.remove<Int>(SHEET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<Int>(SHEET_TARGET_PASSAGE_SEQUENCE_KEY)
         savedStateHandle.remove<String>(SHEET_INPUT_KEY)
+        savedStateHandle.remove<Long>(SHEET_AI_TARGET_KEY)
         submissionSavedState.clear()
         savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         savedStateHandle.remove<Boolean>(SHEET_SCROLL_TO_LATEST_KEY)
@@ -344,6 +417,7 @@ class CommentSheetController(
     }
 
     fun startEditing(commentId: Long) {
+        if (commentId in aiQuestionRetry.retryingQuestionIds) return
         val sheet = uiState ?: return
         if (sheet.isSubmitting || sheet.isDeleting || sheet.submission is CommentSubmissionState.AwaitingResult) return
         val comment = sheet.findMyComment(commentId) ?: return
@@ -379,6 +453,7 @@ class CommentSheetController(
     }
 
     fun requestDelete(commentId: Long) {
+        if (commentId in aiQuestionRetry.retryingQuestionIds) return
         val sheet = uiState ?: return
         if (sheet.isSubmitting || sheet.isDeleting) return
         if (sheet.findMyComment(commentId) == null) return
@@ -391,6 +466,7 @@ class CommentSheetController(
     }
 
     fun requestPanelDelete(sentence: SentenceUiModel, comments: List<CommentUiModel>, commentId: Long) {
+        if (commentId in aiQuestionRetry.retryingQuestionIds) return
         if (uiState?.canSwitchSentence == false || comments.none { it.commentId == commentId && it.isMine }) return
 
         dismiss()
@@ -509,6 +585,7 @@ class CommentSheetController(
                 it.commentId
             },
             editingCommentId,
+            questionTargetAiParticipantId = sheet.questionTargetAiParticipantId.takeIf { editingCommentId == null },
         )
 
         prepareMutation()
@@ -530,6 +607,7 @@ class CommentSheetController(
                         space = commentSpace,
                         sentenceId = sheet.sentenceId,
                         content = content,
+                        questionTargetAiParticipantId = submission.questionTargetAiParticipantId,
                     )
                 } else {
                     commentRepository.updateComment(editingCommentId, content)
@@ -555,6 +633,15 @@ class CommentSheetController(
                 if (updated != null) {
                     didSubmitInSheet = true
                     if (editingCommentId == null) composeStarts.clear()
+                    val group = commentSpace as? CommentSpace.Group
+                    if (group != null &&
+                        submission.questionTargetAiParticipantId != null &&
+                        savedComment.aiReplyStatus == AiReplyStatus.PENDING &&
+                        !leavingReader &&
+                        !(updated.openedInPanel && panelClosed)
+                    ) {
+                        aiReplyRequests.start(group.groupId, sheet.sentenceId, savedComment.commentId)
+                    }
                 }
                 analytics.submitted(
                     sentenceId = sheet.sentenceId,
@@ -566,7 +653,7 @@ class CommentSheetController(
                     presentation = presentation,
                     readingSessionId = readingSessionId,
                 )
-                if (updated != null && sheet.openedInPanel) {
+                if (updated?.openedInPanel == true) {
                     dismiss()
                 }
             } catch (exception: CancellationException) {
@@ -587,23 +674,100 @@ class CommentSheetController(
                     presentation = presentation,
                     readingSessionId = readingSessionId,
                 )
-                val error = exception.apiError(
-                    "댓글을 저장하지 못했어요. 다시 시도해 주세요.",
-                    checkCreationResult = editingCommentId == null,
-                    inputRequest = true,
-                )
+                val unavailableAiId = submission.questionTargetAiParticipantId
+                    .takeIf { (exception as? ApiException)?.code == "AI_PARTICIPANT_NOT_FOUND" }
+                val error = if (unavailableAiId != null) {
+                    activeAiParticipants = activeAiParticipants.filterNot { it.aiParticipantId == unavailableAiId }
+                    ApiErrorUi("선택한 AI가 모임에 참여하고 있지 않아요.", ApiRecovery.EDIT_INPUT)
+                } else {
+                    exception.apiError(
+                        "댓글을 저장하지 못했어요. 다시 시도해 주세요.",
+                        checkCreationResult = editingCommentId == null,
+                        inputRequest = true,
+                    )
+                }
                 updateSheet(
                     sentenceId = sheet.sentenceId,
                     isWaiting = { currentSheet -> sheetVersion == requestSheetVersion && currentSheet.isSubmitting },
                 ) { currentSheet ->
                     currentSheet.copy(
                         submission = CommentSubmissionState.Failed.from(error, submission),
+                        aiParticipants = activeAiParticipants,
+                        questionTargetAiParticipantId =
+                            availableAiParticipantId(currentSheet.questionTargetAiParticipantId),
                     )
                 }
             } finally {
                 refreshAfterMutation(sheet.sentenceId)
             }
         }
+    }
+
+    fun retryAiQuestion(sentenceId: Long, questionId: Long) {
+        val group = commentSpace as? CommentSpace.Group ?: return
+        val sheet = uiState?.takeIf { it.sentenceId == sentenceId }
+        if (leavingReader || sheet?.editingCommentId == questionId || sheet?.deletingCommentId == questionId) return
+        val inPanel = sheet?.openedInPanel ?: true
+        if (inPanel && panelClosed) return
+        val comments = sheet?.comments ?: panelCommentsFor(sentenceId) ?: return
+        val question = comments.firstOrNull { it.commentId == questionId } ?: return
+        if (!aiQuestionRetryUiState.canRetry(question)) return
+        val requestSheetVersion = sheetVersion
+        val requestPanelCloseVersion = panelCloseVersion
+
+        aiQuestionRetry.start(
+            group = group,
+            sentenceId = sentenceId,
+            question = question,
+            thread = comments,
+            onRegistered = { replacement, newlyRegistered ->
+                replaceAiQuestion(sentenceId, questionId, replacement, comments)
+                val isStillVisible = if (inPanel) {
+                    !panelClosed
+                } else {
+                    uiState?.sentenceId == sentenceId && sheetVersion == requestSheetVersion
+                }
+                if (newlyRegistered &&
+                    isStillVisible &&
+                    panelCloseVersion == requestPanelCloseVersion &&
+                    !leavingReader &&
+                    replacement.aiReplyStatus == AiReplyStatus.PENDING
+                ) {
+                    aiReplyRequests.start(group.groupId, sentenceId, replacement.commentId)
+                }
+            },
+            onParticipantMissing = { target ->
+                setAiParticipants(activeAiParticipants.filterNot { it.aiParticipantId == target })
+            },
+        )
+    }
+
+    internal fun visibleCommentsAfterAiRetry(sentenceId: Long, comments: List<CommentUiModel>): List<CommentUiModel> =
+        aiQuestionRetry.onCommentsLoaded(sentenceId, comments)
+
+    private fun replaceAiQuestion(
+        sentenceId: Long,
+        questionId: Long,
+        replacement: CommentUiModel,
+        originalThread: List<CommentUiModel>,
+    ) {
+        val sheet = uiState?.takeIf { it.sentenceId == sentenceId }
+        val comments = sheet?.takeUnless { it.isLoading }?.comments ?: panelCommentsFor(sentenceId) ?: originalThread
+        val remaining = comments.filterNot { it.commentId == questionId }
+        val updated = if (remaining.any { it.commentId == replacement.commentId }) {
+            remaining
+        } else {
+            (remaining + replacement).sortedBy { it.createdAt }
+        }
+        if (sheet != null) {
+            cancelLoad()
+            updateSheet(sentenceId, isWaiting = { true }) {
+                it.copy(comments = updated, isLoading = false, loadError = null)
+            }
+        } else {
+            onCommentsUpdated(sentenceId, updated)
+        }
+        if (updated.size != comments.size) onCommentCountChanged(sentenceId, updated.size)
     }
 
     fun report(commentId: Long) {
@@ -805,12 +969,33 @@ class CommentSheetController(
     private fun persistDraft() {
         val sheet = uiState?.takeUnless { it.isPanelDeleteOnly } ?: return
         savedStateHandle[SHEET_INPUT_KEY] = sheet.input
+        savedStateHandle[SHEET_AI_TARGET_KEY] = sheet.questionTargetAiParticipantId
         submissionSavedState.save(sheet.submission)
         if (sheet.editingCommentId == null) {
             savedStateHandle.remove<Long>(SHEET_EDITING_COMMENT_ID_KEY)
         } else {
             savedStateHandle[SHEET_EDITING_COMMENT_ID_KEY] = sheet.editingCommentId
         }
+    }
+
+    private fun availableAiParticipantId(aiParticipantId: Long?): Long? =
+        aiParticipantId?.takeIf { id -> activeAiParticipants.any { it.aiParticipantId == id } }
+
+    private fun applyAiReplyResult(sentenceId: Long, questionId: Long, result: AiReplyLookupResult) {
+        val sheet = uiState?.takeIf { current ->
+            current.sentenceId == sentenceId && current.comments.any { it.commentId == questionId }
+        }
+        if (sheet == null) {
+            onAiReplyOutsideSheet(sentenceId, questionId, result)?.let { onCommentCountChanged(sentenceId, it) }
+            return
+        }
+        val comments = sheet.comments.withAiReplyResult(questionId, result)
+        if (comments == sheet.comments) return
+        cancelLoad()
+        updateSheet(sentenceId, isWaiting = { true }) {
+            it.copy(comments = comments, isLoading = false, loadError = null)
+        }
+        if (comments.size != sheet.comments.size) onCommentCountChanged(sentenceId, comments.size)
     }
 
     private fun cancelLoad() {
@@ -864,6 +1049,7 @@ class CommentSheetController(
         const val SHEET_PASSAGE_SEQUENCE_KEY = "commentSheetPassageSequence"
         const val SHEET_TARGET_PASSAGE_SEQUENCE_KEY = "commentSheetTargetPassageSequence"
         const val SHEET_INPUT_KEY = "commentSheetInput"
+        const val SHEET_AI_TARGET_KEY = "commentSheetAiParticipantId"
         const val SHEET_EDITING_COMMENT_ID_KEY = "commentSheetEditingCommentId"
         const val SHEET_SCROLL_TO_LATEST_KEY = "commentSheetScrollToLatest"
     }
@@ -899,10 +1085,10 @@ internal fun CommentSheetUiState.withCommentSaved(
     } else {
         comments.map { comment ->
             if (comment.commentId == editedCommentId) {
-                savedComment.copy(
-                    likeCount = comment.likeCount,
-                    likedByMe = comment.likedByMe,
-                    isLikePending = comment.isLikePending,
+                comment.copy(
+                    nickname = savedComment.nickname,
+                    content = savedComment.content,
+                    updatedAt = savedComment.updatedAt,
                 )
             } else {
                 comment

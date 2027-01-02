@@ -23,7 +23,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         updatePolicySource: IOSRealtimeUpdatePolicySource(
             source: IOSFirebaseUpdatePolicySource(isDebug: isDebug)
         ),
-        updatePolicyPlatform: .ios
+        updatePolicyPlatform: .ios,
+        aiQuestionRetryStoreFactory: nil
     )
 
     private var isDebug: Bool {

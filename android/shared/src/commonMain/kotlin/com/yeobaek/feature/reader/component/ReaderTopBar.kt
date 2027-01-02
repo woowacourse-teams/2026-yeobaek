@@ -5,6 +5,7 @@ import android.shared.generated.resources.ic_back_arrow
 import android.shared.generated.resources.ic_comment
 import android.shared.generated.resources.ic_settings
 import android.shared.generated.resources.ic_table_of_contents
+import android.shared.generated.resources.reader_new_comment_count_status
 import android.shared.generated.resources.reader_text_settings_open
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -39,7 +42,7 @@ import org.jetbrains.compose.resources.stringResource
 fun ReaderTopBar(
     title: String,
     author: String,
-    isNewComment: Boolean,
+    newCommentCount: Int,
     onBackClick: () -> Unit,
     onTableOfContentsClick: () -> Unit,
     onTextSettingClick: () -> Unit,
@@ -49,6 +52,7 @@ fun ReaderTopBar(
     font: ReaderFont = ReaderFont.Default,
 ) {
     val fontFamily = readerFontFamily(font)
+    val newCommentStatus = stringResource(Res.string.reader_new_comment_count_status, newCommentCount)
     CenterAlignedTopAppBar(
         modifier = modifier,
         windowInsets = windowInsets,
@@ -106,7 +110,9 @@ fun ReaderTopBar(
 
                 IconButton(
                     onClick = onCommentCollectionsClick,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(40.dp).semantics {
+                        if (newCommentCount > 0) stateDescription = newCommentStatus
+                    },
                 ) {
                     Box(modifier = Modifier.size(24.dp)) {
                         Icon(
@@ -114,7 +120,7 @@ fun ReaderTopBar(
                             contentDescription = "댓글 모아보기 열기",
                             modifier = Modifier.size(24.dp),
                         )
-                        if (isNewComment) {
+                        if (newCommentCount > 0) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -151,7 +157,7 @@ private fun ReaderTopBarPreview() {
         ReaderTopBar(
             title = "데미안",
             author = "헤르만 헤세",
-            isNewComment = true,
+            newCommentCount = 2,
             onBackClick = {},
             onTableOfContentsClick = {},
             onTextSettingClick = {},

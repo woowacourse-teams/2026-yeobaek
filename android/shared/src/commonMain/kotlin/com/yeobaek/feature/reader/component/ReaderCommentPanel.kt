@@ -5,6 +5,7 @@ import android.shared.generated.resources.ic_close
 import android.shared.generated.resources.ic_reader_comment_panel
 import android.shared.generated.resources.reader_cancel_sentence_comment
 import android.shared.generated.resources.reader_comment_list_empty_message
+import android.shared.generated.resources.reader_reload_sentence_comments
 import android.shared.generated.resources.reader_sentence_comment_group_count
 import android.shared.generated.resources.reader_sentence_comments_close
 import android.shared.generated.resources.reader_sentence_comments_open
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.designsystem.component.LoadingContent
 import com.yeobaek.core.readersettings.ReaderLayout
+import com.yeobaek.feature.reader.AiQuestionRetryUiState
 import com.yeobaek.feature.reader.CommentSheetActions
 import com.yeobaek.feature.reader.CommentSheetUiState
 import com.yeobaek.feature.reader.ReaderPanelCommentAction
@@ -97,6 +99,8 @@ fun ReaderCommentPanel(
     isThreadVisible: Boolean,
     readingSessionId: String?,
     onContentsShown: () -> Unit,
+    waitingAiQuestionIds: Set<Long> = emptySet(),
+    aiQuestionRetry: AiQuestionRetryUiState = AiQuestionRetryUiState(),
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -119,6 +123,18 @@ fun ReaderCommentPanel(
         )
     }
     val currentGroups by rememberUpdatedState(groups)
+    val aiComments: Map<Any, AiCommentExposure> = remember(groups) {
+        groups.flatMap { group -> group.comments.mapNotNull { it.aiExposure(group.sentence.sentenceId) } }
+            .associateBy { panelCommentKey(it.commentId) }
+    }
+    TrackAiCommentExposure(
+        listState = listState,
+        isVisible = isThreadVisible,
+        commentsByKey = aiComments,
+        onShown = {
+            actions.onAiCommentShown(it.sentenceId, it.commentId, it.aiParticipantId, CommentPresentation.SIDE_PANEL)
+        },
+    )
     val selectedIndex = groups.indexOfFirst { it.activeThread != null }
     val selectedGroup = groups.getOrNull(selectedIndex)
     val selectedStart = if (selectedIndex >= 0) groups.take(selectedIndex).sumOf { it.itemCount } else 0
@@ -296,6 +312,13 @@ fun ReaderCommentPanel(
                                     },
                                     modifier = Modifier.padding(bottom = if (isBeforeWriteAction) 6.dp else 12.dp),
                                     reserveLikeCountSpace = true,
+                                    isWaitingForAiReply = comment.commentId in waitingAiQuestionIds,
+                                    onRetryAiQuestion = if (aiQuestionRetry.canRetry(comment)) {
+                                        { actions.onRetryAiQuestion(id, comment.commentId) }
+                                    } else {
+                                        null
+                                    },
+                                    isRetryingAiQuestion = comment.commentId in aiQuestionRetry.retryingQuestionIds,
                                 )
                             }
                         }
@@ -315,6 +338,8 @@ fun ReaderCommentPanel(
                                             font = layout.font,
                                             modifier = Modifier.padding(bottom = 12.dp),
                                         )
+                                    }
+                                    if (!hasComments || group.loadError != null) {
                                         PanelCommentStatus(group) {
                                             if (active == null) onPreviewRetry(id) else actions.onRetry()
                                         }
@@ -418,6 +443,16 @@ private data class PanelCommentGroup(
     val comments: List<CommentUiModel> =
         activeThread?.comments ?: (preview as? ReaderPanelThread.Loaded)?.comments.orEmpty()
 
+    val loadError = if (activeThread != null) {
+        activeThread.loadError
+    } else {
+        when (preview) {
+            is ReaderPanelThread.Loaded -> preview.refreshError
+            is ReaderPanelThread.Failed -> preview.error
+            null -> null
+        }
+    }
+
     val quoteKey = "sentence-${sentence.sentenceId}"
     val writingKey = if (comments.isEmpty()) quoteKey else "action-${sentence.sentenceId}"
     val itemCount = if (comments.isEmpty()) 1 else 2 + comments.size
@@ -445,11 +480,7 @@ private fun List<PanelCommentGroup>.itemIndexOf(key: Any): Int? {
 private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
     val active = group.activeThread
     val isLoading = active?.isLoading ?: (group.preview == null)
-    val error = if (active == null) {
-        (group.preview as? ReaderPanelThread.Failed)?.error
-    } else {
-        active.loadError
-    }
+    val error = group.loadError
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -462,6 +493,7 @@ private fun PanelCommentStatus(group: PanelCommentGroup, onRetry: () -> Unit) {
                 onRetry,
                 Modifier.fillMaxWidth(),
                 canRetry = error.canRetry,
+                retryText = stringResource(Res.string.reader_reload_sentence_comments),
             )
 
             else -> CommentListMessage(stringResource(Res.string.reader_comment_list_empty_message))

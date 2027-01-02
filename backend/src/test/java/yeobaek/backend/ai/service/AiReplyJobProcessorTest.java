@@ -27,6 +27,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import yeobaek.backend.ai.domain.AiGenerationAttempts;
@@ -42,6 +43,7 @@ import yeobaek.backend.book.domain.AuthorBook;
 import yeobaek.backend.book.domain.Book;
 import yeobaek.backend.book.domain.Chapter;
 import yeobaek.backend.book.domain.Passage;
+import yeobaek.backend.book.domain.Sentence;
 import yeobaek.backend.book.domain.vo.AuthorName;
 import yeobaek.backend.book.domain.vo.BookTitle;
 import yeobaek.backend.book.domain.vo.ChapterTitle;
@@ -56,6 +58,8 @@ import yeobaek.backend.comment.service.CommentService;
 import yeobaek.backend.support.BadRequestException;
 import yeobaek.backend.support.ErrorCode;
 import yeobaek.backend.support.LogCapture;
+import yeobaek.backend.support.analytics.AnalyticsEvent;
+import yeobaek.backend.support.analytics.ClubAnalyticsEvent;
 
 @ExtendWith(MockitoExtension.class)
 class AiReplyJobProcessorTest {
@@ -63,7 +67,10 @@ class AiReplyJobProcessorTest {
     private static final long JOB_ID = 3L;
     private static final int CLAIM_COUNT = 1;
     private static final long AI_PARTICIPANT_ID = 4L;
+    private static final long PERSONA_ID = 13L;
+    private static final long CLUB_ID = 10L;
     private static final long QUESTION_COMMENT_ID = 5L;
+    private static final long SENTENCE_ID = 100L;
     private static final long REPLY_COMMENT_ID = 6L;
     private static final long BOOK_ID = 20L;
     private static final int PREVIOUS_PASSAGE_SEQUENCE = 1;
@@ -90,6 +97,8 @@ class AiReplyJobProcessorTest {
     private CommentService commentService;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
     @Mock
     private AiUnusableOutputRecords unusableOutputs;
     @InjectMocks
@@ -146,7 +155,11 @@ class AiReplyJobProcessorTest {
             Passage previous = passage(chapter, PREVIOUS_PASSAGE_SEQUENCE, "앞 문단");
             Passage current = passage(chapter, QUESTION_PASSAGE_SEQUENCE, "질문 대상 문장");
             Passage next = passage(chapter, NEXT_PASSAGE_SEQUENCE, "뒤 문단");
-            participant = new AiParticipant(club, new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "따뜻한 말투로 답한다"));
+            var persona = new AiPersona("독서 친구", "123e4567-e89b-12d3-a456-426614174000", "따뜻한 말투로 답한다");
+            ReflectionTestUtils.setField(persona, "id", PERSONA_ID);
+            ReflectionTestUtils.setField(current.getSentences().getFirst(), "id", SENTENCE_ID);
+            lenient().when(club.getId()).thenReturn(CLUB_ID);
+            participant = new AiParticipant(club, persona);
 
             given(participants.findParticipantById(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(comments.findById(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));
@@ -516,6 +529,8 @@ class AiReplyJobProcessorTest {
 
                 verify(commentService).publishAiReply(question, participant, ANSWER);
                 verify(jobs).succeed(sameJob(), eq(REPLY_COMMENT_ID), eq(GENERATED.origin()));
+                verify(eventPublisher).publishEvent(new ClubAnalyticsEvent(CLUB_ID, AnalyticsEvent.aiReplyPublished(
+                        CLUB_ID, SENTENCE_ID, REPLY_COMMENT_ID, PERSONA_ID, AI_PARTICIPANT_ID, QUESTION_COMMENT_ID)));
             }
 
             @Test
@@ -683,7 +698,14 @@ class AiReplyJobProcessorTest {
          */
         @Test
         @DisplayName("실패한 작업에 제출한 응답을 워커와 같은 경로로 게시하고 완료를 기록한다")
-        void publishesSubmittedResponse(@Mock Comment reply) {
+        void publishesSubmittedResponse(@Mock Comment reply, @Mock Club club, @Mock AiPersona persona,
+                                        @Mock Sentence sentence) {
+            given(participant.getClub()).willReturn(club);
+            given(club.getId()).willReturn(CLUB_ID);
+            given(participant.getPersona()).willReturn(persona);
+            given(persona.getId()).willReturn(PERSONA_ID);
+            given(question.getSentence()).willReturn(sentence);
+            given(sentence.getId()).willReturn(SENTENCE_ID);
             given(participants.findParticipantByIdForUpdate(AI_PARTICIPANT_ID)).willReturn(Optional.of(participant));
             given(jobs.lockForPublication(sameJob())).willReturn(AiReplyJob.Status.FAILED);
             given(comments.findByIdForUpdate(QUESTION_COMMENT_ID)).willReturn(Optional.of(question));

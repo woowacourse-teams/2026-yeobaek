@@ -4,6 +4,7 @@ import com.yeobaek.core.analytics.CommentPresentation
 import com.yeobaek.core.analytics.CommentSheetSource
 import com.yeobaek.core.common.ApiErrorUi
 import com.yeobaek.core.common.ApiRecovery
+import com.yeobaek.data.model.AiParticipantModel
 import com.yeobaek.feature.reader.model.CommentUiModel
 
 data class CommentSheetUiState(
@@ -25,11 +26,23 @@ data class CommentSheetUiState(
     val reportState: ReportState = ReportState.Idle,
     val openedInPanel: Boolean = false,
     val isPanelDeleteOnly: Boolean = false,
+    val aiParticipants: List<AiParticipantModel> = emptyList(),
+    val questionTargetAiParticipantId: Long? = null,
 ) {
     val isSubmitting: Boolean get() = submission is CommentSubmissionState.Submitting
 
     val canSwitchSentence: Boolean
         get() = input.isEmpty() && editingCommentId == null && deletingCommentId == null && !isSubmitting && !isDeleting
+
+    val canSelectAiQuestionTarget: Boolean
+        get() = aiParticipants.isNotEmpty() &&
+            editingCommentId == null &&
+            !isPanelDeleteOnly &&
+            !isSubmitting &&
+            !isDeleting &&
+            !isLoading &&
+            loadError == null &&
+            submission !is CommentSubmissionState.AwaitingResult
 }
 
 sealed class ReportState {
@@ -43,7 +56,10 @@ internal fun CommentSheetUiState.withCommentsLoaded(comments: List<CommentUiMode
     val pending = submission as? CommentSubmissionState.AwaitingResult
     val creationConfirmed = pending != null &&
         comments.any {
-            it.isMine && it.content == pending.content && it.commentId !in pending.previousCommentIds
+            it.isMine &&
+                it.content == pending.content &&
+                it.questionTargetAiParticipantId == pending.questionTargetAiParticipantId &&
+                it.commentId !in pending.previousCommentIds
         }
     return copy(
         comments = comments,
@@ -78,4 +94,12 @@ class CommentSheetActions(
     val onLikeErrorConsumed: () -> Unit,
     val onContentsShown: (Long) -> Unit = {},
     val onComposeStarted: (Long, CommentPresentation) -> Unit = { _, _ -> },
+    val onAiQuestionTargetSelected: (Long?) -> Unit = {},
+    val onRetryAiQuestion: (sentenceId: Long, questionId: Long) -> Unit = { _, _ -> },
+    val onAiCommentShown: (
+        sentenceId: Long,
+        commentId: Long,
+        aiParticipantId: Long,
+        presentation: CommentPresentation,
+    ) -> Unit = { _, _, _, _ -> },
 )

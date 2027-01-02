@@ -1,7 +1,9 @@
 package com.yeobaek.feature.reader.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,14 +26,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yeobaek.core.designsystem.component.AiPersonaAvatar
+import com.yeobaek.core.designsystem.component.AiPersonaBadge
 import com.yeobaek.core.designsystem.theme.YeobaekTheme
+import com.yeobaek.data.model.AiReplyStatus
+import com.yeobaek.data.model.CommentWriterType
 import com.yeobaek.feature.reader.model.CommentUiModel
 
 @Composable
@@ -43,6 +53,9 @@ fun CommentItem(
     onLike: () -> Unit,
     modifier: Modifier = Modifier,
     reserveLikeCountSpace: Boolean = false,
+    isWaitingForAiReply: Boolean = false,
+    onRetryAiQuestion: (() -> Unit)? = null,
+    isRetryingAiQuestion: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     var isMenuExpanded by remember(comment.commentId) {
@@ -83,22 +96,29 @@ fun CommentItem(
             .fillMaxWidth()
             .then(commentGestures),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            CommentContent(
-                comment = comment,
-                modifier = Modifier.weight(1f),
-            )
-            CommentActions(
-                likedByMe = comment.likedByMe,
-                likeCount = comment.likeCount,
-                isLikeEnabled = isLikeEnabled,
-                onMenuClick = { isMenuExpanded = true },
-                onLike = onLike,
-                menuButtonDescription = menuButtonDescription,
-                modifier = Modifier.padding(end = 16.dp),
-                reserveLikeCountSpace = reserveLikeCountSpace,
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth()) {
+                CommentContent(
+                    comment = comment,
+                    modifier = Modifier.weight(1f),
+                )
+                CommentActions(
+                    likedByMe = comment.likedByMe,
+                    likeCount = comment.likeCount,
+                    isLikeEnabled = isLikeEnabled,
+                    onMenuClick = { isMenuExpanded = true },
+                    onLike = onLike,
+                    menuButtonDescription = menuButtonDescription,
+                    modifier = Modifier.padding(end = 16.dp),
+                    reserveLikeCountSpace = reserveLikeCountSpace,
+                )
+            }
+            AiReplyStatusLine(
+                status = comment.aiReplyStatus,
+                isWaiting = isWaitingForAiReply,
+                onRetry = onRetryAiQuestion,
+                isRetrying = isRetryingAiQuestion,
+                modifier = Modifier.padding(start = 42.dp, end = 16.dp),
             )
         }
 
@@ -116,6 +136,7 @@ private fun CommentContent(
     comment: CommentUiModel,
     modifier: Modifier = Modifier,
 ) {
+    val isAi = comment.writerType == CommentWriterType.AI
     Column(
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -123,15 +144,26 @@ private fun CommentContent(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
         ) {
-            CommentAvatar(nickname = comment.nickname)
+            if (isAi) {
+                AiPersonaAvatar(comment.nickname, comment.profileImageUrl, Modifier.size(32.dp))
+            } else {
+                CommentAvatar(nickname = comment.nickname)
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = comment.nickname,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontSize = 12.sp,
-                    ),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = comment.nickname,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = if (isAi) 1 else Int.MAX_VALUE,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isAi) AiPersonaBadge()
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = comment.displayCreatedAt,
@@ -143,10 +175,53 @@ private fun CommentContent(
         Spacer(modifier = Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             Spacer(modifier = Modifier.width(42.dp))
+            Text(comment.content, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun AiReplyStatusLine(
+    status: AiReplyStatus?,
+    isWaiting: Boolean,
+    onRetry: (() -> Unit)?,
+    isRetrying: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val text = when (status) {
+        AiReplyStatus.PENDING -> if (isWaiting) "AI가 답변을 준비하고 있어요" else "답변은 나중에 이 댓글창에서 확인할 수 있어요"
+        AiReplyStatus.FAILED -> "AI 답변을 생성하지 못했어요"
+        AiReplyStatus.REJECTED -> "AI가 답변을 거절했어요"
+        AiReplyStatus.CANCELLED -> "AI 답변을 볼 수 없어요"
+        AiReplyStatus.SUCCEEDED, null -> return
+    }
+    val warning = status == AiReplyStatus.FAILED || status == AiReplyStatus.REJECTED
+    Row(
+        modifier = modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isWaiting && status == AiReplyStatus.PENDING) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(12.dp).semantics { contentDescription = "AI 답변 대기 중" },
+                strokeWidth = 1.dp,
+                color = colors.tertiary,
+                trackColor = colors.outlineVariant,
+            )
+        }
+        Text(
+            text = text,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (warning) colors.error else colors.tertiary,
+        )
+        if (status == AiReplyStatus.FAILED && onRetry != null) {
             Text(
-                text = comment.content,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
+                text = "다시 시도",
+                modifier = Modifier.clickable(enabled = !isRetrying, role = Role.Button, onClick = onRetry),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isRetrying) colors.outline else colors.onSurfaceVariant,
             )
         }
     }

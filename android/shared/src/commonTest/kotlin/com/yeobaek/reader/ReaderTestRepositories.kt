@@ -1,5 +1,7 @@
 package com.yeobaek.reader
 
+import com.yeobaek.data.model.AiParticipantModel
+import com.yeobaek.data.model.AiReplyLookupResult
 import com.yeobaek.data.model.BookDetailModel
 import com.yeobaek.data.model.BookModel
 import com.yeobaek.data.model.BookSummaryModel
@@ -30,6 +32,11 @@ import com.yeobaek.data.repository.ReaderRepository
 internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderRepository, CommentRepository {
     var passageCount = 100
     var beforePassages: suspend (Int, Int) -> Unit = { _, _ -> }
+    var aiParticipants: List<AiParticipantModel> = emptyList()
+    var detailCalls = 0
+        private set
+    var createdComment: CommentModel? = null
+    var replyResult: suspend () -> AiReplyLookupResult = { error("Not used") }
 
     override suspend fun getBooks(keyword: String): List<BookModel> = error("Not used")
     override suspend fun getBook(bookId: Long): BookModel = error("Not used")
@@ -48,14 +55,18 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
     override suspend fun createGroup(groupName: String, bookId: Long): Unit = error("Not used")
     override suspend fun joinGroup(joinCode: String): Unit = error("Not used")
     override suspend fun exitGroup(groupId: Long): Unit = error("Not used")
-    override suspend fun getGroupDetail(groupId: Long) = GroupDetailModel(
-        book = BookSummaryModel(listOf("Author"), 11, passageCount, "Test book", null),
-        groupId = groupId,
-        joinCode = "",
-        members = emptyList(),
-        myProgress = MyProgressModel("2026-11-23", 1, 1),
-        name = "Test group",
-    )
+    override suspend fun getGroupDetail(groupId: Long): GroupDetailModel {
+        detailCalls++
+        return GroupDetailModel(
+            book = BookSummaryModel(listOf("Author"), 11, passageCount, "Test book", null),
+            groupId = groupId,
+            joinCode = "",
+            members = emptyList(),
+            myProgress = MyProgressModel("2026-11-23", 1, 1),
+            name = "Test group",
+            aiParticipants = aiParticipants,
+        )
+    }
 
     override suspend fun getPassages(groupId: Long, from: Int, to: Int): PassagesModel {
         beforePassages(from, to)
@@ -75,8 +86,15 @@ internal class ReaderTestRepositories : BookRepository, GroupRepository, ReaderR
         error("ViewModel must not save directly through ReaderRepository")
 
     override suspend fun getComments(space: CommentSpace, sentenceId: Long) = CommentsModel(emptyList())
-    override suspend fun createComment(space: CommentSpace, sentenceId: Long, content: String): CommentModel =
-        error("Not used")
+    override suspend fun createComment(
+        space: CommentSpace,
+        sentenceId: Long,
+        content: String,
+        questionTargetAiParticipantId: Long?,
+    ): CommentModel =
+        requireNotNull(createdComment)
+
+    override suspend fun awaitAiReply(clubId: Long, questionCommentId: Long): AiReplyLookupResult = replyResult()
     override suspend fun updateComment(commentId: Long, content: String): CommentModel = error("Not used")
     override suspend fun deleteComment(commentId: Long): Unit = error("Not used")
     override suspend fun setCommentLiked(commentId: Long, liked: Boolean): CommentLikeModel = error("Not used")
